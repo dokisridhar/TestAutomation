@@ -8,8 +8,8 @@ Feature: create_pr_and_autocreate_po
     When the user logs in with valid credentials
     Then the Oracle EBS Home Page should be displayed
     When the user selects "Purchasing, Vision Operations (USA)"
-    And the user selects "Requisitions"
-    And the user selects "Requisitions"
+    And the user selects "Purchasing, Vision Operations (USA) › Requisitions"
+    And the user selects "Purchasing, Vision Operations (USA) › Requisitions › Requisitions"
     # TODO: the Forms window was opened from the web page. Optionally replace the web clicks above by:
     #   When the user selects the responsibility "<responsibility>"
     #   And launches the "<menu > function>" form

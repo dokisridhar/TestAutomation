@@ -242,24 +242,32 @@ public final class JobManager {
      *              the new events over them. Validated here, because it ends up on a command line.
      */
     public synchronized boolean startRecording(String name, boolean resume, String steps) {
+        return startRecording(name, resume, steps, false);
+    }
+
+    /** @param replayBefore with {@code steps}: replay the steps before them first (browser and Forms), then record */
+    public synchronized boolean startRecording(String name, boolean resume, String steps, boolean replayBefore) {
         if (busy()) {
             return false;
         }
         String range = steps == null || steps.isBlank() ? null : Rerecord.parse(steps).toString();
         String slug = NameUtil.slug(name);
-        begin(Kind.RECORD, (range != null ? "Re-recording steps " + range + " of " : resume ? "Continuing " : "Recording ") + slug);
+        begin(Kind.RECORD, (range != null ? (replayBefore ? "Replaying, then re-recording steps " : "Re-recording steps ") + range + " of " : resume ? "Continuing " : "Recording ") + slug);
         recordingSlug = slug;
-        executor.submit(() -> runRecorder(name, slug, resume, range));
+        executor.submit(() -> runRecorder(name, slug, resume, range, replayBefore));
         return true;
     }
 
-    private void runRecorder(String name, String slug, boolean resume, String range) {
+    private void runRecorder(String name, String slug, boolean resume, String range, boolean replayBefore) {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         List<String> cmd = new java.util.ArrayList<>(List.of(java, "-Dlogback.configurationFile=src/main/resources/ui/logback-ui.xml",
                 "-cp", System.getProperty("java.class.path"), "com.centroid.testautomation.core.record.RecordSession", name));
         if (range != null) {
             cmd.add("--rerecord");
             cmd.add(range);
+            if (replayBefore) {
+                cmd.add("--replay-before");
+            }
         } else if (resume) {
             cmd.add("--continue");
         }

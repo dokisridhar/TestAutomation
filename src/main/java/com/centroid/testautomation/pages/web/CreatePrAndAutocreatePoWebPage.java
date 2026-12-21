@@ -10,7 +10,8 @@ public class CreatePrAndAutocreatePoWebPage extends BaseWebPage implements Recor
 
     private static final Map<String, List<String>> CLICKS = Map.ofEntries(
             Map.entry("Purchasing, Vision Operations (USA)", List.of("xpath=//a[normalize-space(.)='Purchasing, Vision Operations (USA)']", "xpath=//*[self::a or self::button or self::input or self::img or self::span][normalize-space(.)='Purchasing, Vision Operations (USA)' or @value='Purchasing, Vision Operations (USA)' or @title='Purchasing, Vision Operations (USA)' or @alt='Purchasing, Vision Operations (USA)']")),
-            Map.entry("Requisitions", List.of("xpath=//a[normalize-space(.)='Requisitions']", "xpath=//*[self::a or self::button or self::input or self::img or self::span][normalize-space(.)='Requisitions' or @value='Requisitions' or @title='Requisitions' or @alt='Requisitions']")));
+            Map.entry("Purchasing, Vision Operations (USA) › Requisitions", List.of("xpath=//a[normalize-space(.)='Requisitions']", "xpath=//*[self::a or self::button or self::input or self::img or self::span][normalize-space(.)='Requisitions' or @value='Requisitions' or @title='Requisitions' or @alt='Requisitions']")),
+            Map.entry("Purchasing, Vision Operations (USA) › Requisitions › Requisitions", List.of("xpath=//a[normalize-space(.)='Requisitions']", "xpath=//*[self::a or self::button or self::input or self::img or self::span][normalize-space(.)='Requisitions' or @value='Requisitions' or @title='Requisitions' or @alt='Requisitions']")));
     private static final Map<String, List<String>> FIELDS = Map.of();
 
     public void select(String label) {

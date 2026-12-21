@@ -23,7 +23,9 @@ public final class Promoter {
             if (!target.startsWith(base)) {
                 throw new IOException("Refusing to write outside " + base + ": " + relative);
             }
-            if (Files.exists(target)) {
+            if (Files.exists(target) && isOwnJavaFile(target, generated.slug())) {
+                backUp(base, target); // regenerated from the same recording: replace it, the old copy goes to the trash
+            } else if (Files.exists(target)) {
                 throw new IOException("Already exists, not overwritten: " + relative
                         + ". Delete or rename it first, or record under another name.");
             }
@@ -37,6 +39,18 @@ public final class Promoter {
             written.add(e.getKey());
         }
         return written;
+    }
+
+    /** A Java file this same recording generated earlier (its header names the slug); safe to regenerate. */
+    private static boolean isOwnJavaFile(Path file, String slug) throws IOException {
+        return file.toString().endsWith(".java") && Files.isRegularFile(file)
+                && Files.readString(file, StandardCharsets.UTF_8).contains("'" + slug + "' recording");
+    }
+
+    private static void backUp(Path base, Path file) throws IOException {
+        Path trash = base.resolve(".ta-profile/trash/replaced-" + System.currentTimeMillis()).resolve(base.relativize(file));
+        Files.createDirectories(trash.getParent());
+        Files.copy(file, trash);
     }
 
     private static final String FEATURE_DIR = "src/test/resources/features/";

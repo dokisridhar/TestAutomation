@@ -85,6 +85,21 @@ public abstract class BaseFormsPage {
         return new Pattern(resolveImage(key).toString()).similar(similarity);
     }
 
+    /**
+     * Like {@link #pattern(String)} but matches only the first {@code items} entries of a menu-bar strip, so
+     * menus that exist only on some forms (for example Actions) do not break the match.
+     */
+    protected Pattern leadingMenuPattern(String imageName, int items) {
+        String key = effectiveKey(imageName);
+        double similarity = ImageManifest.getInstance().similarity(key);
+        try {
+            return new Pattern(MenuBarCrop.cropToTemp(resolveImage(key), items).toString()).similar(similarity);
+        } catch (java.io.IOException e) {
+            log.warn("Could not crop '{}' to its first {} menu items ({}); using the full image", imageName, items, e.getMessage());
+            return pattern(imageName);
+        }
+    }
+
     protected int formsTimeout() {
         return config.getInt("forms.timeout.seconds", 45);
     }

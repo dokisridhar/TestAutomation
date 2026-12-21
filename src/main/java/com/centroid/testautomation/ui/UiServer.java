@@ -403,7 +403,7 @@ public final class UiServer {
                     Rerecord.eventSpan(loadRecordingEvents(recordingName), Rerecord.parse(steps));
                 }
                 boolean started = jobs.startRecording(recordingName, Boolean.parseBoolean(str(startBody, "resume")),
-                        str(startBody, "steps"));
+                        str(startBody, "steps"), Boolean.parseBoolean(str(startBody, "replayBefore")));
                 if (started) {
                     meta.touch(ProjectMeta.recordingKey(NameUtil.slug(recordingName)));
                 }

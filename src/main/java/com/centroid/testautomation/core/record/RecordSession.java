@@ -61,7 +61,7 @@ public final class RecordSession {
 
     private static void run(String[] args) throws IOException {
         if (args.length < 1 || args[0].isBlank()) {
-            throw new IllegalArgumentException("Usage: RecordSession <name> [--continue | --rerecord N[-M]]");
+            throw new IllegalArgumentException("Usage: RecordSession <name> [--continue | --rerecord N[-M] [--replay-before]]");
         }
         System.setProperty("browser.headless", "false");
         ConfigManager.reload();
@@ -69,6 +69,7 @@ public final class RecordSession {
         recordingPrefix = NameUtil.slug(name);
         boolean resume = args.length > 1 && "--continue".equals(args[1]);
         Rerecord.Range range = args.length > 2 && "--rerecord".equals(args[1]) ? Rerecord.parse(args[2]) : null;
+        boolean replayBefore = range != null && args.length > 3 && "--replay-before".equals(args[3]);
         Path folder = folderFor(name);
         Files.createDirectories(folder);
         Path stop = folder.resolve("STOP");
@@ -88,8 +89,19 @@ public final class RecordSession {
             Rerecord.eventSpan(original, range); // fail now, before a browser opens, if the steps do not exist
             Files.deleteIfExists(target);
             new Recording(name, List.of()).save(target);
-            LOG.info("RE-RECORDING steps {} of '{}'. Nothing is replayed: get the application to the screen where step {} starts, "
-                    + "then do the new steps. Press Stop when done; the old steps are replaced.", range, name, range.from());
+            if (replayBefore) {
+                String blocked = PrefixReplayer.firstUnreplayable(PrefixReplayer.prefix(original, range)); // fail before a browser opens
+                if (blocked != null) {
+                    throw new IllegalArgumentException("Steps before step " + range.from() + " contain a step that cannot be replayed ('"
+                            + blocked + "'). Re-record without replaying first and navigate by hand.");
+                }
+                LOG.info("RE-RECORDING steps {} of '{}'. Steps 1-{} are replayed first; recording starts when the application is "
+                        + "where step {} begins. Press Stop when done; the old steps are replaced.", range, name, range.from() - 1,
+                        range.from());
+            } else {
+                LOG.info("RE-RECORDING steps {} of '{}'. Nothing is replayed: get the application to the screen where step {} starts, "
+                        + "then do the new steps. Press Stop when done; the old steps are replaced.", range, name, range.from());
+            }
         } else if (resume) {
             if (!Files.isRegularFile(file)) {
                 throw new IllegalArgumentException("Nothing to continue: no recording named '" + name + "'");
@@ -104,7 +116,11 @@ public final class RecordSession {
         RecordingOverlay overlay = null;
         try {
             DriverManager.getPage();
-            new OafLoginPage().openLoginPage();
+            OafLoginPage loginPage = new OafLoginPage();
+            loginPage.openLoginPage();
+            if (replayBefore) {
+                PrefixReplayer.replay(recordingPrefix, original, range, loginPage); // recording has not started yet
+            }
             OafRecorder oaf = new OafRecorder(DriverManager::getPage);
             overlay = RecordingOverlay.show(name, () -> {
                 try {

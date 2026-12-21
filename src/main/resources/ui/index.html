@@ -387,7 +387,7 @@
       <button class="btn secondary sm" id="msgBtn" disabled onclick="editSteps('logic-after', 'capture-status')" title="After this step: keep the Forms status bar message and its severity as variables">Capture status bar message...</button>
       <button class="btn secondary sm" id="pmsgBtn" disabled onclick="editSteps('logic-after', 'capture-page')" title="After this step: keep the page's error/warning/confirmation message and its severity as variables">Capture page message...</button></div>
     <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">What happens when I re-record?</summary>
-    <p class="hint">A browser opens on the login page and nothing is replayed: get the application to the screen where the first selected step starts, do the new steps, then press Stop recording (Record tab). Only the selected steps are replaced; the previous version is kept as recording.tsv.bak-* in the recording folder.</p></details></div>
+    <p class="hint">A browser opens on the login page. If you choose to replay the earlier steps (browser and Forms), they run first and recording starts where the first selected step begins; otherwise nothing is replayed and you get to that screen yourself. Then do the new steps, then press Stop recording (Record tab). Only the selected steps are replaced; the previous version is kept as recording.tsv.bak-* in the recording folder.</p></details></div>
   <div class="card" id="draftCard" style="display:none"><h2 id="draftTitle">Draft</h2><div id="draftFiles"></div>
     <p><label>Add as <select id="promoteTarget"><option value="">a new feature file</option></select></label>
       <button class="btn" id="promoteBtn">Add to the project</button></p>
@@ -1171,7 +1171,11 @@ async function editSteps(op, key) {
 function rerecord() {
   const to = stepTo || stepFrom, label = stepFrom === to ? 'step ' + stepFrom : 'steps ' + stepFrom + '-' + to;
   if (!confirm('Re-record ' + label + ' of ' + stepsSlug + '?\n\nThe old ' + label + ' are replaced when you press Stop recording; the previous version is kept as a backup.')) return;
-  post('record/start', {name: stepsSlug, steps: stepFrom + '-' + to});
+  let replayBefore = false;
+  if (stepFrom > 1) {
+    replayBefore = confirm('Replay steps 1-' + (stepFrom - 1) + ' first (browser and Forms), so the application is where step ' + stepFrom + ' starts?\n\nOK = replay them, then record.  Cancel = I will get to that screen myself.');
+  }
+  post('record/start', {name: stepsSlug, steps: stepFrom + '-' + to, replayBefore: replayBefore});
 }
 async function showDraft(slug) {
   let j;

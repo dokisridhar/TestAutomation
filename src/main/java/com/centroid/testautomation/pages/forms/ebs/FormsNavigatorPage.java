@@ -42,11 +42,24 @@ public class FormsNavigatorPage extends BaseFormsPage {
      */
     public void waitForFormsLaunch(int timeoutSeconds) {
         Screen screen = sikuli.screen();
-        Pattern windowAnchor = pattern(FORMS_WINDOW);
+        // Only the first menu items are compared: later menus differ from form to form.
+        Pattern windowAnchor = leadingMenuPattern(FORMS_WINDOW, config.getInt("forms.window.anchor.menu.items", 3));
         double poll = sikuli.pollInterval().toSeconds();
         Instant deadline = Instant.now().plus(Duration.ofSeconds(timeoutSeconds));
 
         while (Instant.now().isBefore(deadline)) {
+            // Primary: ask the applet itself where its window is. Works for every form, whatever its menu bar says.
+            Optional<int[]> bounds = com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().windowBounds();
+            if (bounds.isPresent() && bounds.get()[2] > 0 && bounds.get()[3] > 0) {
+                int[] b = bounds.get();
+                int x = Math.max(screen.x, b[0]);
+                int y = Math.max(screen.y, b[1]);
+                setActiveRegion(new org.sikuli.script.Region(x, y, screen.x + screen.w - x, screen.y + screen.h - y));
+                errorDetector.assertNoError(activeRegion());
+                log.info("Oracle Forms window detected via the Forms agent at [{},{} {}x{}]", b[0], b[1], b[2], b[3]);
+                return;
+            }
+            // Fallback (agent off or not attached): image anchor.
             Optional<Match> window = sikuli.find(screen, windowAnchor, poll);
             if (window.isPresent()) {
                 setActiveRegion(regionFromAnchorToScreenEdge(window.get()));
