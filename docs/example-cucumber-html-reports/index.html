@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Oracle EBS Test Automation — Execution Report</title>
+  <link href="./report.css" rel="stylesheet" type="text/css" />
+  <style>
+    .scenario-card.open .chevron { transform: rotate(90deg); }
+    .scenario-card .scenario-body { display: none; }
+    .scenario-card.open .scenario-body { display: block; }
+    .lightbox { display: none; }
+    .lightbox.open { display: flex; }
+  </style>
+</head>
+<body class="min-h-screen bg-base-200 text-base-content antialiased">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-16">
+    <!-- Top Navbar / Header -->
+    <header class="navbar bg-base-100 rounded-box border border-base-300 shadow-sm px-5 py-3 mb-6 flex-wrap gap-4">
+      <div class="flex-1 min-w-0">
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-widest text-primary">
+            Oracle E-Business Suite R12.2 · Audit &amp; BDD Report
+          </div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight truncate">Oracle EBS Test Automation</h1>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 flex-wrap">
+        <div class="badge badge-outline gap-2 py-3 px-3" id="run-status-pill">
+          <span class="w-2.5 h-2.5 rounded-full bg-success" id="run-status-dot"></span>
+          <span class="text-xs" id="run-status-text">Generated 2026-11-27 11:04:01</span>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-base-content/70">
+          <span>Theme</span>
+          <select id="theme-selector" class="select select-bordered select-sm bg-base-200 font-medium">
+            <option value="night" selected>Night (Default)</option>
+            <option value="dark">Dark</option>
+            <option value="dim">Dim</option>
+            <option value="dracula">Dracula</option>
+            <option value="business">Business</option>
+            <option value="synthwave">Synthwave</option>
+            <option value="corporate">Corporate (Light)</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+      </div>
+    </header>
+
+    <!-- KPI Stats -->
+    <section class="stats stats-vertical md:stats-horizontal shadow-sm bg-base-100 border border-base-300 w-full mb-4" id="kpi-grid"></section>
+
+    <!-- Pass-rate bar -->
+    <div class="bg-base-100 border border-base-300 rounded-box p-3 mb-6">
+      <div class="w-full h-2.5 rounded-full bg-base-300 overflow-hidden flex" id="progress-track"></div>
+    </div>
+
+    <!-- Filter & Search Toolbar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div class="join" id="status-filters">
+        <button class="btn btn-sm join-item btn-primary" data-status="all">All</button>
+        <button class="btn btn-sm join-item btn-ghost bg-base-100 border-base-300" data-status="passed">Passed</button>
+        <button class="btn btn-sm join-item btn-ghost bg-base-100 border-base-300" data-status="failed">Failed</button>
+        <button class="btn btn-sm join-item btn-ghost bg-base-100 border-base-300" data-status="skipped">Skipped</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="search-box" type="search" placeholder="Filter features, scenarios, steps..."
+               class="input input-bordered input-sm bg-base-100 w-64" />
+        <button class="btn btn-sm btn-outline" id="toggle-business" title="Hide technical logs and show clean business steps + screenshots">Business view</button>
+        <button class="btn btn-sm btn-outline" id="expand-all">Expand all</button>
+        <button class="btn btn-sm btn-outline" id="collapse-all">Collapse all</button>
+      </div>
+    </div>
+
+    <!-- Tag chips -->
+    <div class="flex flex-wrap gap-2 mb-6" id="tag-bar"></div>
+
+    <!-- Features & Scenarios -->
+    <main id="features-root" class="space-y-5"></main>
+  </div>
+
+  <!-- Screenshot Walkthrough Lightbox -->
+  <div id="lightbox" aria-hidden="true"
+       class="lightbox fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex-col p-4 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-white/10">
+      <div>
+        <div class="font-semibold text-base text-white" id="lb-title"></div>
+        <div class="text-xs text-white/60 mt-0.5" id="lb-sub"></div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="badge badge-neutral" id="lb-counter"></span>
+        <button class="btn btn-sm btn-ghost text-white border border-white/20" id="lb-close">Close (Esc)</button>
+      </div>
+    </div>
+
+    <div class="flex-1 flex items-center justify-center gap-4 min-h-0 py-4">
+      <button class="btn btn-circle btn-neutral" id="lb-prev" title="Previous (Left Arrow)">&#8592;</button>
+      <img id="lb-img" alt="Audit screenshot"
+           class="max-w-[calc(100%-7rem)] max-h-full rounded-lg border border-white/15 shadow-2xl object-contain" />
+      <button class="btn btn-circle btn-neutral" id="lb-next" title="Next (Right Arrow)">&#8594;</button>
+    </div>
+
+    <div class="flex gap-2 overflow-x-auto pt-3 border-t border-white/10" id="lb-filmstrip"></div>
+  </div>
+
+  <script id="cucumber-data" type="application/json">[
+  {
+    "line": 2,
+    "elements": [
+      {
+        "start_timestamp": "2026-11-27T17:01:29.401Z",
+        "before": [
+          {
+            "output": [
+              "Scenario log: target\u002flogs\u002fscenarios\u002fUser_logs_into_EBS_OAF_and_launches_the_Forms_Navigator_741de1d3.log",
+              "Audit screenshots: \u002fUsers\u002fjacobbeasley\u002fProjects\u002febs-test-automation-starter-repo\u002ftarget\u002faudit-screenshots\u002f20261127-110128\u002fUser_logs_into_EBS_OAF_and_launches_the_Forms_Navigator_741de1d3"
+            ],
+            "result": {
+              "duration": 95182000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.beforeScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "line": 4,
+        "name": "User logs into EBS OAF and launches the Forms Navigator",
+        "description": "",
+        "id": "oracle-ebs-unified-authentication-and-forms-launch;user-logs-into-ebs-oaf-and-launches-the-forms-navigator",
+        "after": [
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "008 before shortcut ALT+f",
+                "src": "images\u002f001_008_before_shortcut_ALT_f.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "009 before shortcut x",
+                "src": "images\u002f002_009_before_shortcut_x.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "010 before shortcut ENTER",
+                "src": "images\u002f003_010_before_shortcut_ENTER.jpg"
+              }
+            ],
+            "result": {
+              "duration": 11099939000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.afterScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "type": "scenario",
+        "keyword": "Scenario",
+        "steps": [
+          {
+            "result": {
+              "duration": 8159239000,
+              "status": "passed"
+            },
+            "line": 5,
+            "name": "the user navigates to the Oracle EBS login page",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserNavigatesToTheOracleEbsLoginPage()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 1992000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Given "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "001 before type username",
+                "src": "images\u002f004_001_before_type_username.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "002 before click Log In",
+                "src": "images\u002f005_002_before_click_Log_In.jpg"
+              }
+            ],
+            "result": {
+              "duration": 3095993000,
+              "status": "passed"
+            },
+            "line": 6,
+            "name": "the user logs in with valid credentials",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserLogsInWithValidCredentials()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 333000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "result": {
+              "duration": 4336049000,
+              "status": "passed"
+            },
+            "line": 7,
+            "name": "the Oracle EBS Home Page should be displayed",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theOracleEbsHomePageShouldBeDisplayed()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 90000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "003 before click responsibility 'System Administrator'",
+                "src": "images\u002f006_003_before_click_responsibility_System_Administrator.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2468725000,
+              "status": "passed"
+            },
+            "line": 8,
+            "name": "the user selects the responsibility \"System Administrator\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"System Administrator\"",
+                  "offset": 36
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserSelectsTheResponsibility(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 708000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "004 before click menu 'Profile'",
+                "src": "images\u002f007_004_before_click_menu_Profile.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "005 before click menu 'System'",
+                "src": "images\u002f008_005_before_click_menu_System.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2774605000,
+              "status": "passed"
+            },
+            "line": 9,
+            "name": "launches the \"Profile > System\" form",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"Profile > System\"",
+                  "offset": 13
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.launchesTheForm(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 177000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "And "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "006 before click Continue",
+                "src": "images\u002f009_006_before_click_Continue.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "007 before click activate Forms window header",
+                "src": "images\u002f010_007_before_click_activate_Forms_window_header.jpg"
+              }
+            ],
+            "result": {
+              "duration": 7575344000,
+              "status": "passed"
+            },
+            "line": 10,
+            "name": "the Oracle Forms Navigator window should be active",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theOracleFormsNavigatorWindowShouldBeActive()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 213000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          }
+        ],
+        "tags": [
+          {
+            "name": "@Smoke"
+          },
+          {
+            "name": "@Login"
+          }
+        ]
+      }
+    ],
+    "name": "Oracle EBS Unified Authentication and Forms Launch",
+    "description": "",
+    "id": "oracle-ebs-unified-authentication-and-forms-launch",
+    "keyword": "Feature",
+    "uri": "classpath:features\u002febs_login.feature",
+    "tags": [
+      {
+        "name": "@Smoke",
+        "type": "Tag",
+        "location": {
+          "line": 1,
+          "column": 1
+        }
+      },
+      {
+        "name": "@Login",
+        "type": "Tag",
+        "location": {
+          "line": 1,
+          "column": 8
+        }
+      }
+    ]
+  },
+  {
+    "line": 2,
+    "elements": [
+      {
+        "start_timestamp": "2026-11-27T17:02:09.075Z",
+        "before": [
+          {
+            "output": [
+              "Scenario log: target\u002flogs\u002fscenarios\u002fUser_searches_items_by_organizational_unit_1580bbb4.log",
+              "Audit screenshots: \u002fUsers\u002fjacobbeasley\u002fProjects\u002febs-test-automation-starter-repo\u002ftarget\u002faudit-screenshots\u002f20261127-110128\u002fUser_searches_items_by_organizational_unit_1580bbb4"
+            ],
+            "result": {
+              "duration": 65677000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.beforeScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "line": 15,
+        "name": "User searches items by organizational unit",
+        "description": "",
+        "id": "purchasing-item-search;user-searches-items-by-organizational-unit;;2",
+        "after": [
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "009 before shortcut ALT+f",
+                "src": "images\u002f011_009_before_shortcut_ALT_f.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "010 before shortcut x",
+                "src": "images\u002f012_010_before_shortcut_x.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "011 before shortcut ENTER",
+                "src": "images\u002f013_011_before_shortcut_ENTER.jpg"
+              }
+            ],
+            "result": {
+              "duration": 6070801000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.afterScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "type": "scenario",
+        "keyword": "Scenario Outline",
+        "steps": [
+          {
+            "result": {
+              "duration": 6598248000,
+              "status": "passed"
+            },
+            "line": 5,
+            "name": "the user navigates to the Oracle EBS login page",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserNavigatesToTheOracleEbsLoginPage()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 155000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Given "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "001 before type username",
+                "src": "images\u002f014_001_before_type_username.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "002 before click Log In",
+                "src": "images\u002f015_002_before_click_Log_In.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2844232000,
+              "status": "passed"
+            },
+            "line": 6,
+            "name": "the user logs in with valid credentials",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserLogsInWithValidCredentials()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 452000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "result": {
+              "duration": 4898184000,
+              "status": "passed"
+            },
+            "line": 7,
+            "name": "the Oracle EBS Home Page should be displayed",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theOracleEbsHomePageShouldBeDisplayed()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 148000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "003 before click responsibility 'Purchasing, Vision Operations (USA)'",
+                "src": "images\u002f016_003_before_click_responsibility_Purchasing_Vision_Operations_USA.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2239395000,
+              "status": "passed"
+            },
+            "line": 8,
+            "name": "the user selects the responsibility \"Purchasing, Vision Operations (USA)\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"Purchasing, Vision Operations (USA)\"",
+                  "offset": 36
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserSelectsTheResponsibility(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 340000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "004 before click menu 'Item Search'",
+                "src": "images\u002f017_004_before_click_menu_Item_Search.jpg"
+              }
+            ],
+            "result": {
+              "duration": 1613906000,
+              "status": "passed"
+            },
+            "line": 9,
+            "name": "launches the \"Item Search\" form",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"Item Search\"",
+                  "offset": 13
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.launchesTheForm(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 312000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "And "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "005 before click Continue",
+                "src": "images\u002f018_005_before_click_Continue.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "006 before type into field",
+                "src": "images\u002f019_006_before_type_into_field.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "007 before shortcut ENTER",
+                "src": "images\u002f020_007_before_shortcut_ENTER.jpg"
+              }
+            ],
+            "result": {
+              "duration": 10328675000,
+              "status": "passed"
+            },
+            "line": 10,
+            "name": "selects organization \"M1\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"M1\"",
+                  "offset": 21
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.PoSteps.selectsOrganization(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 289000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "And "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "008 before click focus Item Search window",
+                "src": "images\u002f021_008_before_click_focus_Item_Search_window.jpg"
+              }
+            ],
+            "result": {
+              "duration": 1250091000,
+              "status": "passed"
+            },
+            "line": 11,
+            "name": "the Item Search results should include \"200-0065, 220-0640, 50:1 Oil\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"200-0065, 220-0640, 50:1 Oil\"",
+                  "offset": 39
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.PoSteps.theItemSearchResultsShouldInclude(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 465000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          }
+        ],
+        "tags": [
+          {
+            "name": "@Smoke"
+          },
+          {
+            "name": "@PO"
+          }
+        ]
+      },
+      {
+        "start_timestamp": "2026-11-27T17:02:45.025Z",
+        "before": [
+          {
+            "output": [
+              "Scenario log: target\u002flogs\u002fscenarios\u002fUser_searches_items_by_organizational_unit_2bc7b730.log",
+              "Audit screenshots: \u002fUsers\u002fjacobbeasley\u002fProjects\u002febs-test-automation-starter-repo\u002ftarget\u002faudit-screenshots\u002f20261127-110128\u002fUser_searches_items_by_organizational_unit_2bc7b730"
+            ],
+            "result": {
+              "duration": 74178000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.beforeScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "line": 16,
+        "name": "User searches items by organizational unit",
+        "description": "",
+        "id": "purchasing-item-search;user-searches-items-by-organizational-unit;;3",
+        "after": [
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "009 before shortcut ALT+f",
+                "src": "images\u002f022_009_before_shortcut_ALT_f.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "010 before shortcut x",
+                "src": "images\u002f023_010_before_shortcut_x.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "011 before shortcut ENTER",
+                "src": "images\u002f024_011_before_shortcut_ENTER.jpg"
+              }
+            ],
+            "result": {
+              "duration": 9729396000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.afterScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "type": "scenario",
+        "keyword": "Scenario Outline",
+        "steps": [
+          {
+            "result": {
+              "duration": 6549262000,
+              "status": "passed"
+            },
+            "line": 5,
+            "name": "the user navigates to the Oracle EBS login page",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserNavigatesToTheOracleEbsLoginPage()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 202000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Given "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "001 before type username",
+                "src": "images\u002f025_001_before_type_username.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "002 before click Log In",
+                "src": "images\u002f026_002_before_click_Log_In.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2800864000,
+              "status": "passed"
+            },
+            "line": 6,
+            "name": "the user logs in with valid credentials",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserLogsInWithValidCredentials()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 888000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "result": {
+              "duration": 3482649000,
+              "status": "passed"
+            },
+            "line": 7,
+            "name": "the Oracle EBS Home Page should be displayed",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theOracleEbsHomePageShouldBeDisplayed()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 1988000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "003 before click responsibility 'Purchasing, Vision Operations (USA)'",
+                "src": "images\u002f027_003_before_click_responsibility_Purchasing_Vision_Operations_USA.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2395817000,
+              "status": "passed"
+            },
+            "line": 8,
+            "name": "the user selects the responsibility \"Purchasing, Vision Operations (USA)\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"Purchasing, Vision Operations (USA)\"",
+                  "offset": 36
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserSelectsTheResponsibility(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 193000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "004 before click menu 'Item Search'",
+                "src": "images\u002f028_004_before_click_menu_Item_Search.jpg"
+              }
+            ],
+            "result": {
+              "duration": 1638966000,
+              "status": "passed"
+            },
+            "line": 9,
+            "name": "launches the \"Item Search\" form",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"Item Search\"",
+                  "offset": 13
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.launchesTheForm(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 158000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "And "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "005 before click Continue",
+                "src": "images\u002f029_005_before_click_Continue.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "006 before type into field",
+                "src": "images\u002f030_006_before_type_into_field.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "007 before shortcut ENTER",
+                "src": "images\u002f031_007_before_shortcut_ENTER.jpg"
+              }
+            ],
+            "result": {
+              "duration": 10389231000,
+              "status": "passed"
+            },
+            "line": 10,
+            "name": "selects organization \"D1\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"D1\"",
+                  "offset": 21
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.PoSteps.selectsOrganization(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 167000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "And "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "008 before click focus Item Search window",
+                "src": "images\u002f032_008_before_click_focus_Item_Search_window.jpg"
+              }
+            ],
+            "result": {
+              "duration": 1160290000,
+              "status": "passed"
+            },
+            "line": 11,
+            "name": "the Item Search results should include \"50:1 Oil, AS18947, AS41001\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"50:1 Oil, AS18947, AS41001\"",
+                  "offset": 39
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.PoSteps.theItemSearchResultsShouldInclude(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 200000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          }
+        ],
+        "tags": [
+          {
+            "name": "@Smoke"
+          },
+          {
+            "name": "@PO"
+          }
+        ]
+      },
+      {
+        "start_timestamp": "2026-11-27T17:03:23.272Z",
+        "before": [
+          {
+            "output": [
+              "Scenario log: target\u002flogs\u002fscenarios\u002fUser_searches_items_by_organizational_unit_fda7dc9d.log",
+              "Audit screenshots: \u002fUsers\u002fjacobbeasley\u002fProjects\u002febs-test-automation-starter-repo\u002ftarget\u002faudit-screenshots\u002f20261127-110128\u002fUser_searches_items_by_organizational_unit_fda7dc9d"
+            ],
+            "result": {
+              "duration": 66655000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.beforeScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "line": 17,
+        "name": "User searches items by organizational unit",
+        "description": "",
+        "id": "purchasing-item-search;user-searches-items-by-organizational-unit;;4",
+        "after": [
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "009 before shortcut ALT+f",
+                "src": "images\u002f033_009_before_shortcut_ALT_f.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "010 before shortcut x",
+                "src": "images\u002f034_010_before_shortcut_x.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "011 before shortcut ENTER",
+                "src": "images\u002f035_011_before_shortcut_ENTER.jpg"
+              }
+            ],
+            "result": {
+              "duration": 5348678000,
+              "status": "passed"
+            },
+            "match": {
+              "location": "com.ebs.automation.stepdefs.Hooks.afterScenario(io.cucumber.java.Scenario)"
+            }
+          }
+        ],
+        "type": "scenario",
+        "keyword": "Scenario Outline",
+        "steps": [
+          {
+            "result": {
+              "duration": 6602244000,
+              "status": "passed"
+            },
+            "line": 5,
+            "name": "the user navigates to the Oracle EBS login page",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserNavigatesToTheOracleEbsLoginPage()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 369000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Given "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "001 before type username",
+                "src": "images\u002f036_001_before_type_username.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "002 before click Log In",
+                "src": "images\u002f037_002_before_click_Log_In.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2964226000,
+              "status": "passed"
+            },
+            "line": 6,
+            "name": "the user logs in with valid credentials",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserLogsInWithValidCredentials()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 225000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "result": {
+              "duration": 4889832000,
+              "status": "passed"
+            },
+            "line": 7,
+            "name": "the Oracle EBS Home Page should be displayed",
+            "match": {
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theOracleEbsHomePageShouldBeDisplayed()"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 78000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "003 before click responsibility 'Purchasing, Vision Operations (USA)'",
+                "src": "images\u002f038_003_before_click_responsibility_Purchasing_Vision_Operations_USA.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2405396000,
+              "status": "passed"
+            },
+            "line": 8,
+            "name": "the user selects the responsibility \"Purchasing, Vision Operations (USA)\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"Purchasing, Vision Operations (USA)\"",
+                  "offset": 36
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.theUserSelectsTheResponsibility(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 87000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "When "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "004 before click menu 'Item Search'",
+                "src": "images\u002f039_004_before_click_menu_Item_Search.jpg"
+              }
+            ],
+            "result": {
+              "duration": 2128949000,
+              "status": "passed"
+            },
+            "line": 9,
+            "name": "launches the \"Item Search\" form",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"Item Search\"",
+                  "offset": 13
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.LoginSteps.launchesTheForm(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 181000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "And "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "005 before click Continue",
+                "src": "images\u002f040_005_before_click_Continue.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "006 before type into field",
+                "src": "images\u002f041_006_before_type_into_field.jpg"
+              },
+              {
+                "mime_type": "image\u002fpng",
+                "name": "007 before shortcut ENTER",
+                "src": "images\u002f042_007_before_shortcut_ENTER.jpg"
+              }
+            ],
+            "result": {
+              "duration": 10793479000,
+              "status": "passed"
+            },
+            "line": 10,
+            "name": "selects organization \"D2\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"D2\"",
+                  "offset": 21
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.PoSteps.selectsOrganization(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 215000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "And "
+          },
+          {
+            "embeddings": [
+              {
+                "mime_type": "image\u002fpng",
+                "name": "008 before click focus Item Search window",
+                "src": "images\u002f043_008_before_click_focus_Item_Search_window.jpg"
+              }
+            ],
+            "result": {
+              "duration": 1152635000,
+              "status": "passed"
+            },
+            "line": 11,
+            "name": "the Item Search results should include \"50:1 Oil, 75100001, 75100002\"",
+            "match": {
+              "arguments": [
+                {
+                  "val": "\"50:1 Oil, 75100001, 75100002\"",
+                  "offset": 39
+                }
+              ],
+              "location": "com.ebs.automation.stepdefs.PoSteps.theItemSearchResultsShouldInclude(java.lang.String)"
+            },
+            "after": [
+              {
+                "result": {
+                  "duration": 214000,
+                  "status": "passed"
+                },
+                "match": {
+                  "location": "com.ebs.automation.stepdefs.Hooks.afterStep(io.cucumber.java.Scenario)"
+                }
+              }
+            ],
+            "keyword": "Then "
+          }
+        ],
+        "tags": [
+          {
+            "name": "@Smoke"
+          },
+          {
+            "name": "@PO"
+          }
+        ]
+      }
+    ],
+    "name": "Purchasing Item Search",
+    "description": "",
+    "id": "purchasing-item-search",
+    "keyword": "Feature",
+    "uri": "classpath:features\u002fpo_item_search.feature",
+    "tags": [
+      {
+        "name": "@Smoke",
+        "type": "Tag",
+        "location": {
+          "line": 1,
+          "column": 1
+        }
+      },
+      {
+        "name": "@PO",
+        "type": "Tag",
+        "location": {
+          "line": 1,
+          "column": 8
+        }
+      }
+    ]
+  }
+]</script>
+  <script>
+    (function () {
+      const themeSelect = document.getElementById('theme-selector');
+      const savedTheme = localStorage.getItem('ebs-report-theme');
+      if (savedTheme) {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        themeSelect.value = savedTheme;
+      }
+      themeSelect.addEventListener('change', () => {
+        document.documentElement.setAttribute('data-theme', themeSelect.value);
+        localStorage.setItem('ebs-report-theme', themeSelect.value);
+      });
+
+      const features = JSON.parse(document.getElementById('cucumber-data').textContent || '[]');
+      const state = { status: 'all', tag: 'all', search: '', businessView: false, gallery: [], index: 0 };
+
+      function esc(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function fmtMs(ns) {
+        const ms = Math.round((ns || 0) / 1e6);
+        if (ms < 1000) return ms + ' ms';
+        const sec = ms / 1000;
+        if (sec < 60) return sec.toFixed(2) + ' s';
+        const m = Math.floor(sec / 60);
+        return m + 'm ' + (sec % 60).toFixed(1) + 's';
+      }
+
+      function stepStatus(step) {
+        const s = step?.result?.status || 'skipped';
+        return (s === 'passed' || s === 'failed') ? s : 'skipped';
+      }
+
+      function scenarioStatus(el) {
+        const all = [...(el.before || []), ...(el.steps || []), ...(el.after || [])];
+        if (all.some(x => x?.result?.status === 'failed')) return 'failed';
+        if (all.some(x => ['undefined', 'pending', 'ambiguous', 'skipped'].includes(x?.result?.status))) return 'skipped';
+        return 'passed';
+      }
+
+      function scenarioDurationNs(el) {
+        const all = [...(el.before || []), ...(el.steps || []), ...(el.after || [])];
+        return all.reduce((sum, x) => sum + (x?.result?.duration || 0), 0);
+      }
+
+      function statusBadgeClass(st) {
+        if (st === 'passed') return 'badge-success';
+        if (st === 'failed') return 'badge-error';
+        return 'badge-warning';
+      }
+
+      function statusBorderClass(st) {
+        if (st === 'passed') return 'border-l-4 border-l-success';
+        if (st === 'failed') return 'border-l-4 border-l-error';
+        return 'border-l-4 border-l-warning';
+      }
+
+      function imgSrc(emb) {
+        if (emb.src) return emb.src;
+        if (emb.data) return 'data:' + (emb.mime_type || 'image/png') + ';base64,' + emb.data;
+        return '';
+      }
+
+      function isImageEmbedding(emb) {
+        return (emb?.mime_type || '').startsWith('image/') && Boolean(emb.src || emb.data);
+      }
+
+      function collectEmbeddings(el, bg) {
+        const items = [];
+        const addFrom = (list, contextFn) => {
+          (list || []).forEach(item => {
+            const ctx = contextFn(item);
+            (item.embeddings || []).forEach(emb => {
+              if (isImageEmbedding(emb)) {
+                items.push({
+                  src: imgSrc(emb),
+                  label: emb.name || 'Screenshot',
+                  context: ctx
+                });
+              }
+            });
+          });
+        };
+        addFrom(el.before, () => 'Before hook');
+        if (bg) addFrom(bg.steps, s => 'Background: ' + (s.keyword || '') + (s.name || ''));
+        addFrom(el.steps, s => (s.keyword || '') + (s.name || ''));
+        addFrom(el.after, () => 'After hook');
+        return items;
+      }
+
+      const scenarios = [];
+      const allTags = new Set();
+      let totalSteps = 0, passedSteps = 0, failedSteps = 0, skippedSteps = 0;
+      let totalDurationNs = 0, totalScreenshots = 0;
+
+      features.forEach(f => {
+        (f.tags || []).forEach(t => allTags.add(t.name));
+        let pendingBg = null;
+        (f.elements || []).forEach(el => {
+          if (el.type === 'background') {
+            pendingBg = el;
+            return;
+          }
+          const bg = pendingBg;
+          pendingBg = null;
+          const st = scenarioStatus(el);
+          const dur = scenarioDurationNs(el) + (bg ? scenarioDurationNs(bg) : 0);
+          const gallery = collectEmbeddings(el, bg);
+          (el.tags || []).forEach(t => allTags.add(t.name));
+          const countSteps = [...(bg ? (bg.steps || []) : []), ...(el.steps || [])];
+          countSteps.forEach(s => {
+            totalSteps++;
+            const ss = stepStatus(s);
+            if (ss === 'passed') passedSteps++;
+            else if (ss === 'failed') failedSteps++;
+            else skippedSteps++;
+          });
+          totalDurationNs += dur;
+          totalScreenshots += gallery.length;
+          scenarios.push({ feature: f, background: bg, element: el, status: st, durationNs: dur, gallery });
+        });
+      });
+
+      const passedScenarios = scenarios.filter(s => s.status === 'passed').length;
+      const failedScenarios = scenarios.filter(s => s.status === 'failed').length;
+      const skippedScenarios = scenarios.filter(s => s.status === 'skipped').length;
+      const totalScenarios = scenarios.length;
+      const passRate = totalScenarios ? Math.round((passedScenarios / totalScenarios) * 100) : 0;
+
+      const dot = document.getElementById('run-status-dot');
+      if (failedScenarios > 0) {
+        dot.classList.remove('bg-success');
+        dot.classList.add('bg-error');
+        document.getElementById('run-status-text').textContent = failedScenarios + ' failed · 2026-11-27 11:04:01';
+      } else {
+        document.getElementById('run-status-text').textContent = 'All passed · 2026-11-27 11:04:01';
+      }
+
+      document.getElementById('kpi-grid').innerHTML = `
+        <div class="stat">
+          <div class="stat-title">Scenarios</div>
+          <div class="stat-value ${failedScenarios ? 'text-error' : 'text-success'}">${passedScenarios} / ${totalScenarios}</div>
+          <div class="stat-desc">${passRate}% pass rate · ${failedScenarios} failed · ${skippedScenarios} skipped</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">Steps</div>
+          <div class="stat-value">${passedSteps} / ${totalSteps}</div>
+          <div class="stat-desc">${failedSteps} failed · ${skippedSteps} skipped</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">Duration</div>
+          <div class="stat-value">${fmtMs(totalDurationNs)}</div>
+          <div class="stat-desc">${features.length} feature(s)</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">Audit Screenshots</div>
+          <div class="stat-value text-primary">${totalScreenshots}</div>
+          <div class="stat-desc">Captured before actions &amp; on failure</div>
+        </div>
+      `;
+
+      const pPct = totalScenarios ? (passedScenarios / totalScenarios) * 100 : 0;
+      const fPct = totalScenarios ? (failedScenarios / totalScenarios) * 100 : 0;
+      const sPct = totalScenarios ? (skippedScenarios / totalScenarios) * 100 : 0;
+      document.getElementById('progress-track').innerHTML = `
+        <div class="bg-success h-full transition-all" style="width:${pPct}%"></div>
+        <div class="bg-error h-full transition-all" style="width:${fPct}%"></div>
+        <div class="bg-warning h-full transition-all" style="width:${sPct}%"></div>
+      `;
+
+      const tagBar = document.getElementById('tag-bar');
+      if (allTags.size > 0) {
+        tagBar.innerHTML = `<button class="btn btn-xs rounded-full btn-primary" data-tag="all">All tags</button>` +
+          Array.from(allTags).sort().map(t =>
+            `<button class="btn btn-xs rounded-full btn-ghost bg-base-100 border border-base-300 font-mono" data-tag="${esc(t)}">${esc(t)}</button>`
+          ).join('');
+      }
+
+      function renderThumbs(imgs, gallery, scenarioIdx) {
+        if (!imgs.length) return '';
+        return `<div class="flex flex-wrap gap-3 mt-3">` + imgs.map(emb => {
+          const src = imgSrc(emb);
+          const gIdx = gallery.findIndex(g => g.label === (emb.name || 'Screenshot') && g.src === src);
+          return `
+            <div class="thumb-card w-48 bg-base-200 border border-base-300 rounded-lg overflow-hidden cursor-pointer hover:border-primary hover:-translate-y-0.5 transition"
+                 data-scenario="${scenarioIdx}" data-shot="${Math.max(0, gIdx)}">
+              <img src="${esc(src)}" alt="${esc(emb.name || 'Screenshot')}"
+                   class="w-full h-28 object-cover object-top bg-black" />
+              <div class="px-2.5 py-1.5 text-[11px] text-base-content/75 truncate border-t border-base-300" title="${esc(emb.name || 'Screenshot')}">
+                ${esc(emb.name || 'Screenshot')}
+              </div>
+            </div>
+          `;
+        }).join('') + `</div>`;
+      }
+
+      function renderStepExtras(step) {
+        const parts = [];
+        if (step.rows && step.rows.length) {
+          parts.push(`
+            <div class="overflow-x-auto mt-2">
+              <table class="table table-xs bg-base-200/70 border border-base-300 rounded-lg font-mono">
+                <tbody>
+                  ${step.rows.map((r, ri) => `
+                    <tr class="${ri === 0 ? 'font-semibold bg-base-200' : ''}">
+                      ${(r.cells || []).map(c => `<td class="border border-base-300 px-2.5 py-1">${esc(c)}</td>`).join('')}
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `);
+        }
+        if (step.doc_string && step.doc_string.value != null) {
+          parts.push(`<pre class="mt-2 bg-base-200 border border-base-300 rounded-lg p-2.5 text-xs font-mono text-base-content/80 overflow-x-auto">${esc(step.doc_string.value)}</pre>`);
+        }
+        return parts.join('');
+      }
+
+      function renderStepsBlock(steps, gallery, scenarioIdx, label) {
+        if (!steps || !steps.length) return '';
+        return `
+          ${label ? `<div class="text-[11px] font-semibold uppercase tracking-wider text-base-content/50 mt-2 mb-1">${esc(label)}</div>` : ''}
+          <div class="space-y-2">
+            ${steps.map(step => {
+              const st = stepStatus(step);
+              const imgs = (step.embeddings || []).filter(isImageEmbedding);
+              return `
+                <div class="bg-base-100 border border-base-300 rounded-lg px-3.5 py-2.5">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <div class="text-sm">
+                      <span class="font-semibold text-primary mr-1.5">${esc(step.keyword)}</span>
+                      <span>${esc(step.name)}</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs font-mono text-base-content/60">
+                      ${state.businessView ? '' : `<span>${fmtMs(step?.result?.duration)}</span>`}
+                      <span class="badge ${statusBadgeClass(st)} badge-xs uppercase font-semibold">${st}</span>
+                    </div>
+                  </div>
+                  ${renderStepExtras(step)}
+                  ${!state.businessView && step.output && step.output.length ? `<pre class="mt-2 bg-base-200 border border-base-300 rounded-lg p-2.5 text-xs font-mono text-base-content/75 overflow-x-auto">${esc(step.output.join('\n'))}</pre>` : ''}
+                  ${step?.result?.error_message ? `<pre class="mt-2 bg-error/10 border border-error/40 rounded-lg p-2.5 text-xs font-mono text-error overflow-x-auto">${esc(step.result.error_message)}</pre>` : ''}
+                  ${renderThumbs(imgs, gallery, scenarioIdx)}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+
+      function renderHookOutput(hooks, gallery, scenarioIdx) {
+        const blocks = [];
+        (hooks || []).forEach(h => {
+          if (!state.businessView && h.output && h.output.length) {
+            blocks.push(`<pre class="bg-base-200 border border-base-300 rounded-lg p-3 text-xs font-mono text-base-content/75 overflow-x-auto my-2">${esc(h.output.join('\n'))}</pre>`);
+          }
+          if (h.result && h.result.error_message) {
+            blocks.push(`<pre class="bg-error/10 border border-error/40 rounded-lg p-3 text-xs font-mono text-error overflow-x-auto my-2">${esc(h.result.error_message)}</pre>`);
+          }
+          const imgs = (h.embeddings || []).filter(isImageEmbedding);
+          if (imgs.length) {
+            blocks.push(renderThumbs(imgs, gallery, scenarioIdx));
+          }
+        });
+        return blocks.join('');
+      }
+
+      function render() {
+        const root = document.getElementById('features-root');
+        const q = state.search.trim().toLowerCase();
+        const byFeature = new Map();
+
+        scenarios.forEach((sc, idx) => {
+          if (state.status !== 'all' && sc.status !== state.status) return;
+          const tags = [...(sc.feature.tags || []), ...(sc.element.tags || [])].map(t => t.name);
+          if (state.tag !== 'all' && !tags.includes(state.tag)) return;
+          if (q) {
+            const hay = [
+              sc.feature.name,
+              sc.element.name,
+              ...(sc.element.steps || []).map(s => (s.keyword || '') + s.name)
+            ].join(' ').toLowerCase();
+            if (!hay.includes(q)) return;
+          }
+          if (!byFeature.has(sc.feature)) byFeature.set(sc.feature, []);
+          byFeature.get(sc.feature).push({ ...sc, idx });
+        });
+
+        if (byFeature.size === 0) {
+          root.innerHTML = `<div class="card bg-base-100 border border-dashed border-base-300 p-10 text-center text-base-content/60">No scenarios match the current filter.</div>`;
+          return;
+        }
+
+        const html = [];
+        byFeature.forEach((list, feature) => {
+          const fTags = (feature.tags || []).map(t => `<span class="badge badge-primary badge-outline badge-sm font-mono">${esc(t.name)}</span>`).join(' ');
+          html.push(`
+            <section class="card bg-base-100 border border-base-300 shadow-sm overflow-hidden">
+              <div class="bg-base-200/70 px-5 py-4 border-b border-base-300 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 class="text-lg font-semibold">${esc(feature.name)}</h2>
+                  ${feature.description ? `<p class="text-xs text-base-content/70 mt-1 whitespace-pre-line">${esc(feature.description.trim())}</p>` : ''}
+                </div>
+                <div class="flex flex-wrap gap-1.5">${fTags}</div>
+              </div>
+              <div class="p-3 sm:p-4 space-y-3">
+          `);
+
+          list.forEach(({ background: bg, element: el, status, durationNs, gallery, idx }) => {
+            const sTags = (el.tags || []).map(t => `<span class="badge badge-info badge-outline badge-sm font-mono">${esc(t.name)}</span>`).join(' ');
+            html.push(`
+              <article class="scenario-card bg-base-200/40 border border-base-300 rounded-xl overflow-hidden ${statusBorderClass(status)}" data-scenario-card="${idx}">
+                <div class="scenario-summary px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-base-200/70 select-none transition">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="chevron text-xs text-base-content/50 inline-block transition-transform">&#9654;</span>
+                    <span class="font-semibold text-sm sm:text-base">${esc(el.name)}</span>
+                  </div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="badge badge-ghost border border-base-300 badge-sm">${gallery.length} screenshot${gallery.length === 1 ? '' : 's'}</span>
+                    <span class="badge badge-ghost border border-base-300 badge-sm font-mono">${fmtMs(durationNs)}</span>
+                    <span class="badge ${statusBadgeClass(status)} badge-sm uppercase font-semibold">${status}</span>
+                  </div>
+                </div>
+                <div class="scenario-body border-t border-base-300 p-4 bg-base-100/60">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex flex-wrap gap-1.5">${sTags}</div>
+                    ${gallery.length ? `<button class="btn btn-xs sm:btn-sm btn-primary btn-outline" data-walkthrough="${idx}">Walk through ${gallery.length} screenshots</button>` : ''}
+                  </div>
+                  ${renderHookOutput(el.before, gallery, idx)}
+                  ${bg ? renderStepsBlock(bg.steps, gallery, idx, 'Background' + (bg.name ? ': ' + bg.name : '')) : ''}
+                  ${renderStepsBlock(el.steps, gallery, idx, bg ? 'Scenario steps' : null)}
+                  ${renderHookOutput(el.after, gallery, idx)}
+                </div>
+              </article>
+            `);
+          });
+
+          html.push(`</div></section>`);
+        });
+
+        root.innerHTML = html.join('');
+      }
+
+      const lb = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lb-img');
+      const lbTitle = document.getElementById('lb-title');
+      const lbSub = document.getElementById('lb-sub');
+      const lbCounter = document.getElementById('lb-counter');
+      const lbFilm = document.getElementById('lb-filmstrip');
+
+      function openLightbox(scenarioIdx, shotIdx) {
+        const gallery = scenarios[scenarioIdx]?.gallery || [];
+        if (!gallery.length) return;
+        state.gallery = gallery;
+        state.index = Math.max(0, Math.min(shotIdx, gallery.length - 1));
+        renderLightbox();
+        lb.classList.add('open');
+        lb.setAttribute('aria-hidden', 'false');
+      }
+
+      function closeLightbox() {
+        lb.classList.remove('open');
+        lb.setAttribute('aria-hidden', 'true');
+      }
+
+      function renderLightbox() {
+        const item = state.gallery[state.index];
+        if (!item) return;
+        lbImg.src = item.src;
+        lbTitle.textContent = item.label;
+        lbSub.textContent = item.context;
+        lbCounter.textContent = (state.index + 1) + ' / ' + state.gallery.length;
+        lbFilm.innerHTML = state.gallery.map((g, i) => `
+          <div class="flex-shrink-0 w-28 rounded overflow-hidden cursor-pointer border-2 ${i === state.index ? 'border-primary opacity-100' : 'border-transparent opacity-60 hover:opacity-90'}"
+               data-film="${i}" title="${esc(g.label)}">
+            <img src="${g.src}" alt="${esc(g.label)}" class="w-full h-16 object-cover block" />
+          </div>
+        `).join('');
+      }
+
+      function stepLightbox(delta) {
+        if (!state.gallery.length) return;
+        state.index = (state.index + delta + state.gallery.length) % state.gallery.length;
+        renderLightbox();
+      }
+
+      document.addEventListener('click', e => {
+        const summary = e.target.closest('.scenario-summary');
+        if (summary) {
+          summary.closest('.scenario-card').classList.toggle('open');
+          return;
+        }
+        const thumb = e.target.closest('.thumb-card');
+        if (thumb) {
+          openLightbox(Number(thumb.dataset.scenario), Number(thumb.dataset.shot));
+          return;
+        }
+        const walk = e.target.closest('[data-walkthrough]');
+        if (walk) {
+          openLightbox(Number(walk.dataset.walkthrough), 0);
+          return;
+        }
+        const film = e.target.closest('[data-film]');
+        if (film) {
+          state.index = Number(film.dataset.film);
+          renderLightbox();
+          return;
+        }
+        if (e.target === lb) closeLightbox();
+      });
+
+      document.getElementById('status-filters').addEventListener('click', e => {
+        const btn = e.target.closest('[data-status]');
+        if (!btn) return;
+        document.querySelectorAll('#status-filters .btn').forEach(b => {
+          b.classList.remove('btn-primary');
+          b.classList.add('btn-ghost', 'bg-base-100', 'border-base-300');
+        });
+        btn.classList.add('btn-primary');
+        btn.classList.remove('btn-ghost', 'bg-base-100', 'border-base-300');
+        state.status = btn.dataset.status;
+        render();
+      });
+
+      tagBar.addEventListener('click', e => {
+        const chip = e.target.closest('[data-tag]');
+        if (!chip) return;
+        tagBar.querySelectorAll('[data-tag]').forEach(c => {
+          c.classList.remove('btn-primary');
+          c.classList.add('btn-ghost', 'bg-base-100', 'border', 'border-base-300');
+        });
+        chip.classList.add('btn-primary');
+        chip.classList.remove('btn-ghost', 'bg-base-100', 'border', 'border-base-300');
+        state.tag = chip.dataset.tag;
+        render();
+      });
+
+      document.getElementById('search-box').addEventListener('input', e => {
+        state.search = e.target.value;
+        render();
+      });
+      const bizBtn = document.getElementById('toggle-business');
+      bizBtn.addEventListener('click', () => {
+        state.businessView = !state.businessView;
+        bizBtn.classList.toggle('btn-primary', state.businessView);
+        bizBtn.classList.toggle('btn-outline', !state.businessView);
+        render();
+      });
+      document.getElementById('expand-all').addEventListener('click', () => {
+        document.querySelectorAll('.scenario-card').forEach(c => c.classList.add('open'));
+      });
+      document.getElementById('collapse-all').addEventListener('click', () => {
+        document.querySelectorAll('.scenario-card').forEach(c => c.classList.remove('open'));
+      });
+
+      document.getElementById('lb-prev').addEventListener('click', () => stepLightbox(-1));
+      document.getElementById('lb-next').addEventListener('click', () => stepLightbox(1));
+      document.getElementById('lb-close').addEventListener('click', closeLightbox);
+      document.addEventListener('keydown', e => {
+        if (!lb.classList.contains('open')) return;
+        if (e.key === 'Escape') closeLightbox();
+        else if (e.key === 'ArrowLeft') stepLightbox(-1);
+        else if (e.key === 'ArrowRight') stepLightbox(1);
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

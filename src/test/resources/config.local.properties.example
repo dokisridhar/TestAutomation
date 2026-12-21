@@ -1,0 +1,7 @@
+# app.id=ebs   (or fusion; the GUI header selects it)
+# Copy to config.local.properties (same folder). That file is git-ignored.
+# Alternatively export APP_EBS_USERNAME / APP_EBS_PASSWORD / APP_EBS_BASE_URL environment variables.
+ebs.base.url=https://ebs.example.com:4443
+ebs.username=SYSADMIN
+ebs.password=change-me
+# forms.launcher.path=C:\\Program Files\\OpenWebStart\\javaws.exe

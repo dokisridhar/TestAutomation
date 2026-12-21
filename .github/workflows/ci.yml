@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Web layer only: Oracle Forms needs an interactive desktop and a live EBS instance,
+    # so CI compiles everything, dry-runs every feature and runs the offline @selftest suite.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Compile
+        run: ./mvnw -B -ntp clean test-compile
+
+      - name: Cucumber dry-run (every step has glue)
+        run: >
+          ./mvnw -B -ntp test
+          -Dcucumber.execution.dry-run=true
+          -Dmaven.test.failure.ignore=false
+          -Dcucumber.filter.tags="not @wip"
+
+      - name: Offline self-test + HTML report
+        run: >
+          ./mvnw -B -ntp verify
+          -Dcucumber.filter.tags=@selftest
+          -Dbrowser.headless=true
+
+      - name: Upload report, audit screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: |
+            target/cucumber-html-reports/
+            target/cucumber-reports/
+            target/audit-screenshots/
+            target/logs/
+          retention-days: 14

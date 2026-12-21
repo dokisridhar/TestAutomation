@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Test Automation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<script>try { const t = localStorage.getItem('ta-theme'); document.documentElement.dataset.theme = (t === 'light' || t === 'dark') ? t : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); } catch (e) {}</script>
+<style>
+  :root { --bg:#0a0e14; --bg2:#0d121a; --panel:#111823; --panel2:#17202d; --line:#1f2a39; --line2:#2b394c; --text:#e7edf5; --muted:#8696aa; --faint:#5d6c80;
+          --ok:#34c26b; --bad:#f0625a; --warn:#e6b23a; --accent:#5b9dff; --accent2:#3b7bf0; --accent3:#8b6cff; --glow:rgba(91,157,255,.16);
+          --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px -12px rgba(0,0,0,.5); --logbg:#070a0f; --logtext:#c5d1de; --hover:rgba(255,255,255,.04);
+          --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace; --r:14px; }
+  [data-theme=light] { --bg:#f4f6fa; --bg2:#eef1f6; --panel:#ffffff; --panel2:#f5f7fb; --line:#e3e8f0; --line2:#d0d8e4; --text:#142033; --muted:#5b6b80; --faint:#8b99ab;
+          --ok:#1c9c52; --bad:#d6443c; --warn:#b4790a; --accent:#2f6fe4; --accent2:#2a62cc; --accent3:#7352e8; --glow:rgba(47,111,228,.14);
+          --shadow:0 1px 2px rgba(20,32,51,.06),0 8px 24px -14px rgba(20,32,51,.18); --logbg:#0f1623; --logtext:#d3dcea; --hover:rgba(20,32,51,.045); }
+  * { box-sizing:border-box; }
+  html { color-scheme:dark; } [data-theme=light] { color-scheme:light; }
+  body { margin:0; font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased;
+         background-image:radial-gradient(1000px 420px at 85% -120px,var(--glow),transparent 70%); background-attachment:fixed; }
+  svg.i { width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  /* top bar */
+  header { display:flex; align-items:center; gap:14px; padding:0 22px; height:60px; background:color-mix(in srgb,var(--panel) 82%,transparent); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+           border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
+  .brand { display:flex; align-items:center; gap:11px; min-width:0; }
+  .logo { width:32px; height:32px; border-radius:9px; background:linear-gradient(135deg,var(--accent),var(--accent3)); display:grid; place-items:center; color:#fff; box-shadow:0 4px 14px -4px var(--accent3); }
+  .logo svg { width:18px; height:18px; stroke-width:2.2; }
+  header h1 { font-size:15px; font-weight:650; margin:0; letter-spacing:-.005em; white-space:nowrap; }
+  header .btn, header label, header .iconbtn { white-space:nowrap; flex:none; }
+    .sp { flex:1; min-width:0; }
+  #state { display:inline-flex; align-items:center; gap:7px; padding:4px 12px 4px 10px; border-radius:999px; font-size:11px; font-weight:650; letter-spacing:.07em; background:var(--panel2); border:1px solid var(--line2); color:var(--muted); flex:none; }
+  #state::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--faint); }
+  #state.RUNNING,#state.STOPPING { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 45%,transparent); } #state.RUNNING::before,#state.STOPPING::before { background:var(--warn); animation:pulse 1.2s infinite; }
+  #state.DONE { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 45%,transparent); } #state.DONE::before { background:var(--ok); }
+  #state.FAILED { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 45%,transparent); } #state.FAILED::before { background:var(--bad); }
+  @keyframes pulse { 50% { opacity:.25; } }
+  #msg { color:var(--muted); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+  #bar { height:2px; position:sticky; top:60px; z-index:19; background:transparent; overflow:hidden; }
+  #bar.on::after { content:""; display:block; height:100%; width:35%; background:linear-gradient(90deg,transparent,var(--accent),var(--accent3),transparent); animation:slide 1.3s ease-in-out infinite; }
+  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(300%); } }
+  .iconbtn { width:34px; height:34px; display:grid; place-items:center; border-radius:9px; border:1px solid var(--line2); background:var(--panel2); color:var(--muted); cursor:pointer; flex:none; transition:all .15s; }
+  .iconbtn:hover { color:var(--text); border-color:var(--accent); }
+  /* shell: sidebar + content */
+  :root { --navw:208px; --logfr:1fr; --mainfr:1.55fr; }
+  body.nav-collapsed { --navw:62px; } body.log-wide { --mainfr:1fr; --logfr:1.15fr; } body.log-collapsed { --mainfr:1fr; --logfr:0fr; }
+  .shell { display:grid; grid-template-columns:var(--navw) minmax(0,1fr); transition:grid-template-columns .25s ease; min-height:calc(100vh - 62px); }
+  nav { overflow:hidden; padding:18px 12px; border-right:1px solid var(--line); background:color-mix(in srgb,var(--bg2) 70%,transparent); position:sticky; top:62px; align-self:start; height:calc(100vh - 62px); display:flex; flex-direction:column; gap:3px; }
+  nav .cap { font-size:10.5px; font-weight:650; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); padding:6px 12px 8px; }
+  nav button { display:flex; align-items:center; gap:11px; background:none; border:1px solid transparent; color:var(--muted); padding:9px 12px; cursor:pointer; font:inherit; font-weight:520; border-radius:10px; text-align:left; transition:all .15s; }
+  nav button:hover { color:var(--text); background:var(--hover); }
+  nav button.active { color:var(--text); background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 20%,transparent),color-mix(in srgb,var(--accent3) 14%,transparent)); border-color:color-mix(in srgb,var(--accent) 32%,transparent); }
+  nav button.active svg { color:var(--accent); }
+  body.nav-collapsed nav .cap, body.nav-collapsed nav .foot { display:none; } body.nav-collapsed nav button { font-size:0; gap:0; justify-content:center; padding:11px 0; } body.nav-collapsed nav button svg { width:20px; height:20px; }
+  nav button { white-space:nowrap; }
+  /* 12 menu items must fit without a scrollbar: tighter spacing, and the shortcuts hint goes first on short windows */
+  nav { padding:10px 12px; gap:1px; overflow-y:auto; scrollbar-width:none; } nav::-webkit-scrollbar { display:none; }
+  nav .cap { padding:8px 12px 3px; } nav .cap:first-child { padding-top:2px; }
+  nav button { padding:6px 12px; gap:10px; border-radius:8px; }
+  @media (max-height:860px) { nav .foot { display:none; } nav button { padding:5px 12px; } nav .cap { padding:6px 12px 2px; } }
+  @media (max-height:700px) { nav button { padding:3px 10px; font-size:13px; } nav .cap { padding:4px 12px 1px; font-size:9.5px; } nav button svg.i { width:15px; height:15px; } }
+  
+  nav .foot { margin-top:0; font-size:11px; color:var(--faint); padding:10px 12px; }
+  kbd { font:10.5px var(--mono); border:1px solid var(--line2); border-bottom-width:2px; border-radius:5px; padding:0 5px; background:var(--panel2); color:var(--muted); }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; padding:24px 26px 40px; max-width:1800px; width:100%; margin:0 auto; }
+  @media (min-width:1300px) { .layout { grid-template-columns:minmax(0,var(--mainfr)) minmax(0,var(--logfr)); transition:grid-template-columns .25s ease,gap .25s; } body.log-collapsed .layout { gap:0; } aside { min-width:0; overflow:hidden; } body.log-collapsed aside { visibility:hidden; } aside { position:sticky; top:86px; align-self:start; } aside pre { height:calc(100vh - 250px); max-height:none; } }
+  @media (max-width:860px) {
+    .shell { grid-template-columns:minmax(0,1fr); }
+    nav { position:static; height:auto; flex-direction:row; overflow-x:auto; padding:8px 12px; border-right:0; border-bottom:1px solid var(--line); } nav .cap,nav .foot { display:none; } nav button { white-space:nowrap; }
+    #msg { display:none; } header { padding:0 14px; } .layout { padding:16px 14px 30px; }
+  }
+  @media (max-width:1299px) { body.log-collapsed aside { display:none; } }
+  #logCard h2 { flex-wrap:nowrap; white-space:nowrap; } #logCard h2 .btn { flex:none; white-space:nowrap; } #logCard h2 #logTitle { flex:none; } #logCard h2 .learned-item { overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .logtop { display:flex; align-items:center; gap:12px; margin-bottom:12px; } .logtop h2 { margin:0; } .logtop .learned-item { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .logbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; } .logbar .grow { flex:1; }
+  .logbar .btn { white-space:nowrap; flex:none; }
+  .seg { display:inline-flex; background:var(--bg2); border:1px solid var(--line2); border-radius:10px; padding:3px; gap:2px; }
+  .seg button.btn { border:0; border-radius:7px; padding:5px 13px; background:transparent; color:var(--muted); box-shadow:none; font-weight:560; }
+  .seg button.btn:hover:not(:disabled) { color:var(--text); filter:none; }
+  .seg button.btn:not(.secondary) { background:var(--accent2); color:#fff; box-shadow:0 2px 8px -3px var(--accent2); }
+  .tools { display:inline-flex; gap:6px; }
+  main { min-width:0; }
+  body.no-log .layout { grid-template-columns:minmax(0,1fr); } body.no-log aside, body.no-log #logToggle { display:none; }
+  .scols { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; margin-bottom:18px; } .scols > .card { margin-bottom:0; }
+  @media (min-width:1000px) { .scols { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  #sTop .sbar { display:flex; align-items:flex-start; gap:10px 14px; } #sTop .sbar b { padding-top:5px; white-space:nowrap; } #sTop #cfgNav { flex:1; min-width:0; margin-top:0; } #sTop #cfgFilter { flex:0 0 220px; width:220px; margin:0; padding:5px 12px; font-size:13px; } @media (max-width:800px) { #sTop .sbar { flex-wrap:wrap; } #sTop #cfgFilter { flex:1 1 100%; width:100%; } }
+  .cfgGroup { margin-bottom:18px; } #sAll { margin-bottom:18px; } .cfgGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:6px 22px; align-items:start; } .cfgItem { min-width:0; padding-bottom:8px; } #cfgNav a.on { background:color-mix(in srgb,var(--accent) 18%,transparent); color:var(--text); border-color:var(--accent); font-weight:600; } .cfgGroup h3 { margin:0 0 6px; font-size:13.5px; } .cfgGroup input[type=text] { width:100%; box-sizing:border-box; }
+  section { display:none; } section.active { display:block; animation:fade .22s ease; }
+  @keyframes fade { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+  #cfgList h3, #cfgList h4 { scroll-margin-top:150px; } #cfgNav { display:flex; flex-wrap:wrap; gap:6px 8px; margin-top:8px; } #cfgNav a { margin:0 !important; padding:3px 10px; border:1px solid var(--line); border-radius:999px; font-size:12.5px; text-decoration:none; color:inherit; } #cfgNav a:hover { background:var(--line); }
+  .page-h { margin:0 0 16px; } .page-h h2 { margin:0; font-size:21px; font-weight:680; letter-spacing:-.015em; } .page-h p { margin:3px 0 0; color:var(--muted); font-size:13px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:20px 22px; margin-bottom:18px; box-shadow:var(--shadow); }
+  .card h2 { font-size:11px; font-weight:650; margin:0 0 14px; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; display:flex; align-items:center; gap:10px; }
+  .card h2 .grow { flex:1; }
+  .card p { margin:8px 0; }
+  button.btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; background:linear-gradient(180deg,var(--accent),var(--accent2)); color:#fff; border:1px solid transparent; border-radius:9px; padding:8px 16px; cursor:pointer; font:inherit; font-weight:600; transition:filter .15s,transform .05s,box-shadow .15s; box-shadow:0 4px 14px -6px var(--accent2); }
+  button.btn:hover:not(:disabled) { filter:brightness(1.1); } button.btn:active:not(:disabled) { transform:translateY(1px); }
+  button.btn.secondary { background:var(--panel2); border-color:var(--line2); color:var(--text); font-weight:520; padding:5px 12px; box-shadow:none; } button.btn.secondary:hover:not(:disabled) { border-color:var(--accent); filter:none; }
+  button.btn.sm { padding:4px 10px; font-size:12px; border-radius:8px; }
+  summary button.btn.sm { margin-left:8px; }
+  button.btn.danger { background:transparent; border-color:color-mix(in srgb,var(--bad) 50%,transparent); color:var(--bad); box-shadow:none; } button.btn.danger:hover:not(:disabled) { background:var(--bad); color:#fff; filter:none; }
+  button.btn:disabled { opacity:.38; cursor:not-allowed; box-shadow:none; }
+  button.btn svg.i { width:15px; height:15px; stroke-width:2; } button.btn.sm svg.i { width:13px; height:13px; }
+  nav button svg.i, #tabs button svg.i { width:17px; height:17px; }
+  button.btn.ico { padding:8px 10px; min-width:34px; gap:0; } button.btn.ico.sm, button.btn.secondary.ico { padding:5px 8px; min-width:30px; } button.btn.ico.sm { min-width:28px; }
+  button.btn.ico .lbl { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  button.btn.ico svg.i { width:16px; height:16px; } button.btn.ico.sm svg.i { width:15px; height:15px; }
+  /* modern icon buttons: tonal squircles, soft hover lift, color-coded actions */
+  button.btn.ico { border-radius:12px; width:auto; height:36px; padding:0 10px; box-shadow:0 1px 2px rgba(0,0,0,.12); transition:transform .12s ease, box-shadow .15s ease, background .15s ease, color .15s ease, border-color .15s ease; }
+  button.btn.ico.sm { height:30px; border-radius:10px; padding:0 8px; }
+  button.btn.ico:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 6px 14px -6px var(--accent2); filter:none; }
+  button.btn.ico:active:not(:disabled) { transform:translateY(0) scale(.96); }
+  button.btn.ico:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button.btn.ico svg.i { stroke-width:1.75; }
+  button.btn.ico.secondary { background:color-mix(in srgb,var(--panel2) 85%,var(--accent) 15%); border-color:transparent; color:var(--text); }
+  button.btn.ico.secondary:hover:not(:disabled) { background:color-mix(in srgb,var(--panel2) 70%,var(--accent) 30%); color:var(--accent); box-shadow:0 6px 14px -8px var(--accent); }
+  button.btn.ico.danger { background:color-mix(in srgb,var(--bad) 12%,transparent); border-color:transparent; color:var(--bad); }
+  button.btn.ico.danger:hover:not(:disabled) { background:var(--bad); color:#fff; box-shadow:0 6px 14px -6px var(--bad); }
+  .seg button.btn.ico { height:28px; border-radius:8px; box-shadow:none; transform:none; }
+  #stopBtn { flex:none; padding:6px 16px; }
+  input[type=text],input[type=password],select { background:var(--bg2); color:var(--text); border:1px solid var(--line2); border-radius:9px; padding:9px 12px; width:100%; font:inherit; outline:none; transition:border-color .15s,box-shadow .15s; }
+  select { appearance:none; -webkit-appearance:none; padding-right:32px; cursor:pointer; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%238696aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 11px center; }
+  input:focus,select:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--glow); }
+  textarea { background:var(--bg2); color:var(--text); border:1px solid var(--line2); border-radius:9px; padding:9px 12px; width:100%; font:inherit; outline:none; resize:vertical; min-height:110px; }
+  textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--glow); }
+  .modeopt { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); margin-top:8px; cursor:pointer; }
+  .modeopt input { margin-top:3px; } .modeopt .hint { margin:2px 0 0; }
+  input[type=checkbox] { accent-color:var(--accent); width:15px; height:15px; }
+  label { display:block; margin:12px 0 6px; color:var(--muted); font-size:12px; font-weight:520; }
+  .row { display:flex; gap:14px; align-items:flex-end; flex-wrap:wrap; } .row > div { flex:1; min-width:180px; }
+  .row > div[style*="flex:0"] { min-width:0; flex:0 0 auto !important; }
+  .recform { align-items:flex-start; } .recform label { margin-top:0; } .recform .recconn { flex:1 1 280px; } .recform .recname { flex:1.2 1 280px; } .recform button.btn { height:39px; white-space:nowrap; }
+  .runform .recconn,.runform .recname { flex:1 1 150px; min-width:140px; } .runform { gap:12px; } #run > .card:first-of-type { padding-top:16px; padding-bottom:14px; } #run > .card:first-of-type h2 { margin-bottom:8px; } #run .quick { margin-top:8px; } #run > .card:first-of-type > p.hint { margin:6px 0 0; } .runform .connNote { margin-top:4px !important; }  .runform .runenv { flex:1 1 120px; min-width:110px; max-width:none; } .runform .runacts { display:flex; align-items:center; gap:14px; } .runform .runacts label { margin:0; white-space:nowrap; }
+  .group.fgroup > b { display:flex; align-items:center; gap:12px; flex-wrap:wrap; } .fgroup .fname { flex:1 1 260px; min-width:0; } .fgroup .facts { display:inline-flex; gap:8px; flex:none; }
+  .scntbl { table-layout:fixed; } .scntbl td.sctags { width:34%; text-align:left; } .scntbl td.sctags .tag { margin:2px 4px 2px 0; } .scntbl td.scacts { width:130px; text-align:right; white-space:nowrap; } .scntbl td.scacts .btn { margin-left:6px; }
+  .stopone:disabled { display:none; }
+  #record > .card:first-of-type { margin-top:0; }
+  .field { position:relative; } .field .toggle { position:absolute; right:6px; top:50%; transform:translateY(-50%); }
+  table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:10px 10px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  tr:last-child td { border-bottom:0; } tbody tr:hover td, table tr:hover > td { background:var(--hover); } th { color:var(--muted); font-weight:520; font-size:11px; text-transform:uppercase; letter-spacing:.07em; }
+  .var { color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); border-radius:4px; padding:0 4px; font:12px var(--mono); }
+  .stepsview { margin:4px 0 0; font-size:12px; } .stepsview summary { cursor:pointer; color:var(--muted); } .varlist { margin:6px 0 0 14px; font-size:12px; } .varlist table td, .varlist table th { padding:1px 10px 1px 0; text-align:left; font:12px var(--mono); }
+  .tag { display:inline-block; padding:2px 9px; border-radius:999px; background:color-mix(in srgb,var(--accent) 13%,transparent); color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 28%,transparent); font-size:11px; font-weight:560; margin:0 4px 0 0; cursor:pointer; transition:background .15s; }
+  .tag:hover { background:color-mix(in srgb,var(--accent) 26%,transparent); }
+  .chip { display:inline-block; padding:3px 10px; border-radius:7px; background:var(--panel2); border:1px solid var(--line2); font:12px var(--mono); margin:0 6px 6px 0; }
+  .pill { padding:2px 9px; border-radius:999px; font-size:11px; font-weight:650; } .pill.CONFIRMED { background:color-mix(in srgb,var(--ok) 17%,transparent); color:var(--ok); } .pill.HEURISTIC { background:color-mix(in srgb,var(--warn) 17%,transparent); color:var(--warn); } .pill.SUSPECT { background:color-mix(in srgb,var(--bad) 17%,transparent); color:var(--bad); }
+  pre { background:var(--logbg); border:1px solid var(--line); border-radius:10px; padding:12px 14px; max-height:380px; overflow:auto; font:12px/1.6 var(--mono); margin:0; white-space:pre-wrap; color:var(--logtext); }
+  pre.nowrap { white-space:pre; }
+  pre:empty::before { content:"Nothing yet. Output from runs, discovery and recordings appears here."; color:var(--faint); font-family:inherit; }
+  pre .ln-e { color:#ff7b72; } pre .ln-w { color:#e3b341; } pre .ln-ok { color:#56d364; } pre .ln-i { color:#79c0ff; }
+  .hint { color:var(--muted); font-size:12px; margin:8px 0 0; }
+  .empty { color:var(--muted); text-align:center; padding:22px 10px; border:1px dashed var(--line2); border-radius:10px; }
+  iframe { width:100%; height:90vh; border:1px solid var(--line); border-radius:var(--r); background:#fff; }
+  .learned-item { font:11px var(--mono); color:var(--warn); text-transform:none; letter-spacing:0; }
+  #stepList { max-height:min(58vh,520px); overflow:auto; border:1px solid var(--line); border-radius:12px; }
+  #stepList table td { padding:6px 12px; } #stepList td:first-child { width:40px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #stepList td:nth-child(2) { width:136px; } #stepList img { display:block; width:120px !important; }
+  #stepList tr.step:hover td { background:color-mix(in srgb,var(--accent) 7%,transparent); }
+  .stepbar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:12px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); }
+  .stepbar #stepSel { flex:1 1 220px; margin:0; } .stepbar .btn { flex:none; white-space:nowrap; }
+  .reclist { display:flex; flex-direction:column; }
+  .recrow { display:flex; align-items:center; gap:14px; padding:12px 4px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .recrow:last-child { border-bottom:0; }
+  .recrow .rname { flex:1 1 240px; min-width:0; font-weight:600; overflow-wrap:anywhere; }
+  .recrow .actions { flex:0 1 auto; flex-wrap:nowrap; gap:6px; } .recrow .actions .btn { white-space:nowrap; }
+  .recrow .actions .sep { width:1px; align-self:stretch; background:var(--line2); margin:0 4px; }
+  .nextstep { display:none; margin-top:14px; padding:14px 16px; border:1px solid color-mix(in srgb,var(--accent) 40%,transparent); border-radius:12px; background:color-mix(in srgb,var(--accent) 8%,transparent); }
+  .nextstep .row { align-items:center; } .nextstep b { display:block; margin-bottom:4px; }
+  .actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); border:1px solid var(--line); border-radius:12px; background:var(--panel2); overflow:hidden; }
+  .stat { padding:14px 18px; min-width:0; border-right:1px solid var(--line); }
+  .stat:last-child { border-right:0; }
+  .stat b { display:block; font-size:26px; font-weight:650; line-height:1.15; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:11px; font-weight:560; text-transform:uppercase; letter-spacing:.08em; }
+  .envbar { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px 28px; margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
+  .envbar .k { display:block; color:var(--muted); font-size:11px; font-weight:560; text-transform:uppercase; letter-spacing:.08em; margin-bottom:3px; }
+  .envbar .v { display:block; font:12.5px var(--mono); overflow-wrap:anywhere; }
+  .envbar .status { display:inline-flex; align-items:center; gap:7px; font:600 12.5px Inter,-apple-system,sans-serif; }
+  .envbar .status::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--faint); }
+  .envbar .status.on { color:var(--ok); } .envbar .status.on::before { background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent); }
+  .envbar .status.off { color:var(--muted); }
+  .feat-acts { display:inline-flex; align-items:center; gap:6px; flex:none; }
+  .feat-acts button.btn.sm { margin-left:0; }
+  details { border:1px solid var(--line); border-radius:11px; background:var(--panel2); margin-bottom:10px; transition:border-color .15s; } details:hover { border-color:var(--line2); }
+  summary { cursor:pointer; padding:12px 16px; display:flex; align-items:center; gap:12px; list-style:none; font-weight:600; }
+  summary::-webkit-details-marker { display:none; }
+  summary::before { content:""; width:7px; height:7px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); transform:rotate(-45deg); transition:transform .15s; flex:none; }
+  details[open] > summary::before { transform:rotate(45deg); }
+  summary .name { flex:1; min-width:0; } summary .hint { font:11px var(--mono); margin:0; display:block; font-weight:400; }
+  summary .count { font-size:11px; font-weight:520; color:var(--muted); background:var(--bg2); border:1px solid var(--line2); border-radius:999px; padding:1px 10px; }
+  .body { padding:2px 16px 14px; border-top:1px solid var(--line); }
+  .scn { margin:12px 0 0; } .scn > b { font-weight:600; } .scn .steps { color:var(--muted); font:12px var(--mono); padding:2px 0 2px 14px; border-left:2px solid var(--line2); margin:3px 0 0 4px; }
+  .group { margin-bottom:16px; } .group:last-child { margin-bottom:0; } .group > b { display:block; margin-bottom:8px; font-size:12px; color:var(--muted); font-weight:560; }
+  .group > b .btn { margin-left:6px; }
+  h3.file { font:12px var(--mono); color:var(--muted); margin:14px 0 6px; }
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .search { position:relative; flex:1; min-width:180px; } .search svg { position:absolute; left:11px; top:50%; transform:translateY(-50%); color:var(--faint); } .search input { padding-left:34px; }
+  .quick { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .quick .tag { padding:4px 12px; font-size:12px; }
+  /* toasts */
+  #toasts { position:fixed; right:20px; bottom:20px; display:flex; flex-direction:column; gap:10px; z-index:100; max-width:min(440px,calc(100vw - 40px)); }
+  .toast { background:var(--panel); border:1px solid var(--line2); border-left:3px solid var(--accent); border-radius:11px; padding:12px 14px; box-shadow:0 12px 32px -8px rgba(0,0,0,.55); white-space:pre-wrap; word-break:break-word; font-size:13px; animation:fade .2s ease; }
+  .toast.err { border-left-color:var(--bad); } .toast.ok { border-left-color:var(--ok); }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <button class="iconbtn" id="navToggle" type="button" title="Collapse / expand sidebar  ( [ )" aria-label="Toggle sidebar"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  <div class="brand"><div class="logo"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 id="appTitle">Test Automation</h1></div>
+  <span class="sp"></span>
+  <label class="hint" style="display:flex;gap:6px;align-items:center;margin:0" title="Check whether the application under test is reachable"><input type="checkbox" id="netCheck" checked> <span id="netDot" style="width:10px;height:10px;border-radius:50%;background:#888;display:inline-block"></span><span id="netTxt">App check</span></label>
+  <span id="msg"></span>
+  <span id="state">IDLE</span>
+  <button class="iconbtn" id="logToggle" type="button" title="Show / hide log panel  ( ] )" aria-label="Toggle log panel"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+  <button class="iconbtn" id="themeBtn" type="button" aria-label="Switch theme"><svg class="i" viewBox="0 0 24 24" id="themeIcon"></svg></button>
+  <button class="btn danger" id="stopBtn" disabled onclick="post('stop')">Stop</button>
+  <button class="btn danger" id="quitBtn" title="Stop the GUI process started by scripts/test-ui" onclick="quitGui()">Quit GUI</button>
+</header>
+<div id="bar"></div>
+<div class="shell">
+<nav id="tabs">
+  <div class="cap">Setup</div>
+  <button data-tab="project" class="active"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Project</button>
+  <div class="cap">Configure</div>
+  <button data-tab="connections"><svg class="i" viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 01-10 0zM12 16v5"/></svg>Connections</button>
+  <button data-tab="ai"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9 15.5h6"/></svg>Local AI</button>
+  <button data-tab="cfgWeb"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18M8 21h8"/></svg>Browser &amp; mobile</button>
+  <button data-tab="cfgForms"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Oracle Forms</button>
+  <button data-tab="cfgReport"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6"/></svg>Reporting &amp; audit</button>
+  <button data-tab="settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Advanced settings</button>
+  <div class="cap">Author</div>
+  <button data-tab="discover"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Discover client</button>
+  <button data-tab="record"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>Record</button>
+  <div class="cap">Execute</div>
+  <button data-tab="run"><svg class="i" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>Run tests</button>
+  <div class="cap">Analyze</div>
+  <button data-tab="report"><svg class="i" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Report</button>
+  <button data-tab="learned"><svg class="i" viewBox="0 0 24 24"><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2V17h5v-1.1c0-.8.4-1.5 1-2A6 6 0 0012 3zM10 21h4"/></svg>Learned</button>
+  <button id="archiveBtn" onclick="archiveReports()"><svg class="i" viewBox="0 0 24 24"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4"/></svg>Archive old reports</button>
+  <div class="foot">Shortcuts: <kbd>1</kbd>–<kbd id="tabCount">9</kbd> switch tabs<br><kbd>[</kbd> sidebar <kbd>]</kbd> log<br><kbd>/</kbd> filter features</div>
+</nav>
+<div class="layout">
+<main>
+
+<section id="project" class="active">
+  <div class="card"><h2>Project overview</h2><div id="projStamp" class="hint" style="margin-top:0"></div><div id="stats" class="stats">Loading...</div>
+    <div class="toolbar" style="margin:12px 0"><button class="btn secondary sm" onclick="exportZip('project')">Export project</button> <button class="btn secondary sm" onclick="importZip()">Import (project, recording or test)</button> <span class="hint" style="margin:0">A zip holds recordings, tests and Forms anchors. Settings and passwords are never exported.</span></div><div class="envbar" id="projEnv"></div></div>
+  <div class="card"><h2>Features, scenarios and steps</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="projFilter" placeholder="Filter features and scenarios by name, tag, step or file"></div><span class="hint" id="projCount" style="margin:0"></span></div><div id="projFeatures">Loading...</div></div>
+  <div class="card" id="editCard" style="display:none"><h2 id="editTitle">Edit steps</h2>
+    <p class="hint">You are editing a working copy; the live feature is untouched. Change a step and press Save, delete it, or add a step after it. When you are done, promote it as a new version.</p>
+    <div id="editLines"></div>
+    <div class="stepbar"><span class="hint" id="editInfo"></span> <button class="btn sm" onclick="promoteRevision(editFile).then(closeEdit)">Promote as new version</button> <button class="btn secondary sm" onclick="closeEdit()">Close</button></div></div>
+  <div class="card"><h2>Code</h2><div id="projCode"></div></div>
+</section>
+
+<section id="run">
+  <div class="card">
+    <h2>What to run</h2>
+    <div class="row recform runform">
+      <div class="recconn"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:6px 0 0"></div></div>
+      <div class="recname"><label>Tag expression</label><input type="text" id="tags" value="@Smoke"></div>
+      <div class="runenv"><label>Environment</label><input type="text" id="env" placeholder="dev, uat ..."></div>
+      <div class="runact" style="flex:0"><label>&nbsp;</label><div class="runacts"><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)"><input type="checkbox" id="headless"> headless</label><button class="btn" id="runBtn" onclick="startRun()">Run</button></div></div>
+    </div>
+    <div class="quick"><span class="hint" style="margin:0">Quick pick:</span> <span class="tag" onclick="useTag('@Smoke')">@Smoke</span><span class="tag" onclick="useTag('@Regression')">@Regression</span><span class="tag" onclick="useTag('@selftest')">@selftest</span><span class="tag" onclick="useTag('not @wip')">not @wip</span></div>
+    <p class="hint">If a run fails for a reason the framework can learn from (a new component type, a Java setting), it learns it and reruns just those scenarios by itself. Real test failures are never rerun. The report shows every attempt.</p>
+  </div>
+  <div class="card"><h2>Features</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="featFilter" placeholder="Filter scenarios by name, tag or file   ( / )"></div><span class="hint" id="featCount" style="margin:0"></span></div><div id="features">Loading...</div></div>
+</section>
+
+<section id="discover">
+  <div class="page-h"><h2>Discover client</h2><p>Let the framework learn your Forms client.</p></div>
+  <div class="card">
+    <h2>Discover client</h2>
+    <p>Logs in, opens Oracle Forms and finds out which Java and launcher the client uses, and which screen components exist. Everything is saved automatically and used by later runs. Run it once per environment, or whenever the client changes.</p>
+    <div class="row" style="margin-bottom:10px"><div style="max-width:300px"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:4px 0 0"></div></div></div>
+    <button class="btn" id="probeBtn" onclick="post('probe', {})">Start discovery</button>
+    <p class="hint">Needs a connection (pick one above, add them under Connections), and a desktop session (do not use the keyboard or mouse while it runs).</p>
+    <div id="lastDiscovery" class="hint"></div>
+  </div>
+</section>
+
+<section id="record">
+  <div class="card">
+    <h2>Record a session</h2>
+    <div class="row recform">
+      <div class="recconn"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:6px 0 0"></div></div>
+      <div class="recname"><label>Name of the flow</label><input type="text" id="recName" placeholder="e.g. create purchase order"></div>
+      <div style="flex:0"><label>&nbsp;</label><button class="btn" id="recBtn" onclick="startRecording()">Start recording</button></div>
+      <div style="flex:0"><label>&nbsp;</label><button class="btn danger" id="recStopBtn" disabled onclick="post('stop')">Stop recording</button></div>
+    </div>
+    <p class="hint">A browser opens on the application login page. Work as normal (including in Oracle Forms when the application uses it). Press Stop recording when you are done. Passwords and secret-looking fields are never recorded.</p>
+  </div>
+  <div class="card"><h2>Recordings</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="recFilter" placeholder="Filter recordings by name"></div><span class="hint" id="recCount" style="margin:0"></span></div><div id="recordings">None yet.</div>
+    <p class="hint">To test a recording: <b>Review draft &amp; test</b> &rarr; <b>Add to the project</b> &rarr; <b>Run this test</b>.</p></div>
+  <div class="card"><h2>Feature revisions</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="revFilter" placeholder="Filter revisions by file name"></div><span class="hint" id="revCount" style="margin:0"></span></div><div id="revisions">Loading...</div></div>
+  <div class="card" id="blocksCard" style="display:none"><h2>Existing item blocks: add the status bar check</h2>
+    <p class="hint" id="blocksInfo"></p>
+    <label for="blocksStep">Read the Forms status bar after this step of each item (the step that runs the search)</label><select id="blocksStep" style="max-width:640px"></select>
+    <span class="hint" style="display:block">No records (FRM-40350) skips the rest of that item and is listed as a warning. Any other FRM-/APP-/ORA- message skips it too and is reported as an error. Steps after the last item block that are not part of an item are not detected: check the end of the last block in the working copy.</span>
+    <div class="stepbar"><button class="btn sm" onclick="applyBlockChecks()">Add the check to every item block</button> <button class="btn secondary sm" onclick="$('blocksCard').style.display='none'">Close</button></div></div>
+  <div class="card" id="paramCard" style="display:none"><h2 id="paramTitle">Run a scenario for a list of items</h2>
+    <p class="hint">Works on the working copy only. Pick the scenario, the steps that use the value, and the quoted value to replace, then list the items (one per line).</p>
+    <div class="row">
+      <div><label for="paramScenario">Scenario</label><select id="paramScenario" onchange="paramScenarioChanged()"></select></div>
+      <div><label for="paramFrom">From step</label><select id="paramFrom" onchange="paramRangeChanged()"></select></div>
+      <div><label for="paramTo">To step</label><select id="paramTo" onchange="paramRangeChanged()"></select></div>
+      <div><label for="paramValue">Quoted value to replace</label><select id="paramValue"></select></div>
+    </div>
+    <label class="modeopt"><input type="radio" name="paramMode" value="outline" checked onchange="paramModeChanged()"><span><b>Scenario Outline: one scenario per item</b><span class="hint">Each item is its own scenario with its own login and its own entry in the report, so one failing item does not stop the others. Slower.</span></span></label>
+    <label class="modeopt"><input type="radio" name="paramMode" value="session" onchange="paramModeChanged()"><span><b>One session: items one after the other</b><span class="hint">The selected steps are repeated once per item in the same scenario: one login, one Forms window. Faster, but the first failing item stops the scenario.</span></span></label>
+    <div style="margin-top:12px"><label for="paramCheck">Skip the rest of an item when the Forms status bar says so (optional)</label><select id="paramCheck" style="max-width:520px"></select><span class="hint" style="display:block">Pick the step that runs the search (e.g. the click on Find). After it, the bottom status bar is read: <b>no records (FRM-40350)</b> skips the remaining steps of that item and is listed as a warning; <b>any other FRM-/APP-/ORA- error</b> also skips them and is reported as an <b>error</b> (the scenario fails at the end, after the other items have run). Works in both modes.</span></div>
+    <div style="margin-top:12px;display:none" id="paramBetweenRow"><label for="paramBetween">Press this Forms key between items (optional)</label><input type="text" id="paramBetween" placeholder="F11" style="max-width:240px"><span class="hint" style="display:block">Use it to get back to the starting screen after each item, e.g. F11 to open the Find window again. Not added after the last item.</span></div>
+    <div style="margin-top:12px" id="paramNameRow"><label for="paramName">Column name (Examples table)</label><input type="text" id="paramName" value="item" style="max-width:240px"></div>
+    <div style="margin-top:12px"><label for="paramItems">Items (one per line)</label><textarea id="paramItems" placeholder="D1&#10;D2&#10;M1"></textarea></div>
+    <div class="stepbar"><span id="paramInfo" class="hint">The steps shown are from the working copy.</span> <button class="btn sm" onclick="applyParameterize()">Apply to the working copy</button> <button class="btn secondary sm" onclick="$('paramCard').style.display='none'">Close</button></div>
+    <p class="hint">After applying, review the result, then use <b>Promote as new version</b> above and run it from the Run tab. Items cannot contain quotes, | &lt; &gt; or backslash. Expected-result values in other steps are not changed: edit them in the working copy if each item expects different results.</p></div>
+  <div class="card" id="stepsCard" style="display:none"><h2 id="stepsTitle">Steps</h2>
+    <p class="hint">Click a step to mark where to start, then another to mark the last step to replace (click the same one twice for a single step). Screenshots show the screen after each step.</p>
+    <div id="stepList"></div>
+    <div id="backups"></div>
+    <div class="stepbar"><span id="stepSel" class="hint">Nothing selected.</span> <button class="btn sm" id="rerecBtn" disabled onclick="rerecord()">Re-record selected steps</button>
+      <button class="btn secondary sm" id="delBtn" disabled onclick="editSteps('delete')">Delete selected</button>
+      <button class="btn secondary sm" id="clrBtn" disabled onclick="editSteps('replace', 'F5')">Replace with Clear field (F5)</button>
+      <button class="btn secondary sm" id="keyBtn" disabled onclick="editSteps('replace')">Replace with key...</button>
+      <button class="btn secondary sm" id="insBtn" disabled onclick="editSteps('insert')">Insert key after...</button></div>
+    <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">What happens when I re-record?</summary>
+    <p class="hint">A browser opens on the login page and nothing is replayed: get the application to the screen where the first selected step starts, do the new steps, then press Stop recording (Record tab). Only the selected steps are replaced; the previous version is kept as recording.tsv.bak-* in the recording folder.</p></details></div>
+  <div class="card" id="draftCard" style="display:none"><h2 id="draftTitle">Draft</h2><div id="draftFiles"></div>
+    <p><label>Add as <select id="promoteTarget"><option value="">a new feature file</option></select></label>
+      <button class="btn" id="promoteBtn">Add to the project</button></p>
+    <div class="nextstep" id="nextStep"><div class="row"><div><b id="nextTitle">Added to the project.</b><span class="hint" style="margin:0">Run it now to check it works. Progress shows in the log; the report opens here when it finishes.</span></div>
+      <div style="flex:0"><button class="btn" id="runDraftBtn">Run this test</button></div></div></div>
+    <p class="hint">Adds the draft feature (or, if you pick an existing feature, just its scenario), page objects and steps to the project. Existing files are never overwritten; a chosen feature only gets the new scenario appended. The feature is tagged @wip until QA reviews its wording.</p><div id="draftJava"></div></div>
+</section>
+
+<section id="report">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px" class="card">
+    <button class="btn secondary" id="openReport">Open in a new tab</button>
+    <label style="display:flex;align-items:center;gap:8px;margin:0;flex:1;min-width:220px">Run <select id="runPick" style="flex:1"><option value="">Latest run</option></select></label>
+    <label style="display:flex;align-items:center;gap:8px;margin:0">Theme <select id="reportTheme" title="Report theme" aria-label="Report theme" style="width:auto"></select></label>
+    <p class="hint" id="noReport" style="width:100%;margin:0">The report appears here after a run.</p>
+  </div>
+  <iframe id="reportFrame" style="display:none"></iframe>
+</section>
+
+<section id="learned">
+  <div class="page-h"><h2>Learned</h2><p>Settings the framework discovered by itself.</p></div>
+  <div class="card"><h2>Client profile</h2><div id="profile">Loading...</div></div>
+  <div class="card"><h2>What the framework has learned</h2><div id="entries">Loading...</div>
+    <p class="hint">heuristic = a best guess, used but not yet proven. confirmed = worked in a real run. suspect = caused a failure, not used. "Forget" makes the framework relearn it on the next run. This never changes what a test asserts.</p></div>
+</section>
+
+<section id="connections">
+  <div class="page-h"><h2>Connections</h2><p>Saved on this computer only (config.local.properties, git-ignored). Add one per environment, for example EBS test, EBS UAT or Fusion. You pick the connection on the Run, Record and Discover pages, just before you start.</p></div>
+  <div class="card"><h2>Saved connections</h2><div id="connList">Loading...</div></div>
+  <div class="card" id="connForm">
+    <h2 id="connFormTitle">Add a connection</h2>
+    <input type="hidden" id="cId">
+    <div class="cfgGrid">
+      <div class="cfgItem"><label>Name</label><input type="text" id="cName" placeholder="e.g. EBS UAT"></div>
+      <div class="cfgItem"><label>Application</label><select id="cType"></select></div>
+      <div class="cfgItem"><label>Address</label><input type="text" id="sUrl" placeholder="https://host.example.com:4443"></div>
+      <div class="cfgItem"><label>User name</label><input type="text" id="sUser" autocomplete="off"></div>
+      <div class="cfgItem"><label>Password (never shown; leave empty to keep the current one)</label><div class="field"><input type="password" id="sPass" autocomplete="new-password"><button type="button" class="btn secondary sm toggle" id="passToggle">Show</button></div></div>
+    </div>
+    <p><button class="btn" onclick="saveConnection()">Save connection</button> <button class="btn secondary" onclick="resetConnForm()">Clear</button> <span id="sMsg" class="hint"></span></p>
+    <p class="hint">The password is stored in plain text in config.local.properties, as before. Use a test account, not a personal one.</p>
+  </div>
+</section>
+
+<section id="ai">
+  <div class="page-h"><h2>Local AI</h2><p>Optional helpers that run on a local Ollama on this computer. Nothing leaves the machine.</p></div>
+  <div class="card cfgSec" id="sAi">
+    <h2>Local AI (Ollama) for healing analysis</h2>
+    <p class="hint">Optional. When on, failures the rule catalog is unsure about are explained by a local Ollama model in the report's "Healing analysis". Suggestions only; nothing is auto-applied from the model. Failure text is masked and never leaves this computer.</p>
+    <div class="cfgGrid">
+      <div class="cfgItem"><label><input type="checkbox" id="aiOn"> Use local AI</label></div>
+      <div class="cfgItem"><label>Ollama address (localhost only)</label><input type="text" id="aiUrl" placeholder="http://localhost:11434"></div>
+      <div class="cfgItem"><label>Model (text, for failure explanations)</label><div class="field"><select id="aiModel"></select><button type="button" class="btn secondary sm" onclick="loadAi(true)">Refresh models</button></div></div>
+      <div class="cfgItem"><label><input type="checkbox" id="aiVisionOn"> Name unnamed Forms controls with a vision model while recording</label></div>
+      <div class="cfgItem"><label>Vision model (must read pictures, e.g. gemma4 or qwen3.8; gpt-oss cannot)</label><select id="aiVisionModel"></select></div>
+    </div>
+    <p><button class="btn" onclick="saveAi()">Save</button> <span id="aiMsg" class="hint"></span></p>
+  </div>
+  <div id="cfgAiList"></div>
+</section>
+
+<section id="cfgWeb">
+  <div class="page-h"><h2>Browser &amp; mobile</h2><p>Browser, OAF and Appium (Android emulator) settings. Saved as overrides in config.local.properties; Reset goes back to the default.</p></div>
+  <div id="cfgWebList">Loading...</div>
+</section>
+
+<section id="cfgForms">
+  <div class="page-h"><h2>Oracle Forms</h2><p>SikuliX, the Forms launcher, the Forms UI agent, navigation retry limits and window reuse. Only needed for applications that use Oracle Forms.</p></div>
+  <div id="cfgFormsList">Loading...</div>
+</section>
+
+<section id="cfgReport">
+  <div class="page-h"><h2>Reporting &amp; audit</h2><p>Audit trail and report settings.</p></div>
+  <div id="cfgReportList">Loading...</div>
+</section>
+
+<section id="settings">
+  <div class="page-h"><h2>Advanced settings</h2><p>Everything else from config.properties. Connections, Local AI, browser, Forms and reporting settings have their own menu items. Every setting from config.properties is listed below; change a value and press Save in its panel. The change is stored as an override in config.local.properties (git-ignored), and "Reset" goes back to the default. Passwords are not listed here.</p></div>
+  <div class="card" id="sTop" style="padding:10px 18px;position:sticky;top:68px;z-index:15;margin-bottom:14px"><div class="sbar"><b>Jump to:</b><div id="cfgNav"></div><input type="text" id="cfgFilter" placeholder="Filter settings..." oninput="renderConfig()"></div></div>
+  <div id="cfgList">Loading...</div>
+
+</section>
+
+</main>
+<aside><div class="card" id="logCard">
+  <div class="logtop"><h2><span id="logTitle">Live log</span></h2><span id="learnedNote" class="learned-item"></span></div>
+  <div class="logbar">
+    <div class="seg"><button class="btn sm" id="logKey" type="button">Key events</button><button class="btn secondary sm" id="logFull" type="button">Full log</button></div>
+    <span class="grow"></span>
+    <div class="tools">
+      <button class="btn secondary sm" id="wideLog" type="button" title="Make the log panel wider">Expand</button>
+      <button class="btn secondary sm" id="wrapLog" type="button" title="Toggle line wrapping">Wrap</button>
+      <button class="btn secondary sm" id="dlLog" type="button" title="Download as text file">Save</button>
+      <button class="btn secondary sm" id="copyLog" type="button">Copy</button>
+    </div>
+  </div><pre id="log"></pre></div></aside>
+</div>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script>
+const TOKEN = '{{TOKEN}}';
+let liveLines = [], viewedRun = null, logFull = false;
+// Maven plugin chatter that hides the real test output in the "Key events" view.
+const NOISE = /^\d\d:\d\d:\d\d\.\d{3} DEBUG |already exists in destination|^\[INFO\] (Copying|Scanning|Building|Downloading|Downloaded|from pom|---|Using |skip )|^\[INFO\] *-*$|^\[INFO\] *$|^\[INFO\] -+\[|Nothing to compile|Reactor|^\[INFO\] (Total time|Finished at)|\[Help 1\]|^\[ERROR\] *$|-e switch|-X switch|^\[ERROR\] For more information|solutions, please read/;
+function lineClass(l) {
+  if (/\bERROR\b|FAILED|Exception|BUILD FAILURE/.test(l)) return 'ln-e';
+  if (/\bWARN(ING)?\b/.test(l)) return 'ln-w';
+  if (/BUILD SUCCESS|Tests run:.*Failures: 0, Errors: 0/.test(l)) return 'ln-ok';
+  return '';
+}
+function renderLog() {
+  const src = viewedRun === null ? liveLines : viewedRun;
+  const lines = logFull ? src : src.filter(l => !NOISE.test(l));
+  const pre = $('log'), atEnd = viewedRun !== null ? false : pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  if (lines.length) pre.innerHTML = lines.map(l => '<span class="' + lineClass(l) + '">' + esc(l) + '</span>').join('\n') + '\n'; else pre.textContent = viewedRun !== null ? 'No log was saved for this run.' : '';
+  $('logTitle').textContent = viewedRun === null ? 'Live log' : 'Run log';
+  $('logKey').className = 'btn sm' + (logFull ? ' secondary' : '');
+  $('logFull').className = 'btn sm' + (logFull ? '' : ' secondary');
+  if (viewedRun !== null) pre.scrollTop = 0; else if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
+async function showRunLog() {
+  const id = $('runPick').value;
+  viewedRun = id ? ((await api('runlog?id=' + encodeURIComponent(id))).lines || []) : null;
+  renderLog();
+}
+let logNext = 0, lastState = 'IDLE', currentDraft = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function api(path, opts) {
+  const r = await fetch('/api/' + path, Object.assign({headers: {'X-Token': TOKEN, 'Content-Type': 'application/json'}}, opts || {}));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || j.message || r.statusText);
+  return j;
+}
+async function post(path, body) {
+  try { await api(path, {method: 'POST', body: JSON.stringify(body || {})}); } catch (e) { toast(e.message, 'err'); }
+  refresh();
+}
+
+document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button,section').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); $(b.dataset.tab).classList.add('active'); syncLogPanel();
+  if (b.dataset.tab === 'project') loadProject();
+  if (b.dataset.tab === 'learned' || b.dataset.tab === 'discover') loadLearned();
+  if (b.dataset.tab === 'record') { loadRecordings(); loadRevisions(); }
+  if (b.dataset.tab === 'connections') loadConnections();
+  if (b.dataset.tab === 'ai') { loadAi(); loadConfig(false, true); }
+  if (['cfgWeb', 'cfgForms', 'cfgReport'].includes(b.dataset.tab)) loadConfig(false, true);
+  if (b.dataset.tab === 'settings') { loadConfig(true); }
+  if (b.dataset.tab === 'report') showReport();
+});
+
+function startRun() {
+  post('run', {tags: $('tags').value, env: $('env').value, headless: $('headless').checked});
+}
+function startRecording() {
+  const name = $('recName').value.trim();
+  if (!name) { toast('Give the recording a name', 'err'); $('recName').focus(); return; }
+  post('record/start', {name});
+}
+
+async function refresh() {
+  let s;
+  try { s = await api('status'); } catch (e) { $('msg').textContent = 'Lost connection to the GUI server'; return; }
+  const busy = s.state === 'RUNNING' || s.state === 'STOPPING';
+  isBusy = busy;
+  document.querySelectorAll('.runone').forEach(b => b.disabled = busy);
+  document.querySelectorAll('.stopone').forEach(b => b.disabled = !busy);
+  $('runDraftBtn').disabled = busy || !promotedFeature;
+  $('state').textContent = s.state; $('state').className = s.state;
+  $('msg').textContent = (s.title ? s.title + ' - ' : '') + s.message + (s.attempt > 1 ? ' (attempt ' + s.attempt + ')' : '');
+  const recording = busy && s.kind === 'RECORD';
+  $('stopBtn').disabled = !busy; $('recStopBtn').disabled = !recording; $('bar').className = busy ? 'on' : '';
+  ['runBtn','probeBtn','recBtn'].forEach(id => $(id).disabled = busy); document.querySelectorAll('.connSel').forEach(x => x.disabled = busy); $('rerecBtn').disabled = busy || !stepFrom;
+  $('learnedNote').textContent = s.learned.length ? 'learned: ' + s.learned.join('; ') : '';
+  if (lastState !== s.state && !busy && (s.state === 'DONE' || s.state === 'FAILED')) {
+    if (s.reportAvailable && s.kind !== 'RECORD') { $('runPick').value = ''; showReport(); }
+    if (s.kind === 'RECORD') { loadRecordings(); if (stepsSlug) showSteps(stepsSlug).catch(() => {}); }
+    loadLearned();
+  }
+  lastState = s.state;
+  let l = await api('log?since=' + logNext);
+  if (l.next < logNext) { liveLines = []; logNext = 0; renderLog(); l = await api('log?since=0'); }  // new job: server log restarted
+  if (l.lines.length) {
+    liveLines.push(...l.lines);
+    if (liveLines.length > 6000) liveLines = liveLines.slice(-4000);
+  }
+  logNext = l.next;
+  if (l.lines.length) renderLog();
+}
+
+function hiVars(t) {
+  return esc(t).replace(/&quot;([^&]*?)&quot;|"([^"]*)"/g, (m) => '<span class="var">' + m + '</span>').replace(/&lt;([A-Za-z0-9_ .-]+)&gt;/g, '<span class="var">&lt;$1&gt;</span>');
+}
+function stepsView(s) {
+  if (!s.steps.length) return '';
+  const vars = [];
+  s.steps.forEach(t => { for (const m of t.matchAll(/"([^"]*)"|<([A-Za-z0-9_ .-]+)>/g)) { const v = m[1] !== undefined ? '"' + m[1] + '"' : '<' + m[2] + '>'; if (!vars.includes(v)) vars.push(v); } });
+  let h = '<details class="stepsview"><summary>' + s.steps.length + ' steps' + (vars.length ? ', ' + vars.length + ' variables' : '') + '</summary>' +
+    s.steps.map((t, i) => '<div class="steps">' + (i + 1) + '. ' + hiVars(t) + '</div>').join('');
+  if (vars.length) h += '<div class="varlist"><b>Variables</b> ' + vars.map(v => '<span class="var">' + esc(v) + '</span>').join(' ') + '</div>';
+  if (s.examples && s.examples.length) h += '<div class="varlist"><b>Examples</b><table>' + s.examples.map((r, i) => '<tr>' + r.split('|').slice(1, -1).map(c => (i ? '<td>' : '<th>') + esc(c.trim()) + (i ? '</td>' : '</th>')).join('') + '</tr>').join('') + '</table></div>';
+  return h + '</details>';
+}
+function stampText(o) {
+  const d = v => { const t = new Date(v); return isNaN(t) ? '' : t.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}); };
+  if (!o || !o.createdAt) return '';
+  let t = 'Created ' + d(o.createdAt) + ' by ' + (o.createdBy || 'unknown');
+  if (o.updatedAt) t += ' \u00b7 last changed ' + d(o.updatedAt) + (o.updatedBy ? ' by ' + o.updatedBy : '');
+  return t;
+}
+function exportZip(kind, id) {
+  const q = kind === 'recording' ? '&slug=' : kind === 'feature' ? '&file=' : '';
+  window.location.href = '/api/export?kind=' + kind + (id ? q + encodeURIComponent(id) : '');
+}
+function importZip() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.zip';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    const overwrite = confirm('Importing ' + f.name + '.\n\nOK = replace items that already exist (the old ones go to the trash folder).\nCancel = keep existing items and skip those.') ? 1 : 0;
+    try {
+      const r = await fetch('/api/import?overwrite=' + overwrite, {method: 'POST', headers: {'X-Token': TOKEN, 'Content-Type': 'application/zip'}, body: f});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      toast('Imported ' + j.imported.length + ', skipped ' + j.skipped.length + (j.skipped.length ? ': ' + j.skipped.join('; ') : ''), j.imported.length ? 'ok' : 'err');
+    } catch (e) { toast(e.message, 'err'); }
+    refresh(); loadRecordings();
+  };
+  inp.click();
+}
+async function loadFeatures() {
+  const j = await api('features');
+  $('features').innerHTML = j.features.map(f =>
+    '<div class="group fgroup"><b><span class="fname">' + esc(f.name) + ' <span style="font:11px var(--mono)">' + esc(f.file) + '</span></span><span class="facts">' +
+    '<button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button>' +
+    '<button class="btn sm runone" data-file="' + esc(f.file) + '" onclick="runOne(this)">Run all</button>' +
+    '<button class="btn secondary sm" onclick="exportZip(\'feature\', \'' + esc(f.file) + '\')">Export</button>' +
+    '<button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button>' +
+    '</span></b>' + (stampText(f) ? '<div class="hint" style="margin:2px 0 6px">' + esc(stampText(f)) + '</div>' : '') + '<table class="scntbl">' +
+    f.scenarios.map(s => '<tr><td>' + esc(s.name) + stepsView(s) + '</td><td class="sctags">' + s.tags.map(t => '<span class="tag" onclick="useTag(\'' + esc(t) + '\')">' + esc(t) + '</span>').join('') +
+      '</td><td class="scacts"><button class="btn sm runone" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="runOne(this)">Run</button> <button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button></td></tr>').join('') + '</table></div>'
+  ).join('') || '<div class="empty">No features found.</div>';
+  applyFilter();
+  document.querySelectorAll(".runone").forEach(b => b.disabled = isBusy);
+  document.querySelectorAll(".stopone").forEach(b => b.disabled = !isBusy);
+}
+let isBusy = false;
+function runOne(btn) {
+  post('run', {feature: btn.dataset.file, line: Number(btn.dataset.line || 0), env: $('env').value, headless: $('headless').checked});
+}
+async function loadProject() {
+  const [p, j] = await Promise.all([api('project'), api('features')]);
+  // Forms-only parts are hidden for applications that have no Forms tier
+  document.querySelector('[data-tab="discover"]').style.display = p.formsTier ? '' : 'none';
+  $('tabCount').textContent = Math.min(9, [...document.querySelectorAll('#tabs button[data-tab]')].filter(x => x.style.display !== 'none').length);
+  document.querySelector('[data-tab="cfgForms"]').style.display = p.formsTier ? '' : 'none';
+  const n = j.features.reduce((a, f) => a + f.scenarios.length, 0);
+  const stat = (v, l, c) => '<div class="stat ' + (c || '') + '"><b' + (String(v).length > 8 ? ' class="sm" title="' + esc(v) + '"' : '') + '>' + esc(v) + '</b><span>' + esc(l) + '</span></div>';
+  $('projStamp').textContent = (p.projectName || 'Project') + ': ' + stampText(p);
+  $('stats').innerHTML = stat(j.features.length, 'features') + stat(n, 'scenarios') + stat(p.recordings, 'recordings') + stat(p.webPages.length, 'web pages') +
+    (p.formsTier ? stat(p.formsPages.length, 'Forms pages') + stat(p.anchorImages, 'Forms anchors') : '');
+  const env = (k, v) => '<div><span class="k">' + esc(k) + '</span>' + v + '</div>';
+  $('projEnv').innerHTML = env(p.appName + ' host', '<span class="v">' + esc(p.appHost || 'Not set') + '</span>') +
+    (p.formsTier ? env('Forms agent', '<span class="status ' + (p.formsAgent ? 'on' : 'off') + '">' + (p.formsAgent ? 'Enabled' : 'Disabled') + '</span>') : '') +
+    env('Project folder', '<span class="v">' + esc(p.folder) + '</span>');
+  $('projFeatures').innerHTML = j.features.map(f => '<details><summary><span class="name">' + esc(f.name) + '<span class="hint">' + esc(f.file) + '</span></span><span class="count">' + f.scenarios.length + (f.scenarios.length === 1 ? ' scenario' : ' scenarios') + '</span><span class="feat-acts"><button class="btn sm" data-file="' + esc(f.file) + '" onclick="editFeatureSteps(event, this)">Edit steps</button><button class="btn secondary sm" data-file="' + esc(f.file) + '" onclick="startRevision(event, this)">Revise</button><button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button></span></summary><div class="body">' +
+    f.scenarios.map(s => '<div class="scn"><b>' + esc(s.name) + '</b> ' + s.tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('') +
+      s.steps.map(x => '<div class="steps">' + esc(x) + '</div>').join('') + '</div>').join('') + '</div></details>').join('') || '<div class="empty">No features found.</div>';
+  applyProjFilter();
+  const list = (t, a) => '<div class="group"><b>' + t + ' (' + a.length + ')</b>' + (a.length ? a.map(x => '<span class="chip">' + esc(x) + '</span>').join('') : 'none') + '</div>';
+  $('projCode').innerHTML = list('Web pages', p.webPages) + list('Forms pages', p.formsPages) + list('Step classes', p.stepClasses);
+}
+let editFile = '';
+async function editFeatureSteps(ev, btn) {
+  ev.preventDefault(); ev.stopPropagation();
+  const f = btn.dataset.file;
+  try {
+    const have = (await api('revisions')).revisions.includes(f);
+    if (!have) await api('revision/start', {method: 'POST', body: JSON.stringify({file: f})});
+    editFile = f; await loadEditLines();
+    loadRevisions();
+    $('editCard').style.display = '';
+    $('editCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+  } catch (e) { toast(e.message, 'err'); }
+}
+function closeEdit() { $('editCard').style.display = 'none'; editFile = ''; }
+async function loadEditLines() {
+  const j = await api('revision/lines?file=' + encodeURIComponent(editFile));
+  $('editTitle').textContent = 'Edit steps: ' + editFile;
+  $('editLines').innerHTML = j.lines.map(l => l.step
+    ? '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0"><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' +
+      '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar is checked\')">Add status bar check</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>'
+    : '<div class="hint" style="font:12px var(--mono);white-space:pre-wrap">' + esc(l.text) + '</div>').join('');
+}
+async function saveStep(n, op, text) {
+  if (op === 'delete' && !confirm('Delete this step from the working copy?')) return;
+  try {
+    await api('revision/edit-step', {method: 'POST', body: JSON.stringify({file: editFile, line: n, op, text: text !== undefined ? text : ($('ed' + n) ? $('ed' + n).value : '')})});
+    $('editInfo').textContent = 'Saved.';
+    await loadEditLines();
+  } catch (e) { toast(e.message, 'err'); }
+}
+function addStep(n) {
+  const t = prompt('New step (start with Given, When, Then, And or But):', 'And ');
+  if (t && t.trim()) saveStep(n, 'insert', t);
+}
+async function startRevision(ev, btn) {
+  ev.preventDefault(); ev.stopPropagation();
+  try {
+    const j = await api('revision/start', {method: 'POST', body: JSON.stringify({file: btn.dataset.file})});
+    toast('Working copy created:\n' + j.path + '\n\nEdit it (fix steps, or re-record the broken part in the Record tab and paste the new steps in). The live feature is untouched until you promote it in the Record tab.', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+  loadRevisions();
+}
+async function loadRevisions() {
+  const j = await api('revisions');
+  $('revisions').innerHTML = j.revisions.length
+    ? '<table>' + j.revisions.map(r => '<tr><td>' + esc(r) + '</td><td class="actions"><button class="btn" data-f="' + esc(r) + '" onclick="promoteRevision(this.dataset.f)">Promote as new version</button><button class="btn secondary" data-f="' + esc(r) + '" onclick="openParameterize(this.dataset.f)">Parameterize</button><button class="btn secondary" data-f="' + esc(r) + '" onclick="openBlockChecks(this.dataset.f)">Add status bar check to item blocks</button><button class="btn danger" data-f="' + esc(r) + '" onclick="discardRevision(this.dataset.f)">Discard</button></td></tr>').join('') + '</table>'
+    : 'No revisions in progress. Use Revise on a feature in the Project tab.';
+  applyListFilter('revFilter', 'revCount', '#revisions tr', 'revisions');
+}
+let paramFile = '', paramScenarios = [];
+async function openParameterize(f) {
+  let j;
+  try { j = await api('revision/scenarios?file=' + encodeURIComponent(f)); } catch (e) { toast(e.message, 'err'); return; }
+  paramFile = f; paramScenarios = j.scenarios.filter(x => !x.outline);
+  if (!paramScenarios.length) { toast('No plain scenarios to parameterize in ' + f + ' (Scenario Outlines are already parameterized).', 'err'); return; }
+  $('paramTitle').textContent = 'Run a scenario for a list of items: ' + f;
+  $('paramScenario').innerHTML = paramScenarios.map((x, i) => '<option value="' + i + '">' + esc(x.name) + '</option>').join('');
+  $('paramCard').style.display = '';
+  paramScenarioChanged(); paramModeChanged();
+  $('paramCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+let blocksFile = '', blocksLine = 0;
+async function openBlockChecks(f) {
+  try {
+    const sj = await api('revision/scenarios?file=' + encodeURIComponent(f));
+    const sc = sj.scenarios.filter(x => !x.outline);
+    let found = null;
+    for (const s of sc) {
+      const j = await api('revision/item-blocks?file=' + encodeURIComponent(f) + '&line=' + s.line);
+      if (j.blocks.length) { found = {s, blocks: j.blocks}; break; }
+    }
+    if (!found) { toast('No per-item blocks found in ' + f + '. Use Parameterize to create them.', 'err'); return; }
+    blocksFile = f; blocksLine = found.s.line;
+    $('blocksInfo').textContent = f + ', scenario "' + found.s.name + '": ' + found.blocks.length + ' item block(s): ' + found.blocks.map(b => b.item).join(', ') + '. Steps of the first block:';
+    $('blocksStep').innerHTML = found.blocks[0].steps.map((t, i) => '<option value="' + (i + 1) + '">After step ' + (i + 1) + ': ' + esc(t.length > 80 ? t.slice(0, 80) + '...' : t) + '</option>').join('');
+    $('blocksCard').style.display = '';
+    $('blocksCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function applyBlockChecks() {
+  try {
+    await api('revision/add-checks', {method: 'POST', body: JSON.stringify({file: blocksFile, line: blocksLine, checkAfter: $('blocksStep').value})});
+    toast('Status bar check added to every item block of ' + blocksFile + '.\nPromote it as a new version when it looks right.', 'ok');
+    $('blocksCard').style.display = 'none';
+  } catch (e) { toast(e.message, 'err'); }
+}
+function paramCurrent() { return paramScenarios[+$('paramScenario').value]; }
+function paramScenarioChanged() {
+  const sc = paramCurrent(); if (!sc) return;
+  const opts = sc.steps.map((t, i) => '<option value="' + (i + 1) + '">' + (i + 1) + '. ' + esc(t.length > 70 ? t.slice(0, 70) + '...' : t) + '</option>').join('');
+  $('paramFrom').innerHTML = opts; $('paramTo').innerHTML = opts;
+  $('paramTo').value = String(sc.steps.length);
+  paramRangeChanged();
+}
+function paramRangeChanged() {
+  const sc = paramCurrent(); if (!sc) return;
+  let a = +$('paramFrom').value, b = +$('paramTo').value;
+  if (b < a) { b = a; $('paramTo').value = String(b); }
+  const found = [];
+  sc.steps.slice(a - 1, b).forEach(t => { for (const m of t.matchAll(/"([^"]+)"/g)) if (!found.includes(m[1])) found.push(m[1]); });
+  const checkOpts = sc.steps.slice(a - 1, b).map((t, i) => '<option value="' + (i + 1) + '">After step ' + (a + i) + ': ' + esc(t.length > 60 ? t.slice(0, 60) + '...' : t) + '</option>').join('');
+  $('paramCheck').innerHTML = '<option value="0">No check (run every step for every item)</option>' + checkOpts;
+  $('paramValue').innerHTML = found.length ? found.map(v => '<option value="' + esc(v) + '">"' + esc(v.length > 40 ? v.slice(0, 40) + '...' : v) + '"</option>').join('') : '<option value="">(no quoted value in these steps)</option>';
+}
+function paramMode() { return document.querySelector('input[name=paramMode]:checked').value; }
+function paramModeChanged() { $('paramNameRow').style.display = paramMode() === 'outline' ? '' : 'none'; $('paramBetweenRow').style.display = paramMode() === 'session' ? '' : 'none'; }
+async function applyParameterize() {
+  const sc = paramCurrent(); if (!sc) return;
+  const value = $('paramValue').value;
+  if (!value) { toast('Pick a quoted value to replace', 'err'); return; }
+  const mode = paramMode();
+  const items = $('paramItems').value;
+  const n = items.split(/\r?\n/).filter(x => x.trim()).length;
+  if (!confirm((mode === 'outline' ? 'Make "' + sc.name + '" a Scenario Outline' : 'Repeat steps ' + $('paramFrom').value + ' to ' + $('paramTo').value + ' of "' + sc.name + '" in one session')
+    + '\nreplacing "' + value + '" with each of about ' + n + ' item(s)?\n\nOnly the working copy changes.')) return;
+  try {
+    const j = await api('revision/parameterize', {method: 'POST', body: JSON.stringify({file: paramFile, line: sc.line, from: $('paramFrom').value, to: $('paramTo').value, value, param: $('paramName').value.trim(), items, mode, between: mode === 'session' ? $('paramBetween').value.trim() : '', checkAfter: $('paramCheck').value})});
+    toast(j.items + ' item(s) applied to ' + paramFile + (mode === 'outline' ? ' as a Scenario Outline.' : ' as repeated steps in one session.') + '\nPromote it as a new version when it looks right.', 'ok');
+    $('paramCard').style.display = 'none';
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function promoteRevision(f) {
+  const retire = confirm('Promote ' + f + ' as the next version (e.g. _v2)?\n\nOK = also retire the old version to .ta-profile/trash/ (recommended, so the scenarios do not run twice).\nCancel = keep both versions.');
+  try {
+    const j = await api('revision/promote', {method: 'POST', body: JSON.stringify({file: f, retire})});
+    toast('New version: ' + j.written + (j.retired ? '\nRetired old version to: ' + j.retired : ''), 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+  loadRevisions(); loadProject(); loadFeatures();
+}
+async function discardRevision(f) {
+  if (!confirm('Discard the working copy of ' + f + '? The live feature is not touched.')) return;
+  try { await api('revision/discard', {method: 'POST', body: JSON.stringify({file: f})}); } catch (e) { toast(e.message, 'err'); }
+  loadRevisions();
+}
+async function removeFeature(ev, btn) {
+  ev.preventDefault(); ev.stopPropagation();
+  const f = btn.dataset.file;
+  if (!confirm('Remove ' + f + ' from the project?\n\nThe file is moved to .ta-profile/trash/ so you can restore it. Page objects and steps are not touched.')) return;
+  try { await api('project/remove-feature', {method: 'POST', body: JSON.stringify({file: f})}); } catch (e) { toast(e.message, 'err'); }
+  loadProject(); loadFeatures();
+}
+function useTag(t) { $('tags').value = t; }
+
+async function loadLearned() {
+  const j = await api('learned'), p = j.profile;
+  const d = j.discovery || {};
+  $('lastDiscovery').innerHTML = p.known
+    ? '<b>Last discovery:</b> ' + esc(d.at || 'time not recorded') + '. Forms Java ' + esc(p.formsJavaVersion) + ' (' + esc(p.launcher) + ').' +
+      (d.surveys ? ' Surveyed ' + esc(d.windows) + ' window(s), ' + esc(d.components) + ' component(s) in ' + esc(d.surveys) + ' pass(es).' : '') +
+      ' Learned entries: ' + j.entries.length + '. Saved, so it survives a restart.'
+    : 'Not discovered yet.';
+  $('profile').innerHTML = p.known
+    ? '<table><tr><td>Forms Java</td><td>' + esc(p.formsJavaVersion) + ' (' + esc(p.formsJavaVendor) + ')</td></tr><tr><td>Launcher</td><td>' + esc(p.launcher) +
+      '</td></tr><tr><td>JNLP asks for Java</td><td>' + esc(p.jnlpJavaRequest || '-') + '</td></tr><tr><td>Operating system</td><td>' + esc(p.os) +
+      '</td></tr><tr><td>Tests run on Java</td><td>' + esc(p.testJdkVersion) + '</td></tr><tr><td>Fingerprint</td><td>' + esc(p.fingerprint) + '</td></tr></table>'
+    : 'Not discovered yet. Use "Discover client".';
+  $('entries').innerHTML = j.entries.length
+    ? '<table><tr><th>Category</th><th>What</th><th>Learned value</th><th>State</th><th>Seen</th><th></th></tr>' + j.entries.map(e =>
+        '<tr><td>' + esc(e.category) + '</td><td>' + esc(e.key) + '</td><td>' + esc(e.value) + '</td><td><span class="pill ' + e.state + '">' + e.state.toLowerCase() +
+        '</span></td><td>' + e.hits + 'x, ' + esc(e.lastUsed) + '</td><td><button class="btn secondary" data-c="' + esc(e.category) + '" data-k="' + esc(e.key) +
+        '" onclick="forget(this)">Forget</button></td></tr>').join('') + '</table>'
+    : 'Nothing learned yet.';
+}
+async function forget(btn) { await post('learned/forget', {category: btn.dataset.c, key: btn.dataset.k}); loadLearned(); }
+
+async function loadRecordings() {
+  const j = await api('recordings');
+  const b = (cls, fn, slug, label) => '<button class="btn ' + cls + '" data-s="' + esc(slug) + '" onclick="' + fn + '(this.dataset.s)">' + label + '</button>';
+  $('recordings').innerHTML = j.recordings.length
+    ? '<div class="reclist">' + j.recordings.map(r => '<div class="recrow"><div class="rname">' + esc(r.slug) + (stampText(r) ? '<div class="hint" style="margin:2px 0 0;font-weight:400">' + esc(stampText(r)) + '</div>' : '') + '</div><div class="actions">'
+        + b('sm', 'showDraft', r.slug, 'Review draft &amp; test') + b('secondary sm', 'showSteps', r.slug, 'Steps')
+        + '<span class="sep"></span>' + b('secondary sm runone', 'continueRec', r.slug, 'Continue') + b('secondary sm', 'exportRec', r.slug, 'Export') + b('secondary sm', 'renameRec', r.slug, 'Rename') + b('danger sm', 'removeRec', r.slug, 'Remove')
+        + '</div></div>').join('') + '</div>'
+    : 'None yet.';
+  applyListFilter('recFilter', 'recCount', '#recordings .recrow', 'recordings');
+}
+function exportRec(slug) { exportZip('recording', slug); }
+function continueRec(slug) {
+  if (!confirm('Continue recording ' + slug + '?\n\nA browser opens on the login page. Nothing is replayed: get back to where you stopped yourself, then carry on. New steps are added after the saved ones.')) return;
+  post('record/start', {name: slug, resume: true});
+}
+async function renameRec(slug) {
+  const name = prompt('New name for this recording:', slug);
+  if (!name || !name.trim() || name.trim() === slug) return;
+  try {
+    await api('record/rename', {method: 'POST', body: JSON.stringify({slug, name: name.trim()})});
+    if (currentDraft === slug) { currentDraft = null; $('draftCard').style.display = 'none'; }
+  } catch (e) { toast(e.message, 'err'); }
+  loadRecordings();
+}
+async function removeRec(slug) {
+  if (!confirm('Remove recording ' + slug + '?\n\nThe recording and its screenshots move to .ta-profile/trash/ so you can restore them. Files promoted from it (its feature or scenario, page objects and steps) are removed too, unless another feature or class still uses them: those stay.')) return;
+  try {
+    const r = await api('record/remove', {method: 'POST', body: JSON.stringify({slug})});
+    toast('Removed ' + slug + (r.removed && r.removed.length ? ' and ' + r.removed.length + ' promoted file(s)' : '') + (r.kept && r.kept.length ? '. Kept: ' + r.kept.join('; ') : ''));
+    if (currentDraft === slug) { currentDraft = null; $('draftCard').style.display = 'none'; }
+  } catch (e) { toast(e.message, 'err'); }
+  loadRecordings();
+}
+let stepsSlug = null, stepFrom = 0, stepTo = 0;
+async function showSteps(slug) {
+  const j = await api('record/steps?slug=' + encodeURIComponent(slug));
+  stepsSlug = slug; stepFrom = 0; stepTo = 0;
+  $('stepsTitle').textContent = 'Steps: ' + slug;
+  $('stepList').innerHTML = '<table>' + j.steps.map(st => '<tr class="step" data-n="' + st.n + '" onclick="pickStep(' + st.n + ')" style="cursor:pointer"><td>' + st.n + '</td><td>'
+    + (st.shot ? '<a href="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.shot) + '" target="_blank"><img loading="lazy" style="border:1px solid var(--line2);border-radius:6px" src="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.shot) + '"></a>' : '<span class="hint">no screenshot</span>')
+    + (st.before ? '<div class="hint">Before the click:</div><a href="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.before) + '" target="_blank"><img loading="lazy" style="border:1px solid var(--line2);border-radius:6px" src="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.before) + '"></a>' : '')
+    + '</td><td>' + esc(st.text) + (st.launcher ? ' <span class="tag">Java prompt</span>' : st.forms ? ' <span class="tag">Forms</span>' : '') + '</td></tr>').join('') + '</table>';
+  paintSteps();
+  loadBackups(slug);
+  $('stepsCard').style.display = 'block';
+  $('stepsCard').scrollIntoView({block: 'start'});
+}
+async function loadBackups(slug) {
+  const j = await api('record/backups?slug=' + encodeURIComponent(slug));
+  $('backups').innerHTML = j.backups.length
+    ? '<p class="hint">Earlier versions (kept each time steps are re-recorded or a version is restored):</p><table>' + j.backups.map(b => {
+        const m = /bak-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(b);
+        const when = m ? m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] + ':' + m[6] : b;
+        return '<tr><td>' + esc(when) + '</td><td class="actions"><button class="btn secondary" data-b="' + esc(b) + '" onclick="restoreBackup(this.dataset.b)">Restore this version</button></td></tr>';
+      }).join('') + '</table>'
+    : '';
+}
+async function restoreBackup(b) {
+  if (!confirm('Restore the version from ' + b.replace('recording.tsv.bak-', '') + '?\n\nThe current version is backed up first, so you can switch back.')) return;
+  try { await api('record/restore', {method: 'POST', body: JSON.stringify({slug: stepsSlug, backup: b})}); } catch (e) { toast(e.message, 'err'); return; }
+  showSteps(stepsSlug);
+}
+function pickStep(n) {
+  if (!stepFrom || stepTo) { stepFrom = n; stepTo = 0; }
+  else if (n < stepFrom) { stepTo = stepFrom; stepFrom = n; }
+  else { stepTo = n; }
+  paintSteps();
+}
+function paintSteps() {
+  const to = stepTo || stepFrom;
+  document.querySelectorAll('#stepList tr.step').forEach(r => { const n = +r.dataset.n; r.style.background = stepFrom && n >= stepFrom && n <= to ? 'rgba(76,154,255,.18)' : ''; });
+  $('stepSel').textContent = !stepFrom ? 'Nothing selected.' : stepTo ? 'Steps ' + stepFrom + ' to ' + stepTo + ' selected.' : 'Step ' + stepFrom + ' selected. Click another step to extend the range, or re-record just this one.';
+  $('rerecBtn').disabled = !stepFrom;
+  ['delBtn', 'clrBtn', 'keyBtn'].forEach(id => $(id).disabled = !stepFrom);
+  $('insBtn').disabled = !stepFrom || !!stepTo;
+}
+async function editSteps(op, key) {
+  const to = stepTo || stepFrom, label = stepFrom === to ? 'step ' + stepFrom : 'steps ' + stepFrom + '-' + to;
+  if (op !== 'delete' && !key) {
+    key = prompt((op === 'insert' ? 'Key to press after ' : 'Key that replaces ') + label + ' (Forms only), e.g. F5, F6, F11, Ctrl+S, Tab:');
+    if (!key) return;
+  }
+  if (op === 'delete' && !confirm('Delete ' + label + ' from ' + stepsSlug + '?\n\nThe previous version is kept; use "Restore this version" to undo.')) return;
+  try { await api('record/edit', {method: 'POST', body: JSON.stringify({slug: stepsSlug, op, steps: stepFrom + '-' + to, key: key || ''})}); }
+  catch (e) { toast(e.message, 'err'); return; }
+  toast('Done. The draft is rebuilt; the old version is under "Earlier versions".', 'ok');
+  showSteps(stepsSlug);
+}
+function rerecord() {
+  const to = stepTo || stepFrom, label = stepFrom === to ? 'step ' + stepFrom : 'steps ' + stepFrom + '-' + to;
+  if (!confirm('Re-record ' + label + ' of ' + stepsSlug + '?\n\nThe old ' + label + ' are replaced when you press Stop recording; the previous version is kept as a backup.')) return;
+  post('record/start', {name: stepsSlug, steps: stepFrom + '-' + to});
+}
+async function showDraft(slug) {
+  let j;
+  try { j = await api('record/draft?slug=' + encodeURIComponent(slug)); }
+  catch (e) { toast('Could not build the draft: ' + e.message, 'err'); return; }
+  currentDraft = slug; promotedFeature = null; $('nextStep').style.display = 'none';
+  $('draftTitle').textContent = 'Draft: ' + slug;
+  {
+    const ents = Object.entries(j.files), blk = ([f, c]) => '<h3 class="file">' + esc(f) + '</h3><pre>' + esc(c) + '</pre>';
+    const java = ents.filter(([f]) => f.endsWith('.java')), other = ents.filter(([f]) => !f.endsWith('.java'));
+    $('draftFiles').innerHTML = other.map(blk).join('');
+    $('draftJava').innerHTML = (java.length ? '<details class="javafile" style="margin-top:12px"><summary class="file" style="cursor:pointer">Java files (' + java.length + ')</summary>' + java.map(blk).join('') + '</details>' : '');
+  }
+  $('draftCard').style.display = 'block';
+  $('draftCard').scrollIntoView({block: 'start', behavior: 'smooth'});
+  try {
+    const f = await api('features');
+    $('promoteTarget').innerHTML = '<option value="">a new feature file</option>' + f.features.map(x => '<option value="' + esc(x.file) + '">a new scenario in ' + esc(x.file) + '</option>').join('');
+  } catch (e) { /* the new-file option still works */ }
+}
+let promotedFeature = null;
+$('promoteBtn').onclick = async () => {
+  if (!currentDraft) return;
+  try {
+    const j = await api('record/promote', {method: 'POST', body: JSON.stringify({slug: currentDraft, feature: $('promoteTarget').value})});
+    toast('Added to the project:\n' + j.written.join('\n'), 'ok');
+    const m = j.written.map(w => /features\/([A-Za-z0-9_.-]+\.feature)/.exec(w)).find(x => x);
+    promotedFeature = $('promoteTarget').value || (m && m[1]) || null;
+    $('nextTitle').textContent = promotedFeature ? 'Added: ' + promotedFeature : 'Added to the project.';
+    $('runDraftBtn').disabled = !promotedFeature || isBusy;
+    $('nextStep').style.display = 'block';
+    $('nextStep').scrollIntoView({block: 'nearest'});
+  } catch (e) { toast(e.message, 'err'); }
+};
+$('runDraftBtn').onclick = () => {
+  if (!promotedFeature) return;
+  post('run', {feature: promotedFeature, line: 0, env: $('env').value, headless: $('headless').checked});
+};
+
+function reportUrl() { const v = $('runPick').value; return v ? '/history/' + v + '/index.html' : '/report/index.html?ts=' + Date.now(); }
+function fmtRun(r, n) {
+  const m = r.id.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
+  const when = m ? m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] + ':' + m[6] : r.id;
+  const name = r.tests ? (r.tests.length > 60 ? r.tests.slice(0, 57) + '...' : r.tests) : (r.label || '');
+  return (n === 0 ? '[latest] ' : '') + (name ? name + ' - ' : '') + when + (r.passed ? ' - passed' : ' - failed');
+}
+async function loadHistory() {
+  const sel = $('runPick'), cur = sel.value;
+  try {
+    const j = await api('history');
+    const opts = j.runs.map((r, n) => '<option value="' + r.id + '" title="' + (r.tests || '').replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';') + '">' + fmtRun(r, n).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';') + '</option>').join('');
+    // Every entry is a concrete run; the newest is selected by default. "Latest run" is only a fallback when nothing is archived yet.
+    sel.innerHTML = opts || '<option value="">Latest run</option>';
+    sel.value = j.runs.some(r => r.id === cur) ? cur : (j.runs[0] ? j.runs[0].id : '');
+  } catch (e) { /* history is optional */ }
+}
+$('runPick').addEventListener('change', () => { showRunLog(); $('reportFrame').src = reportUrl(); $('reportFrame').style.display = 'block'; $('noReport').style.display = 'none'; });
+$('openReport').addEventListener('click', () => window.open(reportUrl(), '_blank'));
+async function showReport() {
+  await loadHistory(); showRunLog();
+  api('status').then(s => {
+    if (s.reportAvailable || $('runPick').value) { $('reportFrame').src = reportUrl(); $('reportFrame').style.display = 'block'; $('noReport').style.display = 'none'; }
+  });
+  document.querySelectorAll('#tabs button,section').forEach(x => x.classList.remove('active'));
+  document.querySelector('[data-tab=report]').classList.add('active'); $('report').classList.add('active'); syncLogPanel();
+}
+
+let connState = {connections: [], active: '', types: []};
+async function loadApps() { await loadConnections(); }
+async function loadConnections() {
+  try { connState = await api('connections'); }
+  catch (e) { $('connList').innerHTML = '<p class="hint">Could not load connections: ' + esc(e.message) + '. If the GUI was started before this update, stop it and start it again (scripts/test-ui).</p>'; return; }
+  renderConnections();
+}
+function renderConnections() {
+  const cs = connState.connections, typeName = id => (connState.types.find(t => t.id === id) || {name: id}).name;
+  const cur = cs.find(c => c.active);
+  $('appTitle').textContent = 'Test Automation'; document.title = 'Test Automation';
+  const keepType = $('cType').value;
+  $('cType').innerHTML = connState.types.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('');
+  if (keepType) $('cType').value = keepType;
+  document.querySelectorAll('.connSel').forEach(sel => {
+    const formsOnly = !!sel.closest('#discover');
+    const list = cs.filter(c => !formsOnly || (connState.types.find(t => t.id === c.type) || {}).forms);
+    sel.innerHTML = (cur && list.includes(cur) ? '' : '<option value="">Choose a connection...</option>') +
+      list.map(c => '<option value="' + esc(c.id) + '"' + (c.active ? ' selected' : '') + '>' + esc(c.name) + ' (' + esc(typeName(c.type)) + ')</option>').join('');
+    const note = sel.parentElement.querySelector('.connNote');
+    if (note) note.textContent = !cs.length ? 'No connections yet: add one under Connections.' : cur ? (cur.url || 'No address set') : '';
+  });
+  $('connList').innerHTML = cs.length ? '<table><tr><th>Name</th><th>Application</th><th>Address</th><th>User</th><th>Password</th><th></th></tr>' + cs.map(c =>
+    '<tr><td><b>' + esc(c.name) + '</b>' + (c.active ? ' <span class="hint">(in use)</span>' : '') + '</td><td>' + esc(typeName(c.type)) + '</td><td>' + esc(c.url) + '</td><td>' + esc(c.username) + '</td><td>' + (c.passwordSet ? 'set' : 'not set') +
+    '</td><td><button class="btn secondary sm" data-id="' + esc(c.id) + '" onclick="editConnection(this.dataset.id)">Edit</button> <button class="btn danger sm" data-id="' + esc(c.id) + '" onclick="removeConnection(this.dataset.id)">Delete</button></td></tr>').join('') + '</table>'
+    : '<p class="hint">None yet. Add your first connection below.</p>';
+}
+async function chooseConnection(id) {
+  if (!id) return;
+  try { connState = await api('connections/activate', {method: 'POST', body: JSON.stringify({id})}); }
+  catch (e) { toast(e.message, 'err'); }
+  renderConnections(); loadProject(); loadFeatures(); loadConfig(); checkNet();
+}
+function resetConnForm() { $('cId').value = ''; $('cName').value = ''; $('sUrl').value = ''; $('sUser').value = ''; $('sPass').value = ''; $('sPass').placeholder = ''; $('sMsg').textContent = ''; $('connFormTitle').textContent = 'Add a connection'; }
+function editConnection(id) {
+  const c = connState.connections.find(x => x.id === id); if (!c) return;
+  $('cId').value = c.id; $('cName').value = c.name; $('cType').value = c.type; $('sUrl').value = c.url; $('sUser').value = c.username; $('sPass').value = '';
+  $('sPass').placeholder = c.passwordSet ? '(password is set)' : '(not set)'; $('connFormTitle').textContent = 'Edit connection: ' + c.name; $('cName').focus();
+}
+async function saveConnection() {
+  try {
+    connState = await api('connections', {method: 'POST', body: JSON.stringify({id: $('cId').value, name: $('cName').value, type: $('cType').value, url: $('sUrl').value, username: $('sUser').value, password: $('sPass').value})});
+    toast('Connection saved', 'ok'); resetConnForm(); renderConnections(); checkNet();
+  } catch (e) { $('sMsg').textContent = e.message; }
+}
+async function removeConnection(id) {
+  const c = connState.connections.find(x => x.id === id);
+  if (!c || !confirm('Delete the connection "' + c.name + '"?')) return;
+  try { connState = await api('connections/delete', {method: 'POST', body: JSON.stringify({id})}); renderConnections(); loadProject(); loadFeatures(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+
+async function loadAi(userRefresh) {
+  try {
+    const a = await api('ai/models');
+    $('aiOn').checked = a.enabled; if (!userRefresh || !$('aiUrl').value) $('aiUrl').value = a.url;
+    const names = a.models.slice();
+    if (a.model && !names.includes(a.model)) names.unshift(a.model);
+    $('aiModel').innerHTML = names.map(n => `<option${n === a.model ? ' selected' : ''}>${esc(n)}</option>`).join('');
+    $('aiVisionOn').checked = !!a.visionEnabled;
+    const vnames = (a.visionModels && a.visionModels.length ? a.visionModels : a.models).slice();
+    if (a.visionModel && !vnames.includes(a.visionModel)) vnames.unshift(a.visionModel);
+    $('aiVisionModel').innerHTML = vnames.map(n => `<option${n === a.visionModel ? ' selected' : ''}>${esc(n)}</option>`).join('');
+    $('aiMsg').textContent = a.message;
+  } catch (e) { $('aiMsg').textContent = e.message; }
+}
+async function saveAi() {
+  const values = {'ai.enabled': String($('aiOn').checked), 'ai.ollama.url': $('aiUrl').value.trim(), 'ai.model': $('aiModel').value,
+    'ai.vision.enabled': String($('aiVisionOn').checked), 'ai.vision.model': $('aiVisionModel').value};
+  try {
+    await api('config', {method: 'POST', body: JSON.stringify({values})});
+    toast('Local AI settings saved', 'ok'); loadAi(); loadConfig();
+  } catch (e) { $('aiMsg').textContent = e.message; toast(e.message, 'err'); }
+}
+
+let cfgItems = [];
+let cfgAiModels = null;
+const cfgEdits = {};
+async function loadConfig(restore, keepEdits) {
+  try { cfgItems = (await api('config')).items; } catch (e) { $('cfgList').textContent = e.message; return; }
+  try { cfgAiModels = await api('ai/models'); } catch (e) { cfgAiModels = null; }
+  if (!keepEdits) for (const k in cfgEdits) delete cfgEdits[k];
+  renderConfig();
+  if (restore) { let id = null; try { id = sessionStorage.getItem('ta-cfg-sec'); } catch (e) {} const t = id && document.getElementById(id); if (t) jumpTo(t, false); }
+}
+function jumpTo(t, smooth) { t.style.scrollMarginTop = (68 + $('sTop').offsetHeight + 12) + 'px'; t.scrollIntoView({behavior: smooth ? 'smooth' : 'auto', block: 'start'}); }
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('#cfgNav a, #sTop a');
+  if (!a) return; e.preventDefault();
+  const t = document.getElementById(a.dataset.target);
+  if (t && (t.classList.contains('cfgGroup') || t.classList.contains('cfgSec'))) { cfgActive = t.id; try { sessionStorage.setItem('ta-cfg-sec', t.id); } catch (e) {} document.querySelectorAll('#cfgNav a').forEach(x => x.classList.toggle('on', x === a)); jumpTo(t, true); return; }
+  if (t) { const bar = $('sTop'); t.style.scrollMarginTop = (68 + (bar ? bar.offsetHeight : 0) + 12) + 'px'; t.scrollIntoView({behavior: 'smooth', block: 'start'}); }
+});
+let cfgActive = null;
+function renderConfig() {
+  const f = ($('cfgFilter').value || '').toLowerCase();
+  const roots = {general: $('cfgList'), web: $('cfgWebList'), forms: $('cfgFormsList'), report: $('cfgReportList'), ai: $('cfgAiList')};
+  Object.values(roots).forEach(r => r.textContent = '');
+  const root = roots.general, onCard = ['ai.enabled', 'ai.ollama.url', 'ai.model', 'ai.vision.enabled', 'ai.vision.model'];
+  const catOf = g => /browser|mobile/i.test(g) ? 'web' : /healing|vision model/i.test(g) ? 'ai' : /forms|sikuli|navigation|reuse|organizations/i.test(g) ? 'forms' : /audit|reporting/i.test(g) ? 'report' : 'general';
+  let group = null, gi = 0, grid = null;
+  const nav = $('cfgNav'); nav.textContent = '';
+  const shortName = g => { const t = g.replace(/\s*\(.*$/, '').replace(/:.*$/, '').trim(); return t.length > 24 ? t.slice(0, 22).trim() + '…' : t; };
+  const addLink = (label, id, full) => { const a = document.createElement('a'); a.href = '#'; a.textContent = label; if (full) a.title = full; a.dataset.target = id; nav.appendChild(a); };
+  let box = null;
+  for (const it of cfgItems) {
+    if (it.key.startsWith('app.') || onCard.includes(it.key)) continue; // managed on the Connections and Local AI pages
+    if (f && !(it.key + ' ' + it.description + ' ' + it.group).toLowerCase().includes(f)) continue;
+    if (it.group !== group) { group = it.group; box = document.createElement('div'); box.className = 'card cfgGroup'; box.id = 'cfgGroup' + (gi++); const h = document.createElement('h2'); h.textContent = group; box.appendChild(h); grid = document.createElement('div'); grid.className = 'cfgGrid'; box.appendChild(grid); roots[catOf(group)].appendChild(box); const bar = document.createElement('p'), sb = document.createElement('button'), msg = document.createElement('span'); sb.type = 'button'; sb.className = 'btn'; sb.textContent = 'Save'; msg.className = 'hint'; msg.style.marginLeft = '10px'; const myKeys = []; sb.onclick = () => saveConfig(myKeys, msg); bar.append(sb, msg); box.appendChild(bar); box.keys = myKeys; if (catOf(group) === 'general') addLink(shortName(group), box.id, group); }
+    const cur = it.key in cfgEdits ? cfgEdits[it.key] : (it.overridden ? it.override : it.default);
+    const lab = document.createElement('label'); lab.textContent = it.key + (it.perApp ? '  [' + it.app + ' only]' : '') + (it.overridden || it.key in cfgEdits ? '  (changed)' : '');
+    let inp;
+    if ((it.key === 'ai.model' || it.key === 'ai.vision.model') && cfgAiModels && cfgAiModels.models && cfgAiModels.models.length) {
+      inp = document.createElement('select');
+      const names = (it.key === 'ai.vision.model' && cfgAiModels.visionModels && cfgAiModels.visionModels.length ? cfgAiModels.visionModels : cfgAiModels.models).slice();
+      for (const v of [cur, it.default]) if (v && !names.includes(v)) names.unshift(v);
+      inp.innerHTML = names.map(n => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+      inp.onchange = () => { cfgEdits[it.key] = inp.value; };
+    } else {
+      inp = document.createElement('input'); inp.type = 'text'; inp.value = cur;
+      inp.oninput = () => { cfgEdits[it.key] = inp.value; };
+    }
+    const hint = document.createElement('div'); hint.className = 'hint';
+    hint.textContent = (it.description ? it.description + ' ' : '') + 'Default: ' + (it.default === '' ? '(empty)' : it.default);
+    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'btn secondary sm'; reset.textContent = 'Reset';
+    reset.onclick = () => { cfgEdits[it.key] = null; inp.value = it.default; };
+    box.keys.push(it.key); const item = document.createElement('div'); item.className = 'cfgItem'; item.append(lab, inp, hint, reset); grid.appendChild(item);
+  }
+  const groups = [...root.querySelectorAll('.cfgGroup')];
+  if (groups.length && !groups.some(g => g.id === cfgActive)) { let id = null; try { id = sessionStorage.getItem('ta-cfg-sec'); } catch (e) {} cfgActive = id && document.getElementById(id) ? id : groups[0].id; }
+  nav.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.target === cfgActive));
+}
+async function saveConfig(keys, msgEl) {
+  const values = {}; const out = msgEl || $('cfgMsg');
+  for (const k in cfgEdits) {
+    if (keys && !keys.includes(k)) continue;
+    const it = cfgItems.find(x => x.key === k);
+    values[k] = (cfgEdits[k] === null || cfgEdits[k] === it.default) ? null : cfgEdits[k];
+  }
+  if (!Object.keys(values).length) { out.textContent = 'Nothing changed.'; return; }
+  try {
+    const r = await api('config', {method: 'POST', body: JSON.stringify({values})});
+    for (const k in values) delete cfgEdits[k]; toast('Saved ' + r.saved + ' setting(s)', 'ok'); loadConfig(false, true);
+  } catch (e) { out.textContent = e.message; toast(e.message, 'err'); }
+}
+
+async function archiveReports() {
+  try {
+    const j = await api('reports/archive', {method: 'POST', body: '{}'});
+    toast(j.archived ? 'Archived ' + j.archived + ' old run(s) to ' + j.folder + ' (newest ' + j.keptNewest + ' kept)' : 'Nothing to archive: ' + j.keptNewest + ' or fewer runs');
+    if (typeof refresh === 'function') refresh();
+  } catch (e) { toast(e.message, 'err'); }
+}
+function toast(msg, kind) {
+  const t = document.createElement('div'); t.className = 'toast ' + (kind || ''); t.textContent = msg; $('toasts').appendChild(t);
+  setTimeout(() => t.remove(), kind === 'err' ? 9000 : 6000); t.onclick = () => t.remove();
+}
+function applyFilter() {
+  const q = ($('featFilter').value || '').trim().toLowerCase(); let shown = 0, total = 0;
+  document.querySelectorAll('#features .group').forEach(g => {
+    total++; const head = g.querySelector('b').textContent.toLowerCase(), hit = !q || head.includes(q);
+    let any = hit;
+    g.querySelectorAll('tr').forEach(r => { const ok = hit || r.textContent.toLowerCase().includes(q); r.style.display = ok ? '' : 'none'; if (ok) any = true; });
+    g.style.display = any ? '' : 'none'; if (any) shown++;
+  });
+  $('featCount').textContent = total ? (q ? shown + ' of ' + total + ' features' : total + ' features') : '';
+}
+$('featFilter').addEventListener('input', applyFilter);
+function applyListFilter(inputId, countId, rowSel, noun) {
+  const q = ($(inputId).value || '').trim().toLowerCase(); let shown = 0, total = 0;
+  document.querySelectorAll(rowSel).forEach(r => { total++; const ok = !q || r.textContent.toLowerCase().includes(q); r.style.display = ok ? '' : 'none'; if (ok) shown++; });
+  $(countId).textContent = total ? (q ? shown + ' of ' + total + ' ' + noun : total + ' ' + noun) : '';
+}
+$('recFilter').addEventListener('input', () => applyListFilter('recFilter', 'recCount', '#recordings .recrow', 'recordings'));
+$('revFilter').addEventListener('input', () => applyListFilter('revFilter', 'revCount', '#revisions tr', 'revisions'));
+function applyProjFilter() {
+  const q = ($('projFilter').value || '').trim().toLowerCase(); let shown = 0, total = 0;
+  document.querySelectorAll('#projFeatures > details').forEach(d => {
+    total++; const hit = !q || d.querySelector('summary .name').textContent.toLowerCase().includes(q); let any = hit;
+    d.querySelectorAll('.scn').forEach(s => { const ok = hit || s.textContent.toLowerCase().includes(q); s.style.display = ok ? '' : 'none'; if (ok) any = true; });
+    d.style.display = any ? '' : 'none'; if (any) shown++;
+    if (q && any && !hit) d.open = true;
+  });
+  $('projCount').textContent = total ? (q ? shown + ' of ' + total + ' features' : total + ' features') : '';
+}
+$('projFilter').addEventListener('input', applyProjFilter);
+const LOG_TABS = ['run', 'record', 'discover'];
+function syncLogPanel() { const s = document.querySelector('section.active'); document.body.classList.toggle('no-log', !(s && LOG_TABS.includes(s.id))); }
+const LAYOUT_KEY = 'ta-layout';
+function applyLayout(l) {
+  document.body.classList.toggle('nav-collapsed', !!l.nav); document.body.classList.toggle('log-collapsed', !!l.log); document.body.classList.toggle('log-wide', !!l.wide && !l.log);
+  $('wideLog').textContent = l.wide ? 'Shrink' : 'Expand';
+  document.querySelectorAll('#tabs button').forEach(b => b.title = l.nav ? b.textContent : '');
+}
+let layout = {}; try { layout = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}'); } catch (e) {}
+function setLayout(patch) { layout = Object.assign(layout, patch); try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) {} applyLayout(layout); }
+$('navToggle').onclick = () => setLayout({nav: !layout.nav});
+$('logToggle').onclick = () => setLayout({log: !layout.log});
+$('wideLog').onclick = () => setLayout({wide: !layout.wide, log: false});
+applyLayout(layout); syncLogPanel();
+const ICONS = {
+  system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  dark: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>'
+};
+const mqLight = matchMedia('(prefers-color-scheme: light)');
+function themePref() { let t = null; try { t = localStorage.getItem('ta-theme'); } catch (e) {} return t === 'light' || t === 'dark' ? t : 'system'; }
+// Pushes the effective theme into the report iframe (works for reports generated by older templates too).
+function pushReportTheme() {
+  try {
+    const w = $('reportFrame').contentWindow, sel = $('reportTheme'); if (!w || !w.setReportTheme) return;
+    const pref = (sel && sel.value) || 'auto';
+    w.setReportTheme(pref === 'auto' ? (document.documentElement.dataset.theme === 'light' ? 'light' : 'night') : pref);
+  } catch (e) {}
+}
+$('reportFrame').addEventListener('load', pushReportTheme);
+function applyTheme() {
+  const pref = themePref();
+  document.documentElement.dataset.theme = pref === 'system' ? (mqLight.matches ? 'light' : 'dark') : pref;
+  pushReportTheme();
+  $('themeIcon').innerHTML = ICONS[pref];
+  $('themeBtn').title = 'Theme: ' + (pref === 'system' ? 'follows your system (click for light)' : pref + ' (click to change)');
+}
+function setTheme(t) { try { if (t === 'system') localStorage.removeItem('ta-theme'); else localStorage.setItem('ta-theme', t); } catch (e) {} applyTheme(); }
+$('themeBtn').onclick = () => setTheme({system: 'light', light: 'dark', dark: 'system'}[themePref()]);
+(mqLight.addEventListener ? mqLight.addEventListener('change', applyTheme) : mqLight.addListener(applyTheme));
+applyTheme();
+$('passToggle').onclick = () => { const p = $('sPass'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('passToggle').textContent = show ? 'Hide' : 'Show'; };
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'select' || tag === 'textarea') { if (e.key === 'Escape') e.target.blur(); return; }
+  const tabs = [...document.querySelectorAll('#tabs button[data-tab]')].filter(x => x.style.display !== 'none');
+  if (/^[1-9]$/.test(e.key) && tabs[+e.key - 1]) tabs[+e.key - 1].click();
+  if (e.key === '[') setLayout({nav: !layout.nav});
+  if (e.key === ']') setLayout({log: !layout.log});
+  if (e.key === '/') { e.preventDefault(); document.querySelector('[data-tab=run]').click(); $('featFilter').focus(); }
+});
+$('wrapLog').addEventListener('click', () => $('log').classList.toggle('nowrap'));
+$('dlLog').addEventListener('click', () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('log').textContent], {type: 'text/plain'}));
+  a.download = 'test-automation-log-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+async function checkNet() {
+  const cb = $('netCheck'); localStorage.setItem('netCheck', cb.checked ? '1' : '0');
+  if (!cb.checked) { $('netDot').style.background = '#888'; $('netTxt').textContent = 'App check off'; return; }
+  try {
+    const r = await api('reachable');
+    $('netDot').style.background = !r.configured ? '#888' : r.online ? '#2ea043' : '#d73a49';
+    $('netTxt').textContent = !r.configured ? 'App URL not set' : r.online ? 'App online' : 'App offline';
+  } catch (e) { $('netTxt').textContent = 'App check failed'; }
+}
+async function quitGui() {
+  if (!confirm('Stop the GUI? Any running job is stopped first.')) return;
+  try { await api('shutdown', {method: 'POST', body: '{}'}); } catch (e) { toast(e.message, 'err'); return; }
+  document.body.innerHTML = '<p style="padding:2em;font-family:sans-serif">GUI stopped. You can close this tab.</p>';
+}
+$('netCheck').checked = localStorage.getItem('netCheck') !== '0';
+$('netCheck').onchange = checkNet; checkNet(); setInterval(checkNet, 15000);
+loadApps(); loadProject(); loadFeatures(); refresh(); setInterval(refresh, 1000);
+
+$('logKey').addEventListener('click', () => { logFull = false; renderLog(); });
+$('logFull').addEventListener('click', () => { logFull = true; renderLog(); });
+$('copyLog').addEventListener('click', async () => {
+  const b = $('copyLog'), text = $('log').textContent;
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($('log')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); sel.removeAllRanges(); }
+  b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500);
+});
+
+// Report theme selector (header). The report iframe is same-origin, so it shares localStorage.
+(function () {
+  const names = ['light', 'dark', 'cupcake', 'bumblebee', 'emerald', 'corporate', 'synthwave', 'retro', 'cyberpunk', 'valentine', 'halloween', 'garden', 'forest', 'aqua', 'lofi', 'pastel', 'fantasy', 'wireframe', 'black', 'luxury', 'dracula', 'cmyk', 'autumn', 'business', 'acid', 'lemonade', 'night', 'coffee', 'winter', 'dim', 'nord', 'sunset'], sel = $('reportTheme');
+  sel.innerHTML = '<option value="auto">Same as app</option>' + names.map(n => '<option value="' + n + '">' + n.charAt(0).toUpperCase() + n.slice(1) + '</option>').join('');
+  let cur = 'auto'; try { cur = localStorage.getItem('ebs-report-theme') || 'auto'; } catch (e) {}
+  sel.value = (names.includes(cur) && cur !== 'night') || cur === 'auto' ? cur : 'auto';
+  sel.addEventListener('change', () => {
+    try { localStorage.setItem('ebs-report-theme', sel.value); } catch (e) {}
+    pushReportTheme();
+  });
+  pushReportTheme();
+})();
+
+// Button icons: every text button gets a matching icon (label kept for clarity). Re-applied when JS re-renders or relabels a button.
+(function () {
+  const P = {
+    play: '<path d="M7 4.5v15l12-7.5z"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    power: '<path d="M12 3v9M6.3 6.3a8 8 0 1011.4 0"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    save: '<path d="M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', shrink: '<path d="M14 10l7-7M10 14l-7 7M15 4v5h5M4 15h5v5"/>',
+    wrap: '<path d="M3 6h18M3 12h13a3 3 0 010 6h-4M3 18h5"/><path d="M14 15l-2 3 2 3"/>',
+    download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    file: '<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V8zM14 3v5h5M8 13h8M8 17h6"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4.5 4.5"/>', redo: '<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0112 6c6 0 10 6 10 6a17 17 0 01-3.2 3.9M6.6 6.7A17 17 0 002 12s4 7 10 7c1.7 0 3.2-.4 4.5-1M9.9 9.9a3 3 0 004.2 4.2"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', rec: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+    ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
+    undo: '<path d="M4 9h11a5 5 0 010 10H8M8 5L4 9l4 4"/>',
+    sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+    swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>'
+  };
+  const RULES = [[/^quit/, 'power'], [/^stop/, 'stop'], [/^(start recording)/, 'rec'], [/^start discovery/, 'search'], [/^(run|start)/, 'play'],
+    [/^(remove|delete|discard|forget)/, 'trash'], [/^open in/, 'ext'], [/^(copied|add status bar|add the check)/, 'check'], [/^copy/, 'copy'],
+    [/^expand/, 'expand'], [/^shrink/, 'shrink'], [/^wrap/, 'wrap'], [/^key events/, 'list'], [/^full log/, 'file'],
+    [/^(save|apply)/, 'save'], [/^close/, 'close'], [/^edit/, 'edit'], [/^(revise|refresh|reset|re-record)/, 'redo'],
+    [/^restore/, 'undo'], [/^parameterize/, 'sliders'], [/^(promote)/, 'up'], [/^(add|insert)/, 'plus'], [/^replace/, 'swap'],
+    [/^show/, 'eye'], [/^hide/, 'eyeoff']];
+  const BYID = {dlLog: 'download'};
+  function decorate(b) {
+    if (b.classList.contains('iconbtn') || b.closest('nav, #tabs') || b.querySelector('svg')) return;
+    const t = b.textContent.trim().toLowerCase(); if (!t) return;
+    let k = BYID[b.id]; if (!k) { const r = RULES.find(r => r[0].test(t)); k = r && r[1]; }
+    if (!k) return;
+    const label = b.textContent.trim();
+    if (!b.title || b.dataset.autoTitle) { b.title = label; b.dataset.autoTitle = '1'; }
+    b.setAttribute('aria-label', b.title);
+    b.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + P[k] + '</svg><span class="lbl">' + b.innerHTML + '</span>';
+    b.classList.add('ico');
+  }
+  const scan = root => { if (root.nodeType !== 1) root = root.parentElement; if (!root) return; if (root.matches('button')) decorate(root); root.querySelectorAll('button').forEach(decorate); };
+  new MutationObserver(ms => ms.forEach(m => { scan(m.target); m.addedNodes.forEach(n => n.nodeType === 1 && scan(n)); })).observe(document.body, {childList: true, subtree: true});
+  scan(document.body);
+})();
+</script>
+</body>
+</html>

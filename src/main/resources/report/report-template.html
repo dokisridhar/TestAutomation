@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{PROJECT_NAME}} — Execution Report</title>
+  <link href="./report.css" rel="stylesheet" type="text/css" />
+  <style>
+    .scenario-card.open .chevron { transform: rotate(90deg); }
+    .scenario-card .scenario-body { display: none; }
+    .scenario-card.open .scenario-body { display: block; }
+    @keyframes flash-ring { 0% { box-shadow: 0 0 0 3px var(--fallback-p, oklch(var(--p))); } 100% { box-shadow: 0 0 0 0 transparent; } }
+    .flash { animation: flash-ring 2.2s ease-out 1; }
+    .not-run-note summary { cursor: pointer; }
+    .results-table th { white-space: nowrap; }
+    .results-table td { vertical-align: top; }
+    .lightbox { display: none; }
+    .lightbox.open { display: flex; }
+  </style>
+</head>
+<body class="min-h-screen text-[13px] bg-base-200 text-base-content antialiased">
+  <!-- Top bar: theme picker (always visible) -->
+  <div id="theme-bar" class="sticky top-0 z-40 bg-base-100/95 backdrop-blur border-b border-base-300">
+    <div class="max-w-[1800px] mx-auto px-3 py-1 flex items-center justify-between gap-3 flex-wrap">
+      <div class="text-sm font-semibold truncate">{{PROJECT_NAME}} · Execution Report</div>
+      <label class="flex items-center gap-2 text-xs text-base-content/70">
+        <span>Theme</span>
+        <select id="theme-selector" class="select select-bordered select-sm bg-base-200 font-medium">
+            <option value="auto">Same as app</option>
+            <option value="light">Light (light)</option>
+            <option value="dark">Dark (dark)</option>
+            <option value="cupcake">Cupcake (light)</option>
+            <option value="bumblebee">Bumblebee (light)</option>
+            <option value="emerald">Emerald (light)</option>
+            <option value="corporate">Corporate (light)</option>
+            <option value="synthwave">Synthwave (dark)</option>
+            <option value="retro">Retro (light)</option>
+            <option value="cyberpunk">Cyberpunk (dark)</option>
+            <option value="valentine">Valentine (light)</option>
+            <option value="halloween">Halloween (dark)</option>
+            <option value="garden">Garden (light)</option>
+            <option value="forest">Forest (dark)</option>
+            <option value="aqua">Aqua (light)</option>
+            <option value="lofi">Lofi (light)</option>
+            <option value="pastel">Pastel (light)</option>
+            <option value="fantasy">Fantasy (light)</option>
+            <option value="wireframe">Wireframe (light)</option>
+            <option value="black">Black (dark)</option>
+            <option value="luxury">Luxury (dark)</option>
+            <option value="dracula">Dracula (dark)</option>
+            <option value="cmyk">Cmyk (light)</option>
+            <option value="autumn">Autumn (light)</option>
+            <option value="business">Business (dark)</option>
+            <option value="acid">Acid (light)</option>
+            <option value="lemonade">Lemonade (light)</option>
+            <option value="night">Night (dark)</option>
+            <option value="coffee">Coffee (dark)</option>
+            <option value="winter">Winter (light)</option>
+            <option value="dim">Dim (dark)</option>
+            <option value="nord">Nord (light)</option>
+            <option value="sunset">Sunset (dark)</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <div class="max-w-[1800px] mx-auto px-3 py-2 pb-8">
+    <!-- Top Navbar / Header -->
+    <header class="navbar bg-base-100 rounded-box border border-base-300 shadow-sm px-4 py-1.5 mb-2 flex-wrap gap-2 min-h-0">
+      <div class="flex-1 min-w-0">
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-widest text-primary">
+            Oracle E-Business Suite R12.2 · Audit &amp; BDD Report
+          </div>
+          <h1 class="text-base font-bold tracking-tight truncate">{{PROJECT_NAME}}</h1>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 flex-wrap">
+        <div class="badge badge-outline gap-2 py-3 px-3" id="run-status-pill">
+          <span class="w-2.5 h-2.5 rounded-full bg-success" id="run-status-dot"></span>
+          <span class="text-xs" id="run-status-text">Generated {{GENERATED_AT}}</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Verdict -->
+    <section id="verdict" class="mb-2"></section>
+
+    <!-- KPI Stats -->
+    <section class="stats stats-vertical md:stats-horizontal shadow-sm bg-base-100 border border-base-300 w-full mb-2 [&_.stat]:py-2 [&_.stat]:px-4 [&_.stat-value]:!text-2xl [&_.stat-title]:text-xs [&_.stat-desc]:text-[11px]" id="kpi-grid"></section>
+
+    <!-- Item / parameter results -->
+    <section class="bg-base-100 border border-base-300 rounded-box p-3 mb-2 hidden" id="playback-summary"></section>
+
+    <section class="bg-base-100 border border-base-300 rounded-box p-3 mb-2 hidden" id="results-summary"></section>
+
+    <!-- Tabs: what was tested | scenarios & evidence -->
+    <div role="tablist" class="tabs tabs-boxed bg-base-100 border border-base-300 mb-2 w-fit" id="tabs">
+      <a role="tab" class="tab tab-active font-semibold" data-tab="tested">What was tested</a>
+      <a role="tab" class="tab font-semibold" data-tab="evidence">Scenarios &amp; evidence</a>
+    </div>
+
+    <div data-tab-panel="tested">
+    <section class="bg-base-100 border border-base-300 rounded-box p-3 mb-2" id="tested-summary"></section>
+    </div>
+
+    <!-- Pass-rate bar -->
+    <div class="bg-base-100 border border-base-300 rounded-box p-1.5 mb-2">
+      <div class="w-full h-2 rounded-full bg-base-300 overflow-hidden flex" id="progress-track"></div>
+    </div>
+
+    <div data-tab-panel="evidence" class="hidden">
+    <!-- Filter & Search Toolbar -->
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+      <div class="join" id="status-filters">
+        <button class="btn btn-sm join-item btn-primary" data-status="all">All</button>
+        <button class="btn btn-sm join-item btn-ghost bg-base-100 border-base-300" data-status="passed">Passed</button>
+        <button class="btn btn-sm join-item btn-ghost bg-base-100 border-base-300" data-status="warning">Warnings</button>
+        <button class="btn btn-sm join-item btn-ghost bg-base-100 border-base-300" data-status="failed">Failed</button>
+        <button class="btn btn-sm join-item btn-ghost bg-base-100 border-base-300" data-status="skipped">Not run</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="search-box" type="search" placeholder="Filter features, scenarios, steps..."
+               class="input input-bordered input-sm bg-base-100 w-64" />
+        <button class="btn btn-sm btn-outline" id="toggle-business" title="Hide technical logs and show clean business steps + screenshots">Business view</button>
+        <button class="btn btn-sm btn-outline" id="expand-all">Expand all</button>
+        <button class="btn btn-sm btn-outline" id="collapse-all">Collapse all</button>
+      </div>
+    </div>
+
+    <!-- Tag chips -->
+    <div class="flex flex-wrap gap-1 mb-2" id="tag-bar"></div>
+
+    <!-- Features & Scenarios -->
+    <main id="features-root" class="space-y-2"></main>
+    </div>
+  </div>
+
+  <!-- Screenshot Walkthrough Lightbox -->
+  <div id="lightbox" aria-hidden="true"
+       class="lightbox fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex-col p-4 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-white/10">
+      <div>
+        <div class="font-semibold text-base text-white" id="lb-title"></div>
+        <div class="text-xs text-white/60 mt-0.5" id="lb-sub"></div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="badge badge-neutral" id="lb-counter"></span>
+        <button class="btn btn-sm btn-ghost text-white border border-white/20" id="lb-close">Close (Esc)</button>
+      </div>
+    </div>
+
+    <div class="flex-1 flex items-center justify-center gap-4 min-h-0 py-4">
+      <button class="btn btn-circle btn-neutral" id="lb-prev" title="Previous (Left Arrow)">&#8592;</button>
+      <img id="lb-img" alt="Audit screenshot"
+           class="max-w-[calc(100%-7rem)] max-h-full rounded-lg border border-white/15 shadow-2xl object-contain" />
+      <button class="btn btn-circle btn-neutral" id="lb-next" title="Next (Right Arrow)">&#8594;</button>
+    </div>
+
+    <div class="flex gap-2 overflow-x-auto pt-3 border-t border-white/10" id="lb-filmstrip"></div>
+  </div>
+
+  <script id="playback-settings" type="application/json">{{PLAYBACK_SETTINGS}}</script>
+  <script id="cucumber-data" type="application/json">{{CUCUMBER_JSON}}</script>
+  <script>
+    (function () {
+      const themeSelect = document.getElementById('theme-selector');
+      const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+      function applyTheme(t) {
+        let eff = t;
+        if (t === 'auto') { // follow the GUI theme (shared localStorage), else the system setting
+          let g = null; try { g = localStorage.getItem('ta-theme'); } catch (e) {}
+          eff = g === 'light' ? 'light' : g === 'dark' ? 'night' : (mq && mq.matches ? 'night' : 'light');
+        }
+        document.documentElement.setAttribute('data-theme', eff);
+      }
+      let savedTheme = null;
+      try { savedTheme = localStorage.getItem('ebs-report-theme'); } catch (e) {}
+      if (!savedTheme || savedTheme === 'night' || !Array.from(themeSelect.options).some(o => o.value === savedTheme)) savedTheme = 'auto';
+      themeSelect.value = savedTheme;
+      applyTheme(savedTheme);
+      window.setReportTheme = function (t) { if (Array.from(themeSelect.options).some(o => o.value === t)) { themeSelect.value = t; applyTheme(t); } };
+      window.addEventListener('storage', e => { if (e.key === 'ebs-report-theme' && e.newValue) window.setReportTheme(e.newValue); else if (e.key === 'ta-theme') applyTheme(themeSelect.value); });
+      window.applyReportTheme = () => applyTheme(themeSelect.value);
+      if (window.parent !== window) { const tb = document.getElementById('theme-bar'); if (tb) tb.style.display = 'none'; }
+      themeSelect.addEventListener('change', () => {
+        applyTheme(themeSelect.value);
+        try { localStorage.setItem('ebs-report-theme', themeSelect.value); } catch (e) {}
+      });
+      if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (themeSelect.value === 'auto') applyTheme('auto'); });
+
+      const features = JSON.parse(document.getElementById('cucumber-data').textContent || '[]');
+      const state = { status: 'all', tag: 'all', search: '', businessView: false, gallery: [], index: 0 };
+
+      function esc(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function fmtMs(ns) {
+        const ms = Math.round((ns || 0) / 1e6);
+        if (ms < 1000) return ms + ' ms';
+        const sec = ms / 1000;
+        if (sec < 60) return sec.toFixed(2) + ' s';
+        const m = Math.floor(sec / 60);
+        return m + 'm ' + (sec % 60).toFixed(1) + 's';
+      }
+
+      // A step the framework ran as a no-op because its item was skipped (no data / error) did not really execute.
+      const isNotRun = step => Boolean(step?.ebs_step?.skipped);
+      const executed = steps => (steps || []).filter(s => !isNotRun(s));
+
+      function stepStatus(step) {
+        const flag = step?.ebs_step?.flag;
+        if (flag === 'warning') return 'warning';
+        if (flag === 'error') return 'failed';
+        const s = step?.result?.status || 'skipped';
+        return (s === 'passed' || s === 'failed') ? s : 'skipped';
+      }
+
+      const STATUS_LABEL = { passed: 'passed', warning: 'warning', failed: 'failed', skipped: 'not run' };
+      const itemsOf = el => (el.ebs_summary && el.ebs_summary.items) || [];
+      const findingsOf = el => (el.ebs_summary && el.ebs_summary.findings) || [];
+      const ITEM_STATUS = { DONE: 'passed', NO_DATA: 'warning', ERROR: 'failed' };
+      const ITEM_LABEL = { DONE: 'Passed', NO_DATA: 'Warning', ERROR: 'Error' };
+
+      function scenarioStatus(el) {
+        const all = [...(el.before || []), ...executed(el.steps), ...(el.after || [])];
+        if (all.some(x => x?.result?.status === 'failed')) return 'failed';
+        if (itemsOf(el).some(i => i.result === 'ERROR') || findingsOf(el).some(f => f.severity === 'ERROR')) return 'failed';
+        if (all.some(x => ['undefined', 'pending', 'ambiguous', 'skipped'].includes(x?.result?.status))) return 'skipped';
+        if (itemsOf(el).some(i => i.result === 'NO_DATA') || findingsOf(el).some(f => f.severity === 'NO_DATA')) return 'warning';
+        return 'passed';
+      }
+
+      function scenarioDurationNs(el) {
+        const all = [...(el.before || []), ...(el.steps || []), ...(el.after || [])];
+        return all.reduce((sum, x) => sum + (x?.result?.duration || 0), 0);
+      }
+
+      function statusBadgeClass(st) {
+        if (st === 'passed') return 'badge-success';
+        if (st === 'failed') return 'badge-error';
+        if (st === 'warning') return 'badge-warning';
+        return 'badge-ghost border border-base-300';
+      }
+
+      function statusBorderClass(st) {
+        if (st === 'passed') return 'border-l-4 border-l-success';
+        if (st === 'failed') return 'border-l-4 border-l-error';
+        if (st === 'warning') return 'border-l-4 border-l-warning';
+        return 'border-l-4 border-l-base-300';
+      }
+
+      function imgSrc(emb) {
+        if (emb.src) return emb.src;
+        if (emb.data) return 'data:' + (emb.mime_type || 'image/png') + ';base64,' + emb.data;
+        return '';
+      }
+
+      function isImageEmbedding(emb) {
+        return (emb?.mime_type || '').startsWith('image/') && Boolean(emb.src || emb.data);
+      }
+
+      function collectEmbeddings(el, bg) {
+        const items = [];
+        const addFrom = (list, contextFn) => {
+          (list || []).forEach(item => {
+            const ctx = contextFn(item);
+            (item.embeddings || []).forEach(emb => {
+              if (isImageEmbedding(emb)) {
+                items.push({
+                  src: imgSrc(emb),
+                  label: emb.name || 'Screenshot',
+                  context: ctx
+                });
+              }
+            });
+          });
+        };
+        addFrom(el.before, () => 'Before hook');
+        if (bg) addFrom(bg.steps, s => 'Background: ' + (s.keyword || '') + (s.name || ''));
+        addFrom(el.steps, s => (s.keyword || '') + (s.name || ''));
+        addFrom(el.after, () => 'After hook');
+        return items;
+      }
+
+      const scenarios = [];
+      const allTags = new Set();
+      let totalSteps = 0, passedSteps = 0, failedSteps = 0, skippedSteps = 0, warnSteps = 0, notRunSteps = 0;
+      let totalDurationNs = 0, totalScreenshots = 0;
+
+      features.forEach(f => {
+        (f.tags || []).forEach(t => allTags.add(t.name));
+        let pendingBg = null;
+        (f.elements || []).forEach(el => {
+          if (el.type === 'background') {
+            pendingBg = el;
+            return;
+          }
+          const bg = pendingBg;
+          pendingBg = null;
+          const st = scenarioStatus(el);
+          const dur = scenarioDurationNs(el) + (bg ? scenarioDurationNs(bg) : 0);
+          const gallery = collectEmbeddings(el, bg);
+          (el.tags || []).forEach(t => allTags.add(t.name));
+          const countSteps = [...(bg ? (bg.steps || []) : []), ...(el.steps || [])];
+          countSteps.forEach(s => {
+            if (isNotRun(s)) { notRunSteps++; return; }
+            totalSteps++;
+            const ss = stepStatus(s);
+            if (ss === 'passed') passedSteps++;
+            else if (ss === 'warning') { passedSteps++; warnSteps++; }
+            else if (ss === 'failed') failedSteps++;
+            else skippedSteps++;
+          });
+          totalDurationNs += dur;
+          totalScreenshots += gallery.length;
+          scenarios.push({ feature: f, background: bg, element: el, status: st, durationNs: dur, gallery });
+        });
+      });
+
+      const passedScenarios = scenarios.filter(s => s.status === 'passed').length;
+      const failedScenarios = scenarios.filter(s => s.status === 'failed').length;
+      const skippedScenarios = scenarios.filter(s => s.status === 'skipped').length;
+      const warnScenarios = scenarios.filter(s => s.status === 'warning').length;
+      const totalScenarios = scenarios.length;
+      const okScenarios = passedScenarios + warnScenarios;
+      const passRate = totalScenarios ? Math.round((okScenarios / totalScenarios) * 100) : 0;
+
+      // Item-level results (the data-driven loop): one row per item with the parameter options in force.
+      const itemRows = [];
+      scenarios.forEach((sc, idx) => {
+        itemsOf(sc.element).forEach((it, n) => itemRows.push({ idx, n, sc, it, status: ITEM_STATUS[it.result] || 'skipped' }));
+        findingsOf(sc.element).filter(f => !String(f.where || '').startsWith('item ')).forEach(f => {
+          itemRows.push({ idx, n: -1, sc, it: { item: '—', result: f.severity, detail: f.message, params: {}, skippedSteps: 0, where: f.where }, status: ITEM_STATUS[f.severity] || 'warning' });
+        });
+      });
+      const itemCount = st => itemRows.filter(r => r.status === st).length;
+
+      // ---- verdict (header pill + banner)
+      const warnItems = itemCount('warning'), errItems = itemCount('failed'), okItems = itemCount('passed');
+      const verdict = failedScenarios > 0 ? 'failed' : (warnScenarios > 0 || warnItems > 0 ? 'warning' : (skippedScenarios > 0 ? 'skipped' : 'passed'));
+      const VERDICT_TEXT = { passed: 'PASSED', warning: 'PASSED WITH WARNINGS', failed: 'FAILED', skipped: 'INCOMPLETE' };
+      const DOT_CLASS = { passed: 'bg-success', warning: 'bg-warning', failed: 'bg-error', skipped: 'bg-base-content/40' };
+      const TEXT_CLASS = { passed: 'text-success', warning: 'text-warning', failed: 'text-error', skipped: 'text-base-content/60' };
+      const dot = document.getElementById('run-status-dot');
+      dot.classList.remove('bg-success');
+      dot.classList.add(...DOT_CLASS[verdict].split(' '));
+      document.getElementById('run-status-text').textContent = VERDICT_TEXT[verdict].charAt(0) + VERDICT_TEXT[verdict].slice(1).toLowerCase() + ' · {{GENERATED_AT}}';
+
+      (function renderPlayback() {
+        let cfg = {};
+        try { cfg = JSON.parse(document.getElementById('playback-settings').textContent || '{}'); } catch (e) { /* none */ }
+        const totals = {}; const posOnly = []; let compared = 0, matched = 0; const weaker = [];
+        scenarios.forEach(sc => {
+          const pb = sc.element.ebs_playback; if (!pb) return;
+          Object.entries(pb.counts || {}).forEach(([k, v]) => { totals[k] = (totals[k] || 0) + v; });
+          (pb.positionOnly || []).forEach(p => posOnly.push(p));
+          compared += pb.compared || 0; matched += pb.matched || 0; (pb.weaker || []).forEach(w => weaker.push(w));
+        });
+        const host = document.getElementById('playback-summary');
+        if (!Object.keys(cfg).length && !Object.keys(totals).length) return;
+        const onOff = v => v ? '<span class="badge badge-success badge-sm">on</span>' : '<span class="badge badge-ghost badge-sm">off</span>';
+        const cell = (label, html) => `<div><div class="text-[11px] uppercase tracking-wider text-base-content/50">${label}</div><div class="text-sm font-semibold">${html}</div></div>`;
+        const how = { agent: 'Forms agent', OCR: 'OCR', image: 'Image match', vision: 'AI vision', position: 'Recorded position' };
+        const used = Object.keys(totals).length
+          ? Object.entries(totals).map(([k, v]) => `<span class="badge badge-outline badge-sm mr-1">${esc(how[k] || k)} ${v}</span>`).join('')
+          : '<span class="text-base-content/60">no Forms clicks</span>';
+        // Turn the findings into concrete actions, most impactful first.
+        const tips = [];
+        const nPos = totals.position || 0, nOcr = totals.OCR || 0, nAgent = totals.agent || 0, nClicks = Object.values(totals).reduce((a, b) => a + b, 0);
+        if (nClicks && cfg.formsAgent === false) tips.push('Set <code>forms.agent.enabled=true</code>: the Forms agent names fields and windows exactly, which is more accurate than OCR or positions (menu, tab and icon clicks are not replayed at all without it).');
+        if (nClicks && !nAgent && cfg.formsAgent) tips.push('The Forms agent is on but named no click. Check it attached to the Forms JVM (see <code>forms.agent.vm.patterns</code> and the log) and that Forms was open before the run.');
+        if (nClicks && cfg.ocrClick === false) tips.push('Set <code>forms.ocr.click=true</code> so menus, tabs and icons are found by their text instead of the recorded position.');
+        if (nPos) tips.push(`${nPos} click${nPos === 1 ? ' was' : 's were'} replayed by recorded position only (${esc([...new Set(posOnly)].slice(0, 4).join(', '))}${new Set(posOnly).size > 4 ? ', …' : ''}). These break when the window moves or the screen scale changes: re-record them with the agent on, or add an image/text for them. Run with <code>record.debug.ocr=true</code> to see why OCR could not name them.`);
+        if (weaker.length) tips.push('Clicks found by a weaker method than when recorded mean the screen differs from the recording (window size, scale, label). Re-record on this machine, or fix the layout to match.');
+        if (nOcr && !nPos && matched < compared) tips.push('Some clicks fall back from the agent to OCR. Confirm <code>tesseract</code> is on the PATH (<code>which tesseract</code>) and widen <code>forms.ocr.max.distance</code> only if the matches are right but far from the recorded position.');
+        if (compared && matched === compared && !nPos) tips.push('Playback matches the recording. Nothing to change.');
+        if (!compared && nClicks) tips.push('No recording layers were found to compare with (<code>click-layers.properties</code>). Re-record the flow so the match with the recording can be measured.');
+        if (cfg.ai && !cfg.vision && nPos) tips.push('AI vision is off: enable <code>ai.vision.enabled=true</code> to name controls that the agent and OCR could not.');
+        host.classList.remove('hidden');
+        host.innerHTML = `
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-base-content/60 mb-2">Playback options</h2>
+          <div class="flex flex-wrap gap-x-8 gap-y-2">
+            ${cell('Forms agent', onOff(cfg.formsAgent))}
+            ${cell('OCR click', onOff(cfg.ocrClick))}
+            ${cell('AI', onOff(cfg.ai) + (cfg.ai && cfg.aiModel ? ` <span class="font-mono text-xs">${esc(cfg.aiModel)}</span>` : ''))}
+            ${cell('AI vision', onOff(cfg.vision) + (cfg.visionReplay ? ' <span class="text-xs text-base-content/60">replay</span>' : ''))}
+            ${cell('Forms clicks found by', used)}
+            ${cell('Match with recording', compared ? `<span class="${matched === compared ? 'text-success' : 'text-warning'}">${matched} / ${compared} (${Math.round(100 * matched / compared)}%)</span>` : '<span class="text-base-content/60">n/a</span>')}
+          </div>
+          ${weaker.length ? `<div class="text-xs text-warning mt-2">Found by a weaker method than when recorded: ${esc([...new Set(weaker)].join(', '))}</div>` : ''}
+          ${posOnly.length ? `<div class="text-xs text-warning mt-2">Found by recorded position only (fragile): ${esc([...new Set(posOnly)].join(', '))}</div>` : ''}
+          ${tips.length ? `<div class="mt-3"><div class="text-[11px] uppercase tracking-wider text-base-content/50 mb-1">How to improve accuracy</div><ul class="list-disc ml-5 text-sm space-y-1">${tips.map(t => `<li>${t}</li>`).join('')}</ul></div>` : ''}
+          <div class="text-[11px] text-base-content/50 mt-2">Settings are those in effect when the report was generated.</div>`;
+      })();
+
+      (function renderVerdict() {
+        const parts = [`${okScenarios} of ${totalScenarios} scenario${totalScenarios === 1 ? '' : 's'} completed`];
+        if (itemRows.length) {
+          parts.push(`${okItems} of ${itemRows.length} item${itemRows.length === 1 ? '' : 's'} passed`);
+          if (warnItems) parts.push(`${warnItems} warning${warnItems === 1 ? '' : 's'} (no data)`);
+          if (errItems) parts.push(`${errItems} error${errItems === 1 ? '' : 's'}`);
+        }
+        if (failedScenarios) parts.push(`${failedScenarios} scenario${failedScenarios === 1 ? '' : 's'} failed`);
+        if (notRunSteps) parts.push(`${notRunSteps} step${notRunSteps === 1 ? '' : 's'} not executed (item skipped)`);
+        const border = { passed: 'border-l-success', warning: 'border-l-warning', failed: 'border-l-error', skipped: 'border-l-base-300' }[verdict];
+        document.getElementById('verdict').innerHTML = `
+          <div class="bg-base-100 border border-base-300 border-l-8 ${border} rounded-box px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs uppercase tracking-widest text-base-content/60">Overall result</div>
+              <div class="text-lg font-bold leading-tight ${TEXT_CLASS[verdict]}">${VERDICT_TEXT[verdict]}</div>
+            </div>
+            <div class="text-sm text-base-content/75 max-w-3xl">${parts.map(esc).join(' &middot; ')}</div>
+          </div>`;
+      })();
+
+      const itemStat = itemRows.length ? `
+        <div class="stat">
+          <div class="stat-title">Items</div>
+          <div class="stat-value ${errItems ? 'text-error' : (warnItems ? 'text-warning' : 'text-success')}">${okItems} / ${itemRows.length}</div>
+          <div class="stat-desc"><span class="text-success">${okItems} passed</span> · <span class="text-warning">${warnItems} warning</span> · <span class="text-error">${errItems} error</span></div>
+        </div>` : '';
+      document.getElementById('kpi-grid').innerHTML = `
+        <div class="stat">
+          <div class="stat-title">Scenarios</div>
+          <div class="stat-value ${failedScenarios ? 'text-error' : (warnScenarios ? 'text-warning' : 'text-success')}">${okScenarios} / ${totalScenarios}</div>
+          <div class="stat-desc">${passRate}% completed · ${warnScenarios} with warnings · ${failedScenarios} failed · ${skippedScenarios} not run</div>
+        </div>
+        ${itemStat}
+        <div class="stat">
+          <div class="stat-title">Steps executed</div>
+          <div class="stat-value ${failedSteps ? 'text-error' : ''}">${passedSteps} / ${totalSteps}</div>
+          <div class="stat-desc">${failedSteps} failed · ${skippedSteps} skipped${notRunSteps ? ` · <span class="text-warning">${notRunSteps} not executed (item skipped)</span>` : ''}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">Duration</div>
+          <div class="stat-value">${fmtMs(totalDurationNs)}</div>
+          <div class="stat-desc">${features.length} feature(s)</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">Audit Screenshots</div>
+          <div class="stat-value text-primary">${totalScreenshots}</div>
+          <div class="stat-desc">Captured before actions &amp; on failure</div>
+        </div>
+      `;
+
+      // ---- results by item / parameter options (one glance), each status links to the evidence
+      const itemFilter = { value: 'all' };
+      function renderResults() {
+        const host = document.getElementById('results-summary');
+        if (!itemRows.length) { host.classList.add('hidden'); return; }
+        host.classList.remove('hidden');
+        const keys = [];
+        itemRows.forEach(r => Object.keys(r.it.params || {}).forEach(k => { if (!keys.includes(k)) keys.push(k); }));
+        const rows = itemRows.filter(r => itemFilter.value === 'all' || r.status === itemFilter.value);
+        const chip = (v, label, cls, n) => `<button class="btn btn-xs ${itemFilter.value === v ? 'btn-primary' : 'btn-ghost bg-base-100 border border-base-300'}" data-item-filter="${v}">${label} <span class="badge badge-xs ${cls}">${n}</span></button>`;
+        const stCls = { passed: 'text-success', warning: 'text-warning', failed: 'text-error', skipped: 'text-base-content/60' };
+        host.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-sm font-semibold uppercase tracking-wider text-base-content/60">Results by item</h2>
+              <div class="text-xs text-base-content/70">Parameter options used for each item and its outcome. Click a status or "Details" to jump to the evidence.</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${chip('all', 'All', 'badge-neutral', itemRows.length)}
+              ${chip('passed', 'Passed', 'badge-success', okItems)}
+              ${chip('warning', 'Warning', 'badge-warning', warnItems)}
+              ${chip('failed', 'Error', 'badge-error', errItems)}
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm results-table">
+              <thead><tr>
+                <th>#</th>
+                ${scenarios.length > 1 ? '<th>Scenario</th>' : ''}
+                ${keys.map(k => `<th>${esc(k)}</th>`).join('')}
+                <th>Item</th><th>Status</th><th>Reason</th><th class="text-right">Steps not run</th><th></th>
+              </tr></thead>
+              <tbody>
+                ${rows.map((r, i) => `
+                  <tr class="hover">
+                    <td class="text-base-content/50">${i + 1}</td>
+                    ${scenarios.length > 1 ? `<td>${esc(r.sc.element.name)}</td>` : ''}
+                    ${keys.map(k => `<td class="font-mono">${esc((r.it.params || {})[k] ?? '—')}</td>`).join('')}
+                    <td class="font-mono font-semibold">${esc(r.it.item)}</td>
+                    <td><a href="#" class="badge ${statusBadgeClass(r.status)} font-semibold uppercase gap-1" data-goto-scenario="${r.idx}" data-goto-item="${r.n}">${ITEM_LABEL[r.it.result] || esc(r.it.result)}</a></td>
+                    <td class="${stCls[r.status]} text-xs">${esc(r.it.detail) || '<span class="text-base-content/40">—</span>'}</td>
+                    <td class="text-right font-mono">${r.it.skippedSteps || 0}</td>
+                    <td><a href="#" class="link link-primary text-xs" data-goto-scenario="${r.idx}" data-goto-item="${r.n}">Details &rarr;</a></td>
+                  </tr>`).join('') || `<tr><td colspan="${keys.length + 6}" class="text-center text-base-content/50 py-4">No items match this filter.</td></tr>`}
+              </tbody>
+            </table>
+          </div>`;
+      }
+      renderResults();
+
+      (function renderTested() {
+        const icon = { passed: '✔', failed: '✘', skipped: '○', warning: '⚠' };
+        const cls = { passed: 'text-success', failed: 'text-error', skipped: 'text-base-content/50', warning: 'text-warning' };
+        const byF = new Map();
+        scenarios.forEach(sc => {
+          if (!byF.has(sc.feature)) byF.set(sc.feature, []);
+          byF.get(sc.feature).push(sc);
+        });
+        const human = s => String(s || '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
+        const tagsOf = sc => [...(sc.feature.tags || []), ...(sc.element.tags || [])].map(t => t.name);
+        const stepOf = (sc, s) => {
+          const r = stepStatus(s);
+          const err = s?.result?.failure_summary || s?.result?.error_message || '';
+          return `<li class="text-xs"><span class="${cls[r] || ''}">${icon[r] || '•'}</span> <span class="font-semibold text-primary">${esc(s.keyword)}</span>${esc(s.name)} <span class="text-base-content/50">${fmtMs(s?.result?.duration)}</span>` +
+            (err ? `<div class="ml-4 mt-1 p-2 rounded border border-error/50 bg-error/10 text-error whitespace-pre-wrap break-words font-mono">${esc(String(err).split('\n').slice(0, 6).join('\n'))}</div>` : '') + '</li>';
+        };
+        const total = scenarios.length;
+        let html = '<h2 class="text-sm font-semibold uppercase tracking-wider text-base-content/60 mb-0.5">What was tested</h2>' +
+          `<div class="text-xs text-base-content/70 mb-3">${byF.size} feature(s), ${total} scenario(s). Executed steps are listed with timing and failure details; the full evidence (logs, screenshots) is expanded below.</div>`;
+        byF.forEach((list, f) => {
+          html += `<div class="mb-2"><div class="font-semibold">Feature: ${esc(human(f.name))}</div>` +
+            (f.description ? `<div class="text-xs text-base-content/70 whitespace-pre-line mb-1">${esc(f.description.trim())}</div>` : '') +
+            '<ul class="ml-1 space-y-1 mt-0.5">' +
+            list.map(sc => {
+              const tg = tagsOf(sc).map(t => `<span class="badge badge-outline badge-xs">${esc(t)}</span>`).join(' ');
+              const steps = (sc.element.steps || []).filter(s => !isNotRun(s) && stepStatus(s) !== 'skipped').map(s => stepOf(sc, s)).join('') + '<li class="text-xs italic text-base-content/50">' + (sc.element.steps || []).filter(s => isNotRun(s) || stepStatus(s) === 'skipped').length + ' further step(s) not run</li>';
+              const skippedNote = (sc.element.steps || []).length - executed(sc.element.steps).length;
+              return `<li class="text-sm"><span class="${cls[sc.status] || ''}">${icon[sc.status] || '•'}</span> ` +
+                `<span class="font-medium">Scenario: ${esc(human(sc.element.name) || '(unnamed scenario)')}</span> ${tg}` +
+                (steps ? `<ul class="ml-5 mt-1 space-y-0.5">${steps}</ul>` : '') +
+                '' + '</li>';
+            }).join('') +
+            '</ul></div>';
+        });
+        document.getElementById('tested-summary').innerHTML = byF.size ? html : '';
+      })();
+
+      const pct = n => totalScenarios ? (n / totalScenarios) * 100 : 0;
+      document.getElementById('progress-track').innerHTML = `
+        <div class="bg-success h-full transition-all" style="width:${pct(passedScenarios)}%" title="${passedScenarios} passed"></div>
+        <div class="bg-warning h-full transition-all" style="width:${pct(warnScenarios)}%" title="${warnScenarios} with warnings"></div>
+        <div class="bg-error h-full transition-all" style="width:${pct(failedScenarios)}%" title="${failedScenarios} failed"></div>
+        <div class="bg-base-content/30 h-full transition-all" style="width:${pct(skippedScenarios)}%" title="${skippedScenarios} not run"></div>
+      `;
+
+      const tagBar = document.getElementById('tag-bar');
+      if (allTags.size > 0) {
+        tagBar.innerHTML = `<button class="btn btn-xs rounded-full btn-primary" data-tag="all">All tags</button>` +
+          Array.from(allTags).sort().map(t =>
+            `<button class="btn btn-xs rounded-full btn-ghost bg-base-100 border border-base-300 font-mono" data-tag="${esc(t)}">${esc(t)}</button>`
+          ).join('');
+      }
+
+      function renderThumbs(imgs, gallery, scenarioIdx) {
+        if (!imgs.length) return '';
+        return `<div class="flex flex-wrap gap-2 mt-1.5">` + imgs.map(emb => {
+          const src = imgSrc(emb);
+          const gIdx = gallery.findIndex(g => g.label === (emb.name || 'Screenshot') && g.src === src);
+          return `
+            <div class="thumb-card w-40 bg-base-200 border border-base-300 rounded-lg overflow-hidden cursor-pointer hover:border-primary hover:-translate-y-0.5 transition"
+                 data-scenario="${scenarioIdx}" data-shot="${Math.max(0, gIdx)}">
+              <img src="${esc(src)}" alt="${esc(emb.name || 'Screenshot')}"
+                   class="w-full h-24 object-cover object-top bg-black" />
+              <div class="px-2.5 py-1.5 text-[11px] text-base-content/75 truncate border-t border-base-300" title="${esc(emb.name || 'Screenshot')}">
+                ${esc(emb.name || 'Screenshot')}
+              </div>
+            </div>
+          `;
+        }).join('') + `</div>`;
+      }
+
+      function renderStepExtras(step) {
+        const parts = [];
+        if (step.rows && step.rows.length) {
+          parts.push(`
+            <div class="overflow-x-auto mt-2">
+              <table class="table table-xs bg-base-200/70 border border-base-300 rounded-lg font-mono">
+                <tbody>
+                  ${step.rows.map((r, ri) => `
+                    <tr class="${ri === 0 ? 'font-semibold bg-base-200' : ''}">
+                      ${(r.cells || []).map(c => `<td class="border border-base-300 px-2.5 py-1">${esc(c)}</td>`).join('')}
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `);
+        }
+        if (step.doc_string && step.doc_string.value != null) {
+          parts.push(`<pre class="mt-2 bg-base-200 border border-base-300 rounded-lg p-2.5 text-xs font-mono text-base-content/80 overflow-x-auto">${esc(step.doc_string.value)}</pre>`);
+        }
+        return parts.join('');
+      }
+
+      function renderStepCard(step, gallery, scenarioIdx, anchorId) {
+        const st = stepStatus(step);
+        const flag = step?.ebs_step?.flag;
+        const label = flag === 'error' ? 'error' : (STATUS_LABEL[st] || st);
+        const imgs = (step.embeddings || []).filter(isImageEmbedding);
+        const ring = st === 'warning' ? 'border-warning/60' : (st === 'failed' ? 'border-error/60' : 'border-base-300');
+        return `
+          <div ${anchorId ? `id="${anchorId}"` : ''} class="bg-base-100 border ${ring} rounded px-2.5 py-1.5">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <div class="text-sm">
+                <span class="font-semibold text-primary mr-1.5">${esc(step.keyword)}</span>
+                <span>${esc(step.name)}</span>
+              </div>
+              <div class="flex items-center gap-2 text-xs font-mono text-base-content/60">
+                ${state.businessView ? '' : `<span>${fmtMs(step?.result?.duration)}</span>`}
+                <span class="badge ${statusBadgeClass(st)} badge-xs uppercase font-semibold">${label}</span>
+              </div>
+            </div>
+            ${flag ? `<div class="mt-2 rounded-lg border ${flag === 'error' ? 'border-error/60 bg-error/15 text-error' : 'border-warning/60 bg-warning/15 text-warning'} p-2.5 text-sm font-semibold">${flag === 'error' ? 'Error' : 'Warning'}: ${esc(step.ebs_step.text)} &mdash; the remaining steps of this item were not executed.</div>` : ''}
+            ${renderStepExtras(step)}
+            ${!state.businessView && step.output && step.output.length ? `<pre class="mt-2 bg-base-200 border border-base-300 rounded-lg p-2.5 text-xs font-mono text-base-content/75 overflow-x-auto">${esc(step.output.join('\n'))}</pre>` : ''}
+            ${step?.result?.failure_summary ? `<div class="mt-2 rounded-lg border border-error/60 bg-error/20 p-2.5 text-sm font-semibold text-error">${esc(step.result.failure_summary)}</div>` : ''}
+            ${renderDiagnosis(step?.result?.diagnosis)}
+            ${step?.result?.error_message ? `<pre class="mt-2 bg-error/10 border border-error/40 rounded-lg p-2.5 text-xs font-mono text-error overflow-x-auto">${esc(step.result.error_message)}</pre>` : ''}
+            ${renderThumbs(imgs, gallery, scenarioIdx)}
+          </div>`;
+      }
+
+      // Steps that did not execute are not shown as passed: consecutive ones collapse into one muted note.
+      function renderNotRunNote(group) {
+        const reason = group[0]?.ebs_step?.reason || 'the item was skipped';
+        return `
+          <details class="not-run-note rounded-lg border border-dashed border-base-300 bg-base-200/40 px-3.5 py-2 text-xs text-base-content/60">
+            <summary><span class="badge badge-ghost border border-base-300 badge-xs uppercase font-semibold mr-1.5">not run</span>
+              ${group.length} step${group.length === 1 ? '' : 's'} not executed &mdash; item skipped (${esc(reason)}). Click to list.</summary>
+            <ul class="mt-2 ml-2 space-y-0.5 line-through decoration-base-content/30">
+              ${group.map(g => `<li><span class="font-semibold">${esc(g.keyword)}</span>${esc(g.name)}</li>`).join('')}
+            </ul>
+          </details>`;
+      }
+
+      function renderStepsBlock(steps, gallery, scenarioIdx, label, keepItem) {
+        if (!steps || !steps.length) return '';
+        const out = [];
+        let group = [];
+        let itemNo = 0;
+        const flush = () => { if (group.length) { out.push(renderNotRunNote(group)); group = []; } };
+        let cur = -1;
+        const visible = () => !keepItem || (cur >= 0 && keepItem(cur));
+        steps.forEach(step => {
+          const begins = /^the user begins item "/.test(step.name || '');
+          if (begins) { flush(); cur = itemNo; }
+          if (isNotRun(step)) { if (visible()) group.push(step); return; }
+          flush();
+          const anchor = begins ? `it-${scenarioIdx}-${itemNo++}` : '';
+          if (visible()) out.push(renderStepCard(step, gallery, scenarioIdx, anchor));
+        });
+        flush();
+        if (!out.length) return '';
+        return `
+          ${label ? `<div class="text-[11px] font-semibold uppercase tracking-wider text-base-content/50 mt-2 mb-1">${esc(label)}</div>` : ''}
+          <div class="space-y-1">${out.join('')}</div>
+        `;
+      }
+
+      function renderDiagnosis(d) {
+        if (!d) return '';
+        const heal = d.autoHealable ? '<span class="badge badge-success badge-xs ml-1">auto-healable</span>' : '<span class="badge badge-ghost badge-xs ml-1">needs review</span>';
+        return `<div class="mt-2 rounded-lg border border-info/50 bg-info/10 p-2.5 text-sm"><div class="font-semibold">Healing analysis: ${esc(d.category)}${d.code ? ' (' + esc(d.code) + ')' : ''} <span class="badge badge-outline badge-xs ml-1">${esc(d.confidence)} · ${esc(d.source)}</span>${heal}</div><div>${esc(d.summary)}</div><div class="text-base-content/75">Suggested fix: ${esc(d.healing)}</div></div>`;
+      }
+
+      function itemChips(el) {
+        const items = itemsOf(el);
+        if (!items.length) return '';
+        const n = r => items.filter(i => i.result === r).length;
+        return `<span class="badge badge-success badge-outline badge-sm" title="Items passed">${n('DONE')} passed</span>` +
+          (n('NO_DATA') ? ` <span class="badge badge-warning badge-sm" title="Items with no data">${n('NO_DATA')} warning</span>` : '') +
+          (n('ERROR') ? ` <span class="badge badge-error badge-sm" title="Items with an error">${n('ERROR')} error</span>` : '');
+      }
+
+      function renderHookOutput(hooks, gallery, scenarioIdx) {
+        const blocks = [];
+        (hooks || []).forEach(h => {
+          if (!state.businessView && h.output && h.output.length) {
+            blocks.push(`<pre class="bg-base-200 border border-base-300 rounded-lg p-3 text-xs font-mono text-base-content/75 overflow-x-auto my-2">${esc(h.output.join('\n'))}</pre>`);
+          }
+          if (h.result && h.result.error_message) {
+            if (h.result.failure_summary) {
+              blocks.push(`<div class="rounded-lg border border-error/60 bg-error/20 p-2.5 text-sm font-semibold text-error my-2">${esc(h.result.failure_summary)}</div>`);
+            }
+            blocks.push(renderDiagnosis(h.result.diagnosis));
+            blocks.push(`<pre class="bg-error/10 border border-error/40 rounded-lg p-3 text-xs font-mono text-error overflow-x-auto my-2">${esc(h.result.error_message)}</pre>`);
+          }
+          const imgs = (h.embeddings || []).filter(isImageEmbedding);
+          if (imgs.length) {
+            blocks.push(renderThumbs(imgs, gallery, scenarioIdx));
+          }
+        });
+        return blocks.join('');
+      }
+
+      // Passed / Warnings / Failed filter the ITEMS inside a scenario, not just whole scenarios.
+      const itemLevelFilter = () => ['passed', 'warning', 'failed'].includes(state.status);
+      const itemMatches = it => (ITEM_STATUS[it.result] || 'skipped') === state.status;
+      function scenarioMatchesStatus(sc) {
+        if (state.status === 'all') return true;
+        const items = itemsOf(sc.element);
+        if (itemLevelFilter() && items.length) return items.some(itemMatches);
+        return sc.status === state.status;
+      }
+      function keepItemFn(el) {
+        if (!itemLevelFilter()) return null;
+        const items = itemsOf(el);
+        if (!items.length) return null;
+        return n => Boolean(items[n]) && itemMatches(items[n]);
+      }
+
+      function openAll() { document.querySelectorAll('.scenario-card').forEach(c => c.classList.add('open')); }
+
+      function render() {
+        const root = document.getElementById('features-root');
+        const q = state.search.trim().toLowerCase();
+        const byFeature = new Map();
+
+        scenarios.forEach((sc, idx) => {
+          if (!scenarioMatchesStatus(sc)) return;
+          const tags = [...(sc.feature.tags || []), ...(sc.element.tags || [])].map(t => t.name);
+          if (state.tag !== 'all' && !tags.includes(state.tag)) return;
+          if (q) {
+            const hay = [
+              sc.feature.name,
+              sc.element.name,
+              ...(sc.element.steps || []).map(s => (s.keyword || '') + s.name)
+            ].join(' ').toLowerCase();
+            if (!hay.includes(q)) return;
+          }
+          if (!byFeature.has(sc.feature)) byFeature.set(sc.feature, []);
+          byFeature.get(sc.feature).push({ ...sc, idx });
+        });
+
+        if (byFeature.size === 0) {
+          root.innerHTML = `<div class="card bg-base-100 border border-dashed border-base-300 p-10 text-center text-base-content/60">No scenarios match the current filter.</div>`;
+          return;
+        }
+
+        const html = [];
+        byFeature.forEach((list, feature) => {
+          const fTags = (feature.tags || []).map(t => `<span class="badge badge-primary badge-outline badge-sm font-mono">${esc(t.name)}</span>`).join(' ');
+          html.push(`
+            <section class="card bg-base-100 border border-base-300 shadow-sm overflow-hidden">
+              <div class="bg-base-200/70 px-4 py-2 border-b border-base-300 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 class="text-base font-semibold">${esc(feature.name)}</h2>
+                  ${feature.description ? `<p class="text-xs text-base-content/70 mt-1 whitespace-pre-line">${esc(feature.description.trim())}</p>` : ''}
+                </div>
+                <div class="flex flex-wrap gap-1.5">${fTags}</div>
+              </div>
+              <div class="p-2 space-y-2">
+          `);
+
+          list.forEach(({ background: bg, element: el, status, durationNs, gallery, idx }) => {
+            const sTags = (el.tags || []).map(t => `<span class="badge badge-info badge-outline badge-sm font-mono">${esc(t.name)}</span>`).join(' ');
+            html.push(`
+              <article class="scenario-card bg-base-200/40 border border-base-300 rounded-xl overflow-hidden ${statusBorderClass(status)}" data-scenario-card="${idx}">
+                <div class="scenario-summary px-3 py-2 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-base-200/70 select-none transition">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="chevron text-xs text-base-content/50 inline-block transition-transform">&#9654;</span>
+                    <span class="font-semibold text-sm sm:text-base">${esc(el.name)}</span>
+                  </div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    ${itemChips(el)}
+                    <span class="badge badge-ghost border border-base-300 badge-sm">${gallery.length} screenshot${gallery.length === 1 ? '' : 's'}</span>
+                    <span class="badge badge-ghost border border-base-300 badge-sm font-mono">${fmtMs(durationNs)}</span>
+                    <span class="badge ${statusBadgeClass(status)} badge-sm uppercase font-semibold">${STATUS_LABEL[status] || status}</span>
+                  </div>
+                </div>
+                <div class="scenario-body border-t border-base-300 p-2 bg-base-100/60">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <div class="flex flex-wrap gap-1">${sTags}</div>
+                    ${gallery.length ? `<button class="btn btn-xs sm:btn-sm btn-primary btn-outline" data-walkthrough="${idx}">Walk through ${gallery.length} screenshots</button>` : ''}
+                  </div>
+                  ${renderHookOutput(el.before, gallery, idx)}
+                  ${bg ? renderStepsBlock(bg.steps, gallery, idx, 'Background' + (bg.name ? ': ' + bg.name : ''), keepItemFn(el) ? () => false : null) : ''}
+                  ${keepItemFn(el) ? `<div class="text-xs text-base-content/60 mb-1">Showing only <b>${STATUS_LABEL[state.status]}</b> items (${itemsOf(el).filter(itemMatches).length} of ${itemsOf(el).length}); login and setup steps are hidden. Choose <b>All</b> to see every step.</div>` : ''}
+                  ${renderStepsBlock(el.steps, gallery, idx, bg ? 'Scenario steps' : null, keepItemFn(el))}
+                  ${renderHookOutput(el.after, gallery, idx)}
+                </div>
+              </article>
+            `);
+          });
+
+          html.push(`</div></section>`);
+        });
+
+        root.innerHTML = html.join('');
+      }
+
+      const lb = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lb-img');
+      const lbTitle = document.getElementById('lb-title');
+      const lbSub = document.getElementById('lb-sub');
+      const lbCounter = document.getElementById('lb-counter');
+      const lbFilm = document.getElementById('lb-filmstrip');
+
+      function openLightbox(scenarioIdx, shotIdx) {
+        const gallery = scenarios[scenarioIdx]?.gallery || [];
+        if (!gallery.length) return;
+        state.gallery = gallery;
+        state.index = Math.max(0, Math.min(shotIdx, gallery.length - 1));
+        renderLightbox();
+        lb.classList.add('open');
+        lb.setAttribute('aria-hidden', 'false');
+      }
+
+      function closeLightbox() {
+        lb.classList.remove('open');
+        lb.setAttribute('aria-hidden', 'true');
+      }
+
+      function renderLightbox() {
+        const item = state.gallery[state.index];
+        if (!item) return;
+        lbImg.src = item.src;
+        lbTitle.textContent = item.label;
+        lbSub.textContent = item.context;
+        lbCounter.textContent = (state.index + 1) + ' / ' + state.gallery.length;
+        lbFilm.innerHTML = state.gallery.map((g, i) => `
+          <div class="flex-shrink-0 w-28 rounded overflow-hidden cursor-pointer border-2 ${i === state.index ? 'border-primary opacity-100' : 'border-transparent opacity-60 hover:opacity-90'}"
+               data-film="${i}" title="${esc(g.label)}">
+            <img src="${g.src}" alt="${esc(g.label)}" class="w-full h-16 object-cover block" />
+          </div>
+        `).join('');
+      }
+
+      function stepLightbox(delta) {
+        if (!state.gallery.length) return;
+        state.index = (state.index + delta + state.gallery.length) % state.gallery.length;
+        renderLightbox();
+      }
+
+      function showTab(name) {
+        document.querySelectorAll('[data-tab-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.tabPanel !== name));
+        document.querySelectorAll('[data-tab]').forEach(t => t.classList.toggle('tab-active', t.dataset.tab === name));
+      }
+      document.getElementById('tabs').addEventListener('click', e => {
+        const t = e.target.closest('[data-tab]'); if (t) showTab(t.dataset.tab);
+      });
+
+      function goToItem(scenarioIdx, itemNo) {
+        let card = document.querySelector(`[data-scenario-card="${scenarioIdx}"]`);
+        if (!card) { // hidden by a filter: reset filters so the evidence is visible
+          state.status = 'all'; state.tag = 'all'; state.search = '';
+          document.getElementById('search-box').value = '';
+          render();
+          card = document.querySelector(`[data-scenario-card="${scenarioIdx}"]`);
+        }
+        if (!card) return;
+        if (itemNo >= 0 && !document.getElementById(`it-${scenarioIdx}-${itemNo}`)) { // item hidden by the status filter
+          state.status = 'all';
+          document.querySelectorAll('#status-filters .btn').forEach(b => {
+            const on = b.dataset.status === 'all';
+            b.classList.toggle('btn-primary', on); b.classList.toggle('btn-ghost', !on);
+            b.classList.toggle('bg-base-100', !on); b.classList.toggle('border-base-300', !on);
+          });
+          render();
+          card = document.querySelector(`[data-scenario-card="${scenarioIdx}"]`);
+        }
+        showTab('evidence');
+        card.classList.add('open');
+        const target = (itemNo >= 0 && document.getElementById(`it-${scenarioIdx}-${itemNo}`)) || card;
+        // Instant jump, then re-align while images load: a smooth scroll over a long page gets cancelled by layout shifts.
+        const align = () => target.scrollIntoView({ behavior: 'auto', block: 'start' });
+        align();
+        [150, 500, 1200].forEach(ms => setTimeout(align, ms));
+        target.classList.remove('flash');
+        void target.offsetWidth;
+        target.classList.add('flash');
+      }
+
+      document.addEventListener('click', e => {
+        const go = e.target.closest('[data-goto-scenario]');
+        if (go) {
+          e.preventDefault();
+          goToItem(Number(go.dataset.gotoScenario), Number(go.dataset.gotoItem));
+          return;
+        }
+        const itemChip = e.target.closest('[data-item-filter]');
+        if (itemChip) {
+          itemFilter.value = itemChip.dataset.itemFilter;
+          renderResults();
+          return;
+        }
+        const summary = e.target.closest('.scenario-summary');
+        if (summary) {
+          summary.closest('.scenario-card').classList.toggle('open');
+          return;
+        }
+        const thumb = e.target.closest('.thumb-card');
+        if (thumb) {
+          openLightbox(Number(thumb.dataset.scenario), Number(thumb.dataset.shot));
+          return;
+        }
+        const walk = e.target.closest('[data-walkthrough]');
+        if (walk) {
+          openLightbox(Number(walk.dataset.walkthrough), 0);
+          return;
+        }
+        const film = e.target.closest('[data-film]');
+        if (film) {
+          state.index = Number(film.dataset.film);
+          renderLightbox();
+          return;
+        }
+        if (e.target === lb) closeLightbox();
+      });
+
+      document.getElementById('status-filters').addEventListener('click', e => {
+        const btn = e.target.closest('[data-status]');
+        if (!btn) return;
+        document.querySelectorAll('#status-filters .btn').forEach(b => {
+          b.classList.remove('btn-primary');
+          b.classList.add('btn-ghost', 'bg-base-100', 'border-base-300');
+        });
+        btn.classList.add('btn-primary');
+        btn.classList.remove('btn-ghost', 'bg-base-100', 'border-base-300');
+        state.status = btn.dataset.status;
+        render(); openAll();
+      });
+
+      tagBar.addEventListener('click', e => {
+        const chip = e.target.closest('[data-tag]');
+        if (!chip) return;
+        tagBar.querySelectorAll('[data-tag]').forEach(c => {
+          c.classList.remove('btn-primary');
+          c.classList.add('btn-ghost', 'bg-base-100', 'border', 'border-base-300');
+        });
+        chip.classList.add('btn-primary');
+        chip.classList.remove('btn-ghost', 'bg-base-100', 'border', 'border-base-300');
+        state.tag = chip.dataset.tag;
+        render(); openAll();
+      });
+
+      document.getElementById('search-box').addEventListener('input', e => {
+        state.search = e.target.value;
+        render(); openAll();
+      });
+      const bizBtn = document.getElementById('toggle-business');
+      bizBtn.addEventListener('click', () => {
+        state.businessView = !state.businessView;
+        bizBtn.classList.toggle('btn-primary', state.businessView);
+        bizBtn.classList.toggle('btn-outline', !state.businessView);
+        render(); openAll();
+      });
+      document.getElementById('expand-all').addEventListener('click', () => {
+        document.querySelectorAll('.scenario-card').forEach(c => c.classList.add('open'));
+      });
+      document.getElementById('collapse-all').addEventListener('click', () => {
+        document.querySelectorAll('.scenario-card').forEach(c => c.classList.remove('open'));
+      });
+
+      document.getElementById('lb-prev').addEventListener('click', () => stepLightbox(-1));
+      document.getElementById('lb-next').addEventListener('click', () => stepLightbox(1));
+      document.getElementById('lb-close').addEventListener('click', closeLightbox);
+      document.addEventListener('keydown', e => {
+        if (!lb.classList.contains('open')) return;
+        if (e.key === 'Escape') closeLightbox();
+        else if (e.key === 'ArrowLeft') stepLightbox(-1);
+        else if (e.key === 'ArrowRight') stepLightbox(1);
+      });
+
+      document.querySelectorAll('.scenario-card').forEach(c => c.classList.add('open'));
+    })();
+  </script>
+</body>
+</html>

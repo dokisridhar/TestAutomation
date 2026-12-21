@@ -1,0 +1,4 @@
+# Manual fixes for control names the recorder read wrongly. One per line:  what OCR read => what it should say
+# Matches the whole name or a single word, ignoring case. Applied to OCR and AI names in every later recording
+# (and by RenameClicks). Example:
+# Intransft => Intransit

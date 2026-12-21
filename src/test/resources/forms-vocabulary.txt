@@ -1,0 +1,4 @@
+# Extra words the recorder may snap a misread control name to (one or more per line). Words the Forms agent reports
+# and the names in earlier recordings are used automatically; add here what only appears as plain text on screen.
+Location Intransit Reason Reference Transaction Type Consumption Advice Distributions Serial
+Subinventory Locator Organization Organizations Material Transactions Inventory Find Clear Folder Window Query Example

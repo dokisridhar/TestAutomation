@@ -1,0 +1,7 @@
+# Items to look up in Master Items. One row per item.
+# organization = Forms organization code; expected = found | not found
+organization,item,expected
+M1,AS18947,found
+M1,AS54888,found
+M1,NO-SUCH-ITM,not found
+M1,"ITEM, WITH COMMA",not found

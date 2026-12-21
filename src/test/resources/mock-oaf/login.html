@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- Offline replica of the Oracle EBS R12.2 OAF login page, used by @selftest scenarios only. -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Login</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f6f8; }
+        .box { width: 340px; margin: 80px auto; background: #fff; padding: 24px; border: 1px solid #c9d1d9; }
+        label { display: block; margin-top: 12px; font-size: 13px; }
+        input { width: 100%; padding: 6px; box-sizing: border-box; }
+        button { margin-top: 18px; padding: 6px 18px; }
+        .OraErrorText { color: #c00; display: none; }
+    </style>
+</head>
+<body>
+<div class="box">
+    <h2>ORACLE E-Business Suite</h2>
+    <div class="OraErrorText" id="loginError">Error: Invalid username or password.</div>
+    <label for="usernameField">* User Name</label>
+    <input id="usernameField" name="usernameField" type="text" autocomplete="off">
+    <label for="passwordField">* Password</label>
+    <input id="passwordField" name="passwordField" type="password" autocomplete="off">
+    <button id="SubmitButton" type="button" onclick="logIn()">Log In</button>
+</div>
+<script>
+    function logIn() {
+        var user = document.getElementById('usernameField').value;
+        var pass = document.getElementById('passwordField').value;
+        if (!user || !pass) {
+            document.getElementById('loginError').style.display = 'block';
+            return;
+        }
+        window.location.href = 'home.html';
+    }
+</script>
+</body>
+</html>

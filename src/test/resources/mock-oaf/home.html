@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- Offline replica of the Oracle EBS R12.2 OAF Home Page navigator, used by @selftest scenarios only. -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Oracle Applications Home Page</title>
+    <style>
+        body { font-family: Arial, sans-serif; }
+        ul { list-style: none; padding-left: 18px; }
+        .collapsed { display: none; }
+        a { cursor: pointer; color: #1f4e79; }
+    </style>
+</head>
+<body>
+<h1>Oracle Applications Home Page</h1>
+<h2>Navigator</h2>
+<ul id="navigator">
+    <li>
+        <a data-toggle="resp-appdev">Application Developer</a>
+        <ul id="resp-appdev" class="collapsed">
+            <li><a data-toggle="appdev-profile">Profile</a>
+                <ul id="appdev-profile" class="collapsed">
+                    <li><a onclick="alert('Wrong responsibility')">System</a></li>
+                </ul>
+            </li>
+        </ul>
+    </li>
+    <li>
+        <a data-toggle="resp-sysadmin">System Administrator</a>
+        <ul id="resp-sysadmin" class="collapsed">
+            <li><a data-toggle="sysadmin-profile">Profile</a>
+                <ul id="sysadmin-profile" class="collapsed">
+                    <li><a id="fn-profile-system" onclick="downloadJnlp('FND_FNDPOMPV')">System</a></li>
+                    <li><a onclick="downloadJnlp('FND_FNDPOMSV')">Personal</a></li>
+                </ul>
+            </li>
+            <li><a data-toggle="sysadmin-security">Security</a>
+                <ul id="sysadmin-security" class="collapsed">
+                    <li><a onclick="downloadJnlp('FND_FNDSCAUS')">User</a></li>
+                </ul>
+            </li>
+        </ul>
+    </li>
+</ul>
+<script>
+    document.querySelectorAll('[data-toggle]').forEach(function (link) {
+        link.addEventListener('click', function () {
+            document.getElementById(link.getAttribute('data-toggle')).classList.toggle('collapsed');
+        });
+    });
+
+    function downloadJnlp(functionCode) {
+        var jnlp = '<?xml version="1.0" encoding="UTF-8"?>\n'
+            + '<jnlp spec="1.0+" codebase="https://ebs.example.com/OA_JAVA/">\n'
+            + '  <information><title>Oracle Applications R12 (self-test ' + functionCode + ')</title>'
+            + '<vendor>Oracle</vendor></information>\n'
+            + '  <resources><j2se version="1.8+"/><jar href="oracle/apps/fnd/jar/fndforms.jar" main="true"/></resources>\n'
+            + '  <applet-desc name="Oracle Applications" main-class="oracle.forms.engine.Main" width="1" height="1"/>\n'
+            + '</jnlp>\n';
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([jnlp], {type: 'application/x-java-jnlp-file'}));
+        link.download = 'frmservlet.jnlp';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+</script>
+</body>
+</html>

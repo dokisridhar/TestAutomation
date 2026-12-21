@@ -1,0 +1,412 @@
+package com.centroid.testautomation.core.forms;
+
+import com.centroid.testautomation.core.config.ConfigManager;
+import com.centroid.testautomation.core.Waits;
+import com.centroid.testautomation.core.learn.AgentErrorAdvisor;
+import com.centroid.testautomation.core.learn.Learned;
+import com.centroid.testautomation.core.learn.LearnedEntry.State;
+import com.centroid.testautomation.core.report.AuditScreenshotManager;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.jar.Attributes;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+import java.util.zip.ZipEntry;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.sun.tools.attach.VirtualMachine;
+import com.sun.tools.attach.VirtualMachineDescriptor;
+
+/**
+ * Reads the live Oracle Forms UI through a small read-only agent injected into the Forms client JVM.
+ *
+ * <p>Controlled by {@code forms.agent.enabled}. When disabled, or whenever the agent cannot be attached
+ * (Forms not running, attach refused, agent not built), {@link #snapshot()} returns empty and the Forms page
+ * objects fall back to their image/OCR behaviour - the agent only ever improves reliability, it is never required.
+ *
+ * <p>How it works: the agent class (compiled from {@code src/agent/java} as Java 8 bytecode) is packaged into a
+ * jar under {@code forms.agent.work.dir}, loaded into the Forms JVM through the JDK Attach API, and queried over a
+ * loopback socket protected by a random per-session token. It never clicks or types.
+ *
+ * <p>Requirements: the test JVM must be a JDK (module {@code jdk.attach}), run as the same OS user - and on
+ * Windows the same elevation level - as the Forms client.
+ */
+public final class FormsAgentClient {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FormsAgentClient.class);
+    private static final String AGENT_CLASS = "com.centroid.testautomation.agent.FormsAgent";
+    private static final String AGENT_CLASS_RESOURCE = "forms-agent-bytecode/com/centroid/testautomation/agent/FormsAgent.class";
+    private static final FormsAgentClient INSTANCE = new FormsAgentClient();
+
+    private record Connection(long pid, int port, String token) {
+    }
+
+    private final ConfigManager config = ConfigManager.getInstance();
+    private Connection connection;
+    private long failedPid = -1;
+    /** Pid of the Forms JVM that was last told RECORD_START; -1 when not recording. */
+    private long recordingPid = -1;
+    private Instant failedAt = Instant.MIN;
+
+    private FormsAgentClient() {
+    }
+
+    public static FormsAgentClient getInstance() {
+        return INSTANCE;
+    }
+
+    /** True when {@code forms.agent.enabled=true}. Says nothing about whether Forms is running or attached. */
+    public boolean isEnabled() {
+        return config.getBoolean("forms.agent.enabled", true);
+    }
+
+    /**
+     * Current visible Forms UI, or empty when the agent is disabled or unavailable. Attaches the agent to the
+     * Forms JVM on first use (and again after Forms is restarted between scenarios).
+     */
+    public synchronized Optional<FormsSnapshot> snapshot() {
+        if (!isEnabled()) {
+            return Optional.empty();
+        }
+        try {
+            Optional<Connection> conn = connect();
+            if (conn.isEmpty()) {
+                return Optional.empty();
+            }
+            List<String> reply = request(conn.get(), "SNAPSHOT");
+            AgentErrorAdvisor.flagsFor(reply).ifPresent(flags -> {
+                if (Learned.learn(Learned.CAT_JVM, "forms.jvm.flags", flags, State.HEURISTIC)) {
+                    LOG.warn("Forms agent could not read the UI (Java module access). Learned JVM flags '{}' for the next "
+                            + "Forms launch; the image/OCR path is used meanwhile.", flags);
+                }
+            });
+            return Optional.of(ComponentMapper.resolve(FormsSnapshot.parse(reply)));
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Forms agent snapshot failed ({}); falling back to image/OCR. Set forms.agent.enabled=false to silence.",
+                    e.toString());
+            LOG.debug("Forms agent failure details", e);
+            connection = null;
+            return Optional.empty();
+        }
+    }
+
+    /** What the Forms JVM reports about itself; legacy when an older agent is still loaded; empty when not attached. */
+    public synchronized Optional<AgentInfo> info() {
+        if (!isEnabled()) {
+            return Optional.empty();
+        }
+        try {
+            Optional<Connection> conn = connect();
+            if (conn.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(AgentInfo.parse(request(conn.get(), "INFO")).orElseGet(AgentInfo::legacy));
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent INFO failed", e);
+            return Optional.empty();
+        }
+    }
+
+    /** Display name of the attached Forms JVM (main class / launcher), for launcher detection. */
+    public Optional<String> formsJvmDisplayName() {
+        return findFormsJvm().map(VirtualMachineDescriptor::displayName);
+    }
+
+    /**
+     * Gives keyboard focus to the {@code index}-th component with this label in this window. The only action the
+     * agent takes; typing still uses real key events. Audited like every other interaction (AGENTS.md rule 11).
+     */
+    public synchronized boolean focus(String window, String label, int index) {
+        if (ItemGuard.skipping()) {
+            return true; // rest of the item is skipped: nothing to focus
+        }
+        ItemGuard.noteFocus(window, label);
+        if (!isEnabled()) {
+            return false;
+        }
+        AuditScreenshotManager.beforeFormsAction("agent focus '" + label + "' in '" + window + "'");
+        try {
+            Optional<Connection> conn = connect();
+            if (conn.isEmpty()) {
+                return false;
+            }
+            String request = "FOCUS " + clean(window) + "\t" + clean(label) + "\t" + index;
+            return request(conn.get(), request).stream().anyMatch("OK"::equals);
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent focus failed", e);
+            return false;
+        }
+    }
+
+    /** Screen bounds {@code x, y, width, height} (points) of the main Forms window, read-only. Empty when unavailable. */
+    public synchronized Optional<int[]> windowBounds() {
+        if (!isEnabled()) {
+            return Optional.empty();
+        }
+        try {
+            Optional<Connection> conn = connect();
+            if (conn.isEmpty()) {
+                return Optional.empty();
+            }
+            for (String line : request(conn.get(), "WINDOW_BOUNDS")) {
+                String[] c = line.split("\t");
+                if (c.length == 5 && "BOUNDS".equals(c[0])) {
+                    return Optional.of(new int[] {Integer.parseInt(c[1]), Integer.parseInt(c[2]),
+                            Integer.parseInt(c[3]), Integer.parseInt(c[4])});
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent window bounds failed", e);
+        }
+        return Optional.empty();
+    }
+
+    public synchronized boolean startRecording() {
+        try {
+            Optional<Connection> conn = connect();
+            boolean ok = conn.isPresent() && request(conn.get(), "RECORD_START").stream().anyMatch("OK"::equals);
+            recordingPid = ok ? conn.get().pid() : -1;
+            return ok;
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent RECORD_START failed", e);
+            return false;
+        }
+    }
+
+    public synchronized boolean stopRecording() {
+        boolean ok = recordingCommand("RECORD_STOP");
+        recordingPid = -1;
+        return ok;
+    }
+
+    /**
+     * True when recording is active but the connection now points at a different Forms JVM (for example the Java Web
+     * Start launcher exited and the real Forms client started): that JVM has no listener until it gets RECORD_START.
+     */
+    static boolean needsRecordRestart(long recordingPid, long connectedPid) {
+        return recordingPid != -1 && recordingPid != connectedPid;
+    }
+
+    /** Events captured since the last call (tab-separated; see FormsRecorder). Empty when not attached. */
+    public synchronized List<String> drainRecording() {
+        try {
+            Optional<Connection> conn = connect();
+            if (conn.isEmpty()) {
+                return List.of();
+            }
+            if (needsRecordRestart(recordingPid, conn.get().pid())) {
+                LOG.info("Forms JVM changed ({} -> {}) while recording; restarting the recorder on the new JVM",
+                        recordingPid, conn.get().pid());
+                if (request(conn.get(), "RECORD_START").stream().anyMatch("OK"::equals)) {
+                    recordingPid = conn.get().pid();
+                }
+            }
+            return request(conn.get(), "RECORD_DRAIN");
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent drain failed", e);
+            return List.of();
+        }
+    }
+
+    private boolean recordingCommand(String command) {
+        try {
+            Optional<Connection> conn = connect();
+            return conn.isPresent() && request(conn.get(), command).stream().anyMatch("OK"::equals);
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent {} failed", command, e);
+            return false;
+        }
+    }
+
+    private static String clean(String s) {
+        return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private Optional<Connection> connect() throws IOException {
+        Optional<VirtualMachineDescriptor> vm = findFormsJvm();
+        if (vm.isEmpty()) {
+            connection = null;
+            return Optional.empty();
+        }
+        long pid = Long.parseLong(vm.get().id());
+        if (connection != null && connection.pid() == pid && ping(connection)) {
+            return Optional.of(connection);
+        }
+        long retrySeconds = config.getInt("forms.agent.retry.seconds", 15);
+        if (pid == failedPid && Instant.now().isBefore(failedAt.plusSeconds(retrySeconds))) {
+            return Optional.empty();
+        }
+        try {
+            connection = inject(pid);
+            failedPid = -1;
+            return Optional.of(connection);
+        } catch (IOException | RuntimeException | com.sun.tools.attach.AttachNotSupportedException
+                 | com.sun.tools.attach.AgentLoadException | com.sun.tools.attach.AgentInitializationException e) {
+            failedPid = pid;
+            failedAt = Instant.now();
+            connection = null;
+            LOG.warn("Could not attach the Forms agent to JVM {} ({}). Falling back to image/OCR; "
+                    + "set forms.agent.enabled=false to disable the agent. Hint: run the tests with a JDK (not a JRE), "
+                    + "as the same user (and elevation level on Windows) as the Forms client.", pid, e.toString());
+            LOG.debug("Forms agent attach failure details", e);
+            return Optional.empty();
+        }
+    }
+
+    private Optional<VirtualMachineDescriptor> findFormsJvm() {
+        List<String> patterns = config.getList("forms.agent.vm.patterns").stream()
+                .map(p -> p.toLowerCase(Locale.ROOT)).toList();
+        long self = ProcessHandle.current().pid();
+        return VirtualMachine.list().stream()
+                .filter(d -> !d.id().equals(Long.toString(self)))
+                .filter(d -> {
+                    String name = d.displayName().toLowerCase(Locale.ROOT);
+                    return patterns.stream().anyMatch(name::contains);
+                })
+                .findFirst();
+    }
+
+    private Connection inject(long pid) throws IOException, com.sun.tools.attach.AttachNotSupportedException,
+            com.sun.tools.attach.AgentLoadException, com.sun.tools.attach.AgentInitializationException {
+        Path jar = ensureAgentJar();
+        Path portFile = jar.getParent().resolve("forms-agent-" + pid + ".port");
+        Files.deleteIfExists(portFile);
+        String token = UUID.randomUUID().toString();
+        LOG.info("Attaching Forms UI agent to JVM {}", pid);
+        VirtualMachine vm = VirtualMachine.attach(Long.toString(pid));
+        try {
+            vm.loadAgent(jar.toString(), portFile + "|" + token);
+        } catch (com.sun.tools.attach.AgentLoadException e) {
+            // A Java 9+ attach client reports the Java 8 target's success reply ("0") as an AgentLoadException.
+            // The agent has loaded in that case; the port file wait below proves it. Any other message is real.
+            // Observed messages: "0" and "Failed to load agent library: 0".
+            if (!isJava8SuccessReply(e.getMessage())) {
+                throw e;
+            }
+            LOG.debug("Ignoring Java 8 attach reply '0' (agent loaded)");
+        } finally {
+            vm.detach();
+        }
+        int timeout = config.getInt("forms.agent.connect.timeout.seconds", 15);
+        String portText = Waits.until("Forms agent port file " + portFile, Duration.ofSeconds(timeout),
+                Duration.ofMillis(200), () -> readIfPresent(portFile));
+        Connection conn = new Connection(pid, Integer.parseInt(portText.trim()), token);
+        if (!ping(conn)) {
+            throw new IOException("Forms agent did not answer on port " + conn.port());
+        }
+        LOG.info("Forms UI agent ready on 127.0.0.1:{}", conn.port());
+        return conn;
+    }
+
+    static boolean isJava8SuccessReply(String message) {
+        if (message == null) {
+            return false;
+        }
+        String m = message.trim();
+        return m.equals("0") || m.endsWith(": 0");
+    }
+
+    private static String readIfPresent(Path file) {
+        try {
+            return Files.exists(file) ? Files.readString(file) : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private boolean ping(Connection conn) {
+        try {
+            return request(conn, "PING").contains("PONG");
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private List<String> request(Connection conn, String command) throws IOException {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), conn.port()), 5_000);
+            socket.setSoTimeout(20_000);
+            BufferedWriter out = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
+            out.write(conn.token() + " " + command + "\n");
+            out.flush();
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            List<String> lines = new ArrayList<>();
+            String line;
+            while ((line = in.readLine()) != null && !"END".equals(line)) {
+                lines.add(line);
+            }
+            if (!lines.isEmpty() && lines.get(0).startsWith("ERROR unauthorized")) {
+                throw new IOException("Forms agent rejected the session token");
+            }
+            return lines;
+        }
+    }
+
+    /**
+     * Packages the agent class into {@code <work dir>/ebs-forms-agent-<hash>.jar}. The manifest's
+     * {@code Boot-Class-Path} names the jar itself so the agent runs with bootstrap permissions inside the
+     * sandboxed Forms JVM. The hash in the name means a changed agent never overwrites a jar a running Forms
+     * JVM may still have open (Windows locks it).
+     */
+    private Path ensureAgentJar() throws IOException {
+        byte[] classBytes;
+        try (InputStream in = FormsAgentClient.class.getClassLoader().getResourceAsStream(AGENT_CLASS_RESOURCE)) {
+            if (in == null) {
+                throw new IOException("Forms agent class not found on the classpath (" + AGENT_CLASS_RESOURCE
+                        + "). Build it with ./mvnw compile.");
+            }
+            classBytes = in.readAllBytes();
+        }
+        String hash;
+        try {
+            hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(classBytes)).substring(0, 12);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        Path dir = config.getPath("forms.agent.work.dir", "target/forms-agent");
+        Files.createDirectories(dir);
+        String name = "ebs-forms-agent-" + hash + ".jar";
+        Path jar = dir.resolve(name);
+        if (Files.exists(jar)) {
+            return jar;
+        }
+        Manifest manifest = new Manifest();
+        Attributes attrs = manifest.getMainAttributes();
+        attrs.put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        attrs.putValue("Agent-Class", AGENT_CLASS);
+        attrs.putValue("Premain-Class", AGENT_CLASS);
+        attrs.putValue("Boot-Class-Path", name);
+        Path tmp = Files.createTempFile(dir, "agent-", ".tmp");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(tmp), manifest)) {
+            out.putNextEntry(new ZipEntry(AGENT_CLASS.replace('.', '/') + ".class"));
+            out.write(classBytes);
+            out.closeEntry();
+        }
+        Files.move(tmp, jar, StandardCopyOption.REPLACE_EXISTING);
+        return jar;
+    }
+}

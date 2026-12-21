@@ -1,0 +1,42 @@
+# Build output, reports, audit screenshots, downloads, logs
+target/
+
+# Local secrets & overrides (copy config.local.properties.example)
+config.local.properties
+src/test/resources/config.local.properties
+.env
+*.env.local
+
+# Downloaded Forms launchers
+*.jnlp
+
+# Maven wrapper download cache
+.mvn/wrapper/maven-wrapper.jar
+
+# IDEs
+.idea/
+*.iml
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+bin/
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# SikuliX runtime artefacts
+SikulixLibs/
+*.log
+
+# Auto-discovered client profile / learned knowledge
+.ta-profile/
+
+# Recorded sessions and their generated drafts
+recordings/
+.ebs-profile/
