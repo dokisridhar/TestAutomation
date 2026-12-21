@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -118,6 +118,7 @@ public final class ModernHtmlReportGenerator {
             String template = loadTemplate();
             String safeJson = lightweightJson.replace("</", "<\\/");
             String html = template
+                    .replace("{{FLOW_JS}}", FlowScript.source())
                     .replace("{{PROJECT_NAME}}", escapeHtml(projectName))
                     .replace("{{GENERATED_AT}}", LocalDateTime.now().format(TS))
                     .replace("{{PLAYBACK_SETTINGS}}", playbackSettingsJson().replace("</", "<\\/"))
@@ -148,9 +149,11 @@ public final class ModernHtmlReportGenerator {
         }
     }
 
+    static final String MIME_CLICKS = "application/x-ebs-clicks";
     static final String MIME_STEP = "application/x-ebs-step";
     static final String MIME_SUMMARY = "application/x-ebs-summary";
     static final String MIME_PLAYBACK = "application/x-ebs-playback";
+    static final String MIME_CAPTURED = "application/x-ebs-captured";
 
     /**
      * Turns the framework's own embeddings into plain fields the template reads: {@code step.ebs_step} (not executed /
@@ -198,10 +201,20 @@ public final class ModernHtmlReportGenerator {
                 if (parsed != null) {
                     item.put("ebs_step", parsed);
                 }
+            } else if (MIME_CLICKS.equals(mime)) {
+                Object parsed = parseEmbeddedJson(((Map<String, Object>) e).get("data"));
+                if (parsed != null) {
+                    item.put("ebs_clicks", parsed);
+                }
             } else if (MIME_PLAYBACK.equals(mime)) {
                 Object parsed = parseEmbeddedJson(((Map<String, Object>) e).get("data"));
                 if (parsed != null) {
                     scenario.put("ebs_playback", parsed);
+                }
+            } else if (MIME_CAPTURED.equals(mime)) {
+                Object parsed = parseEmbeddedJson(((Map<String, Object>) e).get("data"));
+                if (parsed != null) {
+                    scenario.put("ebs_captured", parsed);
                 }
             } else if (MIME_SUMMARY.equals(mime)) {
                 Object parsed = parseEmbeddedJson(((Map<String, Object>) e).get("data"));

@@ -6,7 +6,12 @@ import com.centroid.testautomation.core.learn.FailureClassifier.Kind;
 public record FailureRecord(String uri, int line, String scenario, Kind kind, String reason) {
 
     public boolean learnable() {
-        return kind != Kind.NOT_LEARNABLE;
+        return com.centroid.testautomation.core.learn.FailureClassifier.isLearnable(kind);
+    }
+
+    /** A plain rerun may pass: an intermittent environment problem. */
+    public boolean retryable() {
+        return com.centroid.testautomation.core.learn.FailureClassifier.isRetryable(kind);
     }
 
     public String location() {

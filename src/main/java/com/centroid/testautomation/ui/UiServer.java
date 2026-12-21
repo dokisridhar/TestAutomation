@@ -40,7 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,9 +70,36 @@ public final class UiServer {
         this.meta = new ProjectMeta(this.projectDir);
         this.archive = new ProjectArchive(this.projectDir, meta);
         this.settings = new LocalSettings(this.projectDir.resolve("config.local.properties"));
+        this.token = loadOrCreateToken(this.projectDir.resolve("target").resolve("ui-session.token"));
+    }
+
+    /**
+     * Keeps the session token across restarts (same project, same machine, loopback only) so an open browser tab can
+     * reconnect to a restarted GUI without a new URL. Falls back to a fresh random token if the file is unusable.
+     */
+    private static String loadOrCreateToken(java.nio.file.Path file) {
+        try {
+            if (java.nio.file.Files.isRegularFile(file)) {
+                String t = java.nio.file.Files.readString(file).trim();
+                if (t.matches("[0-9a-f]{48}")) {
+                    return t;
+                }
+            }
+        } catch (IOException ignored) {
+            // fall through to a new token
+        }
         byte[] raw = new byte[24];
         new SecureRandom().nextBytes(raw);
-        this.token = HexFormat.of().formatHex(raw);
+        String t = HexFormat.of().formatHex(raw);
+        try {
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, t);
+            file.toFile().setReadable(false, false);
+            file.toFile().setReadable(true, true);
+        } catch (IOException ignored) {
+            // token still works for this run
+        }
+        return t;
     }
 
     public String token() {
@@ -191,6 +218,22 @@ public final class UiServer {
                 boolean started = jobs.startRun(JobManager.Kind.RUN, new RunRequest(tags, str(b, "env"),
                         Boolean.TRUE.equals(b.get("headless")), extra));
                 sendJson(ex, started ? 200 : 409, Map.of("started", started, "message", started ? "Started" : "Another job is running"));
+            }
+            case "GET run/captured" -> sendJson(ex, 200, capturedJson());
+            case "GET run/failures" -> {
+                List<Map<String, Object>> rows = new ArrayList<>();
+                for (var f : jobs.lastFailures()) {
+                    rows.add(Map.of("scenario", f.scenario(), "kind", f.kind().name(), "reason", f.reason(),
+                            "retryable", f.retryable(), "location", f.location()));
+                }
+                sendJson(ex, 200, Map.of("failures", rows));
+            }
+            case "POST run/rerun" -> {
+                requireConnection();
+                String mode = str(body(ex), "mode");
+                boolean started = jobs.startRerun("all".equalsIgnoreCase(mode) ? JobManager.RerunMode.ALL : JobManager.RerunMode.INTERMITTENT);
+                sendJson(ex, started ? 200 : 409, Map.of("started", started,
+                        "message", started ? "Started" : "Another job is running, or there is nothing to rerun"));
             }
             case "POST probe" -> {
                 requireConnection();
@@ -385,6 +428,7 @@ public final class UiServer {
                 sendJson(ex, 200, removed);
             }
             case "GET record/steps" -> sendJson(ex, 200, stepsJson(query(ex, "slug")));
+            case "GET record/issues" -> sendJson(ex, 200, Map.of("issues", issuesJson(query(ex, "slug"))));
             case "GET record/backups" -> sendJson(ex, 200, Map.of("backups",
                     Rerecord.listBackups(projectDir.resolve("recordings").resolve(NameUtil.slug(query(ex, "slug"))))));
             case "POST record/restore" -> {
@@ -423,6 +467,12 @@ public final class UiServer {
                 }
                 meta.touch(ProjectMeta.recordingKey(slug));
                 sendJson(ex, 200, Map.of("edited", true));
+            }
+            case "GET run/result" -> {
+                Path merged = projectDir.resolve("target/run/merged.json");
+                Path json = Files.isRegularFile(merged) ? merged : projectDir.resolve("target/cucumber-reports/cucumber.json");
+                sendJson(ex, 200, com.centroid.testautomation.core.report.FlowResult.forScenario(json, query(ex, "file"),
+                        Integer.parseInt(query(ex, "line"))));
             }
             case "GET record/shot" -> sendShot(ex, query(ex, "slug"), query(ex, "file"));
             case "GET record/draft" -> sendJson(ex, 200, draftJson(query(ex, "slug")));
@@ -636,6 +686,30 @@ public final class UiServer {
     }
 
     /** A read-only overview of what the project contains, so people can see it without opening the source. */
+    /** Values the running (or last) test run captured, read from its file: one row per scope and name with every value in order. */
+    private Map<String, Object> capturedJson() {
+        Map<String, Map<String, Object>> byKey = new LinkedHashMap<>();
+        List<String[]> rows = com.centroid.testautomation.core.CapturedValues.readFile(
+                projectDir.resolve("target/run/captured-values.tsv"));
+        java.util.Set<String> secrets = com.centroid.testautomation.core.CapturedValues.secretNamesIn(rows);
+        for (String[] r : rows) {
+            if (com.centroid.testautomation.core.CapturedValues.SECRET_ROW.equals(r[0])) {
+                continue;
+            }
+            Map<String, Object> row = byKey.computeIfAbsent(r[0] + "\u0000" + r[1], k -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("scope", r[0]);
+                m.put("name", r[1]);
+                m.put("values", new ArrayList<String>());
+                return m;
+            });
+            @SuppressWarnings("unchecked")
+            List<String> values = (List<String>) row.get("values");
+            values.add(com.centroid.testautomation.core.CapturedValues.display(r[1], r[2], secrets));
+        }
+        return Map.of("values", new ArrayList<>(byKey.values()));
+    }
+
     private Map<String, Object> projectJson() throws IOException {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("folder", projectDir.toAbsolutePath().toString());
@@ -770,6 +844,26 @@ public final class UiServer {
     }
 
     /** The recording as numbered steps (what "re-record steps N-M" refers to), each with its screenshot if there is one. */
+    private List<Map<String, Object>> issuesJson(String slug) throws IOException {
+        Path file = projectDir.resolve("recordings").resolve(NameUtil.slug(slug)).resolve("recording.tsv");
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalArgumentException("No such recording: " + NameUtil.slug(slug));
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (var i : com.centroid.testautomation.core.record.RecordingLint.check(
+                RecordingAnalyzer.analyze(Recording.load(NameUtil.slug(slug), file).events()))) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("code", i.code());
+            m.put("level", i.level());
+            m.put("from", i.from());
+            m.put("to", i.to());
+            m.put("message", i.message());
+            m.put("fix", i.fix());
+            out.add(m);
+        }
+        return out;
+    }
+
     private Map<String, Object> stepsJson(String slug) throws IOException {
         String safe = NameUtil.slug(slug);
         Path file = projectDir.resolve("recordings").resolve(safe).resolve("recording.tsv");
@@ -799,7 +893,44 @@ public final class UiServer {
             m.put("launcher", step.action().isForms() && RecordingGenerator.isLauncherWindow(step.action().window()));
             steps.add(m);
         }
-        return Map.of("slug", safe, "steps", steps);
+        // Values this recording captures and the {variables} its steps read, for the variables line in the steps card
+        java.util.Set<String> made = new java.util.LinkedHashSet<>();
+        java.util.Set<String> used = new java.util.LinkedHashSet<>();
+        java.util.regex.Pattern ref = java.util.regex.Pattern.compile("\\{([A-Za-z][A-Za-z0-9_.-]*)(?:\\[[A-Za-z0-9]+])?}");
+        java.util.regex.Pattern msg = java.util.regex.Pattern.compile("captures the (Forms status bar|page) message as \"([^\"]+)\"");
+        for (RecordingAnalyzer.Step step : RecordingAnalyzer.steps(events)) {
+            var a = step.action();
+            switch (a.type()) {
+                case CAPTURE -> made.add(a.value());
+                case LOGIC -> {
+                    var m = msg.matcher(a.value());
+                    if (m.find()) {
+                        made.add(m.group(2));
+                        made.add(m.group(2) + ".severity");
+                        made.add(m.group(2) + ".code");
+                        if (!"page".equals(m.group(1))) {
+                            made.add(m.group(2) + ".record");
+                        }
+                    }
+                    var r = ref.matcher(a.value());
+                    while (r.find()) {
+                        used.add(r.group(1));
+                    }
+                }
+                case ENTER, CHOOSE -> {
+                    if (!a.secret()) {
+                        var r = ref.matcher(a.value());
+                        while (r.find()) {
+                            used.add(r.group(1));
+                        }
+                    }
+                }
+                default -> { }
+            }
+        }
+        var flow = com.centroid.testautomation.core.record.FlowGraph.from(RecordingAnalyzer.steps(events));
+        return Map.of("slug", safe, "steps", steps, "captured", new ArrayList<>(made), "used", new ArrayList<>(used),
+                "flow", flow.toMap(), "mermaid", flow.toMermaid());
     }
 
     private void sendShot(HttpExchange ex, String slug, String name) throws IOException {
@@ -986,6 +1117,7 @@ public final class UiServer {
                 return;
             }
             send(ex, 200, "text/html; charset=utf-8", new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("{{FLOW_JS}}", com.centroid.testautomation.core.report.FlowScript.source())
                     .replace("{{TOKEN}}", token));
         }
     }

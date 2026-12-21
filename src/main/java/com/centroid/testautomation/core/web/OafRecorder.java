@@ -6,11 +6,12 @@ import com.centroid.testautomation.core.record.SecretLabels;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
-import org.openqa.selenium.JavascriptExecutor;
-import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.WebDriverException;
-import org.openqa.selenium.json.Json;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.PlaywrightException;
+
+import com.centroid.testautomation.core.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,6 +25,7 @@ public final class OafRecorder {
     private static final Logger LOG = LoggerFactory.getLogger(OafRecorder.class);
 
     private static final String INSTALL = """
+            %s
             if (!window.__ebsRec) {
               window.__ebsRec = true;
               var SECRET = new RegExp(%s);
@@ -63,10 +65,48 @@ public final class OafRecorder {
                 if (t) h.push('text:' + t);
                 return h.join(';');
               }
+              function fieldLabel(el) {
+                var l = '';
+                if (el.id) { var lab = document.querySelector('label[for="' + el.id + '"]'); if (lab) l = lab.textContent; }
+                if (!l) l = el.getAttribute('aria-label') || el.getAttribute('title') || '';
+                if (!l && el.closest) {
+                  var cell = el.closest('td,th');
+                  var prev = cell ? cell.previousElementSibling : null;
+                  while (prev && !clean(prev.textContent)) prev = prev.previousElementSibling;
+                  if (prev) l = prev.textContent;
+                }
+                return clean(l).replace(/:$/, '');
+              }
+              function valueOf(el) {
+                var t = el.tagName.toLowerCase();
+                if (t === 'select') return el.selectedOptions && el.selectedOptions.length ? el.selectedOptions[0].text : el.value;
+                return (t === 'input' || t === 'textarea') ? el.value : (el.innerText || el.textContent);
+              }
+              window.__ebsFieldOf = function (el) {
+                if (!el || el === document.body || el === document.documentElement) return null;
+                var kind = kindOf(el), label = fieldLabel(el), loc = [];
+                if (kind === 'PASSWORD' || SECRET.test(label.toLowerCase())) return {secret: true};
+                if (el.id) loc.push('id:' + clean(el.id));
+                if (el.name) loc.push('name:' + clean(el.name));
+                return {type: 'CAPTUREREQ', kind: kind, label: label, value: clean(valueOf(el)), locator: loc.join(';')};
+              };
+              document.addEventListener('click', function (e) {
+                if (!e.altKey) return;
+                var el = e.target;
+                if (!el || el.id === '__ebsStopBtn') return;
+                e.preventDefault(); e.stopImmediatePropagation();
+                var f = window.__ebsFieldOf(el);
+                if (f && !f.secret) push(f);
+              }, true);
               document.addEventListener('click', function (e) {
                 var el = e.target.closest ? e.target.closest('a,button,input,select,textarea,img,[onclick],[role=button]') : e.target;
                 if (!el || el.id === '__ebsStopBtn') return;
-                push({type: 'CLICK', kind: kindOf(el), label: labelOf(el), value: '', locator: hints(el)});
+                var label = labelOf(el), kind = kindOf(el);
+                if (kind === 'LINK' && label) {
+                  // a link in the scrolling menu tree is named by the folders above it, so equal names stay apart
+                  try { var up = window.__ebsTree.chain(el); var own = clean(el.textContent); if (up.length && own) label = up.concat([own]).join(' \\u203A '); } catch (x) {}
+                }
+                push({type: 'CLICK', kind: kind, label: label, value: '', locator: hints(el)});
               }, true);
               document.addEventListener('change', function (e) {
                 var el = e.target;
@@ -111,11 +151,11 @@ public final class OafRecorder {
 
     private static final String STOP_FLAG = "var s = sessionStorage.getItem('__ebsstop'); sessionStorage.removeItem('__ebsstop'); return s;";
 
-    private final WebDriver driver;
+    private final Supplier<Page> page;
     private volatile boolean stopRequested;
 
-    public OafRecorder(WebDriver driver) {
-        this.driver = driver;
+    public OafRecorder(Supplier<Page> page) {
+        this.page = page;
     }
 
     /** True once the person pressed Ctrl+Shift+S in the recorded page. */
@@ -125,20 +165,36 @@ public final class OafRecorder {
 
     /** Installs the listener if this page does not have it yet, and returns events captured since the last poll. */
     public List<RecordedEvent> poll() {
-        if (!(driver instanceof JavascriptExecutor js)) {
-            return List.of();
-        }
         try {
-            js.executeScript(INSTALL.formatted(jsString(SecretLabels.REGEX)));
-            Object raw = js.executeScript(DRAIN);
-            if (js.executeScript(STOP_FLAG) != null) {
+            Page current = page.get();
+            current.evaluate(asFunction(INSTALL.formatted(TreePath.DEFS, jsString(SecretLabels.REGEX))));
+            Object raw = current.evaluate(asFunction(DRAIN));
+            if (current.evaluate(asFunction(STOP_FLAG)) != null) {
                 stopRequested = true;
             }
             return raw == null ? List.of() : parse(raw.toString());
-        } catch (WebDriverException e) {
+        } catch (PlaywrightException e) {
             // A page that is loading or an alert in the way: events of that moment are lost, the next poll recovers.
             LOG.debug("Browser poll failed, events of this moment may be lost: {}", firstLine(e.getMessage()));
             return List.of();
+        }
+    }
+
+    /**
+     * The field that has the keyboard focus in the page (the highlighted one) as a {@code CAPTUREREQ} event: its label,
+     * the value shown now and id/name hints. Empty when nothing is focused, or when it is a secret field.
+     */
+    public java.util.Optional<RecordedEvent> focusedField() {
+        try {
+            Page current = page.get();
+            current.evaluate(asFunction(INSTALL.formatted(TreePath.DEFS, jsString(SecretLabels.REGEX))));
+            Object raw = current.evaluate("() => { var f = window.__ebsFieldOf && window.__ebsFieldOf(document.activeElement);"
+                    + " if (!f || f.secret) return null; f.t = Date.now(); f.window = (document.title || '')"
+                    + ".replace(/^\\u25CF RECORDING \\| /, ''); return JSON.stringify([f]); }");
+            return raw == null ? java.util.Optional.empty() : parse(raw.toString()).stream().findFirst();
+        } catch (PlaywrightException e) {
+            LOG.debug("Could not read the focused browser field: {}", firstLine(e.getMessage()));
+            return java.util.Optional.empty();
         }
     }
 
@@ -172,6 +228,11 @@ public final class OafRecorder {
                     str(m.get("locator"))));
         }
         return out;
+    }
+
+    /** Playwright evaluates an expression or a function; the scripts here are function bodies that {@code return}. */
+    private static String asFunction(String body) {
+        return "() => {" + body + "\n}";
     }
 
     private static String firstLine(String s) {

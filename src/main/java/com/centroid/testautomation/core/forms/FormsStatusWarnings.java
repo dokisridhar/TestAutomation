@@ -153,7 +153,7 @@ public final class FormsStatusWarnings {
         java.util.Map<String, Object> root = new java.util.LinkedHashMap<>();
         root.put("items", ItemGuard.reportRows());
         root.put("findings", findings);
-        return new org.openqa.selenium.json.Json().toJson(root);
+        return new com.centroid.testautomation.core.Json().toJson(root);
     }
 
     /** Failure text when errors were seen and errors should fail the scenario; empty otherwise. */

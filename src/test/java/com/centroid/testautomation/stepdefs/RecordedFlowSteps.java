@@ -1,5 +1,6 @@
 package com.centroid.testautomation.stepdefs;
 
+import com.centroid.testautomation.core.CapturedValues;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.record.NameUtil;
 import com.centroid.testautomation.pages.forms.RecordedFormsFlow;
@@ -66,14 +67,25 @@ public class RecordedFlowSteps {
                 + ") found for " + FLOW_TAG + flow + ". Generate it by promoting the recording '" + flow + "'.");
     }
 
+    @When("the user sets the value {string} to {string}")
+    public void setValue(String name, String value) {
+        CapturedValues.record(name, "(set by step)", CapturedValues.resolve(value), "SET", "");
+    }
+
     @When("the user selects {string}")
     public void webSelects(String label) {
-        web().select(label);
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        web().select(CapturedValues.resolve(label));
     }
 
     @When("the user enters {string} in the {string} field")
     public void webEnters(String value, String label) {
-        web().enter(label, value);
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        web().enter(label, CapturedValues.resolve(value));
     }
 
     @When("the user enters the secret {string} in the {string} field")
@@ -83,7 +95,10 @@ public class RecordedFlowSteps {
 
     @When("the user chooses {string} in the {string} field")
     public void webChooses(String value, String label) {
-        web().choose(label, value);
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        web().choose(label, CapturedValues.resolve(value));
     }
 
     @When("the Oracle Forms window should be open")
@@ -93,12 +108,18 @@ public class RecordedFlowSteps {
 
     @When("in Forms the user selects {string} in {string}")
     public void formsSelects(String label, String window) {
-        forms().select(window, label);
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        forms().select(window, CapturedValues.resolve(label));
     }
 
     @When("in Forms the user enters {string} in the {string} field of {string}")
     public void formsEnters(String value, String label, String window) {
-        forms().enter(window, label, value);
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        forms().enter(window, label, CapturedValues.resolve(value));
     }
 
     @When("in Forms the user enters the secret {string} in the {string} field of {string}")
@@ -129,5 +150,27 @@ public class RecordedFlowSteps {
     @When("in Forms the user clicks {string} at position {int},{int} of the Forms window")
     public void formsClicksNamedAt(String label, int x, int y) {
         forms().clickAtPosition(label, x, y);
+    }
+
+    // ---- capture a field's value for the report (and for later steps, as {name})
+
+    @When("the user captures the {string} field as {string}")
+    public void webCaptures(String label, String name) {
+        web().capture(label, name);
+    }
+
+    @When("the user captures the focused field as {string}")
+    public void webCapturesFocused(String name) {
+        web().capture("", name);
+    }
+
+    @When("in Forms the user captures the {string} field of {string} as {string}")
+    public void formsCaptures(String label, String window, String name) {
+        forms().capture(window, label, name);
+    }
+
+    @When("in Forms the user captures the focused field of {string} as {string}")
+    public void formsCapturesFocused(String window, String name) {
+        forms().capture(window, "", name);
     }
 }

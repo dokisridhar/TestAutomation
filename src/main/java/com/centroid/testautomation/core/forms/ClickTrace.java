@@ -23,6 +23,8 @@ public final class ClickTrace {
     private static final List<String> RANK = List.of("agent", "OCR", "image", "vision", "position");
     /** File the recorder writes: window-relative "x,y" of a click -> the layer that named it. */
     public static final String LAYERS_FILE = "click-layers.properties";
+    /** Clicks made by the step now running: {how, label} pairs, drained after each step for the report. */
+    private static final ThreadLocal<List<String[]>> STEP = ThreadLocal.withInitial(ArrayList::new);
     private static final ThreadLocal<String> AT = new ThreadLocal<>();
     private static final Properties RECORDING = new Properties();
     private static Properties expected;
@@ -88,6 +90,7 @@ public final class ClickTrace {
     /** @param how agent, OCR, image, vision or position */
     public static void record(String how, String label) {
         USED.get().computeIfAbsent(how, k -> new ArrayList<>()).add(label);
+        STEP.get().add(new String[] {how, label});
         String was = recordedLayer();
         if (was != null) {
             USED.get().computeIfAbsent(COMPARED, k -> new ArrayList<>()).add(label);
@@ -127,6 +130,26 @@ public final class ClickTrace {
         }
         return sb.toString();
     }
+    /** Forget the clicks of the previous step; call before each step. */
+    public static void startStep() {
+        STEP.get().clear();
+    }
+
+    /** @return JSON [{"how":"OCR","label":"Find"},...] for the step that just ran, or "" when it made no Forms click */
+    public static String drainStepJson() {
+        List<String[]> clicks = STEP.get();
+        if (clicks.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < clicks.size(); i++) {
+            sb.append(i == 0 ? "" : ",").append("{\"how\":").append(q(clicks.get(i)[0]))
+                    .append(",\"label\":").append(q(clicks.get(i)[1])).append('}');
+        }
+        clicks.clear();
+        return sb.append(']').toString();
+    }
+
     /** @return JSON {"counts":{"agent":12,...},"positionOnly":["Find"],"weaker":[...]} for the report; empty when no clicks */
     public static String reportJson() {
         Map<String, List<String>> m = USED.get();

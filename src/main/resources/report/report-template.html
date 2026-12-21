@@ -6,6 +6,7 @@
   <title>{{PROJECT_NAME}} — Execution Report</title>
   <link href="./report.css" rel="stylesheet" type="text/css" />
   <style>
+    .flowfs:fullscreen { padding:24px; }
     .scenario-card.open .chevron { transform: rotate(90deg); }
     .scenario-card .scenario-body { display: none; }
     .scenario-card.open .scenario-body { display: block; }
@@ -91,6 +92,7 @@
 
     <!-- Item / parameter results -->
     <section class="bg-base-100 border border-base-300 rounded-box p-3 mb-2 hidden" id="playback-summary"></section>
+    <section class="bg-base-100 border border-base-300 rounded-box p-3 mb-2 hidden" id="captured-values"></section>
 
     <section class="bg-base-100 border border-base-300 rounded-box p-3 mb-2 hidden" id="results-summary"></section>
 
@@ -138,6 +140,9 @@
   </div>
 
   <!-- Screenshot Walkthrough Lightbox -->
+  <button id="to-top" type="button" title="Back to top" aria-label="Back to top"
+    class="btn btn-circle btn-primary shadow-lg fixed bottom-6 right-6 z-40 hidden">&#8593;</button>
+
   <div id="lightbox" aria-hidden="true"
        class="lightbox fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex-col p-4 sm:p-6">
     <div class="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-white/10">
@@ -352,6 +357,19 @@
       dot.classList.remove('bg-success');
       dot.classList.add(...DOT_CLASS[verdict].split(' '));
       document.getElementById('run-status-text').textContent = VERDICT_TEXT[verdict].charAt(0) + VERDICT_TEXT[verdict].slice(1).toLowerCase() + ' · {{GENERATED_AT}}';
+
+      (function renderCaptured() {
+        const rows = [];
+        scenarios.forEach(sc => ((sc.element.ebs_captured || {}).values || []).forEach(v => rows.push({ sc, v })));
+        if (!rows.length) return;
+        const host = document.getElementById('captured-values');
+        host.classList.remove('hidden');
+        host.innerHTML = `
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-base-content/60 mb-2">Captured values</h2>
+          <table class="table table-sm"><thead><tr>${scenarios.length > 1 ? '<th>Scenario</th>' : ''}<th>Name</th><th>Value</th><th>Field</th><th>Where</th></tr></thead><tbody>
+          ${rows.map(r => `<tr>${scenarios.length > 1 ? `<td>${esc(r.sc.element.name)}</td>` : ''}<td class="font-mono text-xs">${esc(r.v.name)}</td><td class="font-semibold">${esc(r.v.value)}</td><td>${esc(r.v.label)}</td><td class="text-xs text-base-content/60">${esc(r.v.source)}${r.v.where ? ' · ' + esc(r.v.where) : ''}</td></tr>`).join('')}
+          </tbody></table>`;
+      })();
 
       (function renderPlayback() {
         let cfg = {};
@@ -594,6 +612,15 @@
         return parts.join('');
       }
 
+      function renderClicks(step) {
+        const clicks = step.ebs_clicks;
+        if (!clicks || !clicks.length) return '';
+        const how = { agent: 'Forms agent', OCR: 'OCR', image: 'Image match', vision: 'AI vision', position: 'Recorded position' };
+        const cls = { agent: 'badge-success', OCR: 'badge-info', image: 'badge-info', vision: 'badge-info', position: 'badge-warning' };
+        return `<div class="mt-1.5 flex flex-wrap items-center gap-1 text-xs"><span class="text-base-content/50">Forms clicks found by:</span>${clicks.map(c =>
+          `<span class="badge ${cls[c.how] || 'badge-ghost'} badge-sm gap-1" title="${esc(c.label)}"><b>${esc(how[c.how] || c.how)}</b> ${esc(c.label)}</span>`).join('')}</div>`;
+      }
+
       function renderStepCard(step, gallery, scenarioIdx, anchorId) {
         const st = stepStatus(step);
         const flag = step?.ebs_step?.flag;
@@ -601,7 +628,7 @@
         const imgs = (step.embeddings || []).filter(isImageEmbedding);
         const ring = st === 'warning' ? 'border-warning/60' : (st === 'failed' ? 'border-error/60' : 'border-base-300');
         return `
-          <div ${anchorId ? `id="${anchorId}"` : ''} class="bg-base-100 border ${ring} rounded px-2.5 py-1.5">
+          <div ${anchorId ? `id="${anchorId}"` : ''} class="scroll-mt-16 bg-base-100 border ${ring} rounded px-2.5 py-1.5">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <div class="text-sm">
                 <span class="font-semibold text-primary mr-1.5">${esc(step.keyword)}</span>
@@ -614,6 +641,7 @@
             </div>
             ${flag ? `<div class="mt-2 rounded-lg border ${flag === 'error' ? 'border-error/60 bg-error/15 text-error' : 'border-warning/60 bg-warning/15 text-warning'} p-2.5 text-sm font-semibold">${flag === 'error' ? 'Error' : 'Warning'}: ${esc(step.ebs_step.text)} &mdash; the remaining steps of this item were not executed.</div>` : ''}
             ${renderStepExtras(step)}
+            ${renderClicks(step)}
             ${!state.businessView && step.output && step.output.length ? `<pre class="mt-2 bg-base-200 border border-base-300 rounded-lg p-2.5 text-xs font-mono text-base-content/75 overflow-x-auto">${esc(step.output.join('\n'))}</pre>` : ''}
             ${step?.result?.failure_summary ? `<div class="mt-2 rounded-lg border border-error/60 bg-error/20 p-2.5 text-sm font-semibold text-error">${esc(step.result.failure_summary)}</div>` : ''}
             ${renderDiagnosis(step?.result?.diagnosis)}
@@ -645,10 +673,17 @@
         const visible = () => !keepItem || (cur >= 0 && keepItem(cur));
         steps.forEach(step => {
           const begins = /^the user begins item "/.test(step.name || '');
-          if (begins) { flush(); cur = itemNo; }
-          if (isNotRun(step)) { if (visible()) group.push(step); return; }
+          // Every "begins item" step owns one item number, run or not, so skipped ones cannot shift the links.
+          let anchor = '';
+          if (begins) { flush(); cur = itemNo; anchor = `it-${scenarioIdx}-${itemNo++}`; }
+          if (isNotRun(step)) {
+            if (visible()) {
+              if (begins) out.push(`<div id="${anchor}" class="scroll-mt-16"></div>`);
+              group.push(step);
+            }
+            return;
+          }
           flush();
-          const anchor = begins ? `it-${scenarioIdx}-${itemNo++}` : '';
           if (visible()) out.push(renderStepCard(step, gallery, scenarioIdx, anchor));
         });
         flush();
@@ -713,6 +748,16 @@
 
       function openAll() { document.querySelectorAll('.scenario-card').forEach(c => c.classList.add('open')); }
 
+      // Flow chart: the shared drawing code (src/main/resources/flow/flow.js) with this scenario's results.
+      {{FLOW_JS}}
+      function renderFlow(bg, el) {
+        const steps = [...(bg ? (bg.steps || []) : []), ...(el.steps || [])];
+        if (!steps.length) return '';
+        const result = steps.map(st => isNotRun(st) ? 'notrun' : ({ passed: 'passed', warning: 'warning', failed: 'failed' }[stepStatus(st)] || 'notrun'));
+        const open = result.includes('failed') ? ' open' : '';
+        return `<details class="mb-2"${open}><summary class="cursor-pointer text-xs font-semibold text-base-content/70">Flow of this run (green = ran, hover a node or chip for details)</summary><div class="flowfs bg-base-100 overflow-auto py-2 text-xs text-base-content/70"><button class="btn btn-xs btn-ghost" onclick="const d=this.closest('.flowfs');document.fullscreenElement?document.exitFullscreen():d.requestFullscreen()">&#x26F6; Full screen</button>${flowSvg({ steps: steps.map(st => st.name || ''), examples: [] }, { steps: result, items: itemsOf(el) })}</div></details>`;
+      }
+
       function render() {
         const root = document.getElementById('features-root');
         const q = state.search.trim().toLowerCase();
@@ -775,6 +820,7 @@
                     <div class="flex flex-wrap gap-1">${sTags}</div>
                     ${gallery.length ? `<button class="btn btn-xs sm:btn-sm btn-primary btn-outline" data-walkthrough="${idx}">Walk through ${gallery.length} screenshots</button>` : ''}
                   </div>
+                  ${renderFlow(bg, el)}
                   ${renderHookOutput(el.before, gallery, idx)}
                   ${bg ? renderStepsBlock(bg.steps, gallery, idx, 'Background' + (bg.name ? ': ' + bg.name : ''), keepItemFn(el) ? () => false : null) : ''}
                   ${keepItemFn(el) ? `<div class="text-xs text-base-content/60 mb-1">Showing only <b>${STATUS_LABEL[state.status]}</b> items (${itemsOf(el).filter(itemMatches).length} of ${itemsOf(el).length}); login and setup steps are hidden. Choose <b>All</b> to see every step.</div>` : ''}
@@ -841,6 +887,14 @@
       document.getElementById('tabs').addEventListener('click', e => {
         const t = e.target.closest('[data-tab]'); if (t) showTab(t.dataset.tab);
       });
+
+      (function () {
+        const b = document.getElementById('to-top');
+        const sync = () => b.classList.toggle('hidden', window.scrollY < 300);
+        window.addEventListener('scroll', sync, { passive: true });
+        b.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+        sync();
+      })();
 
       function goToItem(scenarioIdx, itemNo) {
         let card = document.querySelector(`[data-scenario-card="${scenarioIdx}"]`);

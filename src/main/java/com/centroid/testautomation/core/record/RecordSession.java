@@ -19,8 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.WebDriverException;
+import com.microsoft.playwright.PlaywrightException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +35,11 @@ public final class RecordSession {
 
     private static final Logger LOG = LoggerFactory.getLogger(RecordSession.class);
 
+    /** Set by the Capture button on the desktop badge; the recording loop reads the highlighted field on its next turn. */
+    /** Short name of the recording in progress; prefixes suggested capture names so two recordings rarely clash. */
+    private static volatile String recordingPrefix = "";
+    private static final java.util.concurrent.atomic.AtomicBoolean CAPTURE_REQUESTED = new java.util.concurrent.atomic.AtomicBoolean();
+
     private RecordSession() {
     }
 
@@ -44,12 +48,25 @@ public final class RecordSession {
     }
 
     public static void main(String[] args) throws IOException {
+        try {
+            run(args);
+        } catch (IOException | RuntimeException | Error e) {
+            e.printStackTrace();
+            System.exit(1);
+        } finally {
+            // Non-daemon AWT/Playwright threads can keep the JVM (and the GUI's progress bar) alive after the recording is saved.
+            System.exit(0);
+        }
+    }
+
+    private static void run(String[] args) throws IOException {
         if (args.length < 1 || args[0].isBlank()) {
             throw new IllegalArgumentException("Usage: RecordSession <name> [--continue | --rerecord N[-M]]");
         }
         System.setProperty("browser.headless", "false");
         ConfigManager.reload();
         String name = args[0];
+        recordingPrefix = NameUtil.slug(name);
         boolean resume = args.length > 1 && "--continue".equals(args[1]);
         Rerecord.Range range = args.length > 2 && "--rerecord".equals(args[1]) ? Rerecord.parse(args[2]) : null;
         Path folder = folderFor(name);
@@ -86,18 +103,18 @@ public final class RecordSession {
         FormsRecorder forms = new FormsRecorder(FormsAgentClient.getInstance());
         RecordingOverlay overlay = null;
         try {
-            WebDriver driver = DriverManager.getDriver();
+            DriverManager.getPage();
             new OafLoginPage().openLoginPage();
-            OafRecorder oaf = new OafRecorder(driver);
+            OafRecorder oaf = new OafRecorder(DriverManager::getPage);
             overlay = RecordingOverlay.show(name, () -> {
                 try {
                     Files.writeString(stop, "stop");
                 } catch (IOException e) {
                     throw new IllegalStateException("Could not create the STOP file: " + e.getMessage(), e);
                 }
-            });
+            }, () -> CAPTURE_REQUESTED.set(true));
             LOG.info("RECORDING started for '{}'. Use the application as normal; press Ctrl+Shift+S in the browser, Stop in the GUI, or the Stop button on the desktop badge, when you are done.", name);
-            record(driver, oaf, forms, events, stop, overlay, target, events.size(), shots);
+            record(oaf, forms, events, stop, overlay, target, events.size(), shots);
         } finally {
             if (overlay != null) {
                 overlay.close();
@@ -141,7 +158,7 @@ public final class RecordSession {
                 folder.resolve("draft"));
     }
 
-    private static void record(WebDriver driver, OafRecorder oaf, FormsRecorder forms, List<RecordedEvent> events, Path stop,
+    private static void record(OafRecorder oaf, FormsRecorder forms, List<RecordedEvent> events, Path stop,
                                RecordingOverlay overlay, Path file, int alreadySaved, Path shots) {
         int saved = alreadySaved;
         Instant deadline = Instant.now().plus(Duration.ofMinutes(ConfigManager.getInstance().getInt("record.max.minutes", 60)));
@@ -151,17 +168,20 @@ public final class RecordSession {
         ClickNamer namer = new ClickNamer();
         while (!Files.exists(stop) && !oaf.stopRequested() && Instant.now().isBefore(deadline)) {
             try {
-                if (driver.getWindowHandles().isEmpty()) {
+                if (!DriverManager.hasOpenPage()) {
                     LOG.info("Browser closed - stopping the recording");
                     return;
                 }
-            } catch (WebDriverException e) {
+            } catch (PlaywrightException e) {
                 LOG.info("Browser closed - stopping the recording");
                 return;
             }
             int before = events.size();
             frames.capture(events);
-            addAll(events, oaf.poll());
+            addAll(events, resolveCaptures(oaf.poll(), overlay));
+            if (CAPTURE_REQUESTED.getAndSet(false)) {
+                addAll(events, resolveCaptures(captureHighlighted(oaf, forms, events, overlay), overlay));
+            }
             if (formsActive || Instant.now().isAfter(nextFormsCheck)) {
                 nextFormsCheck = Instant.now().plusSeconds(2);
                 formsActive = forms.ensureStarted();
@@ -181,11 +201,68 @@ public final class RecordSession {
         }
         LOG.debug("Stop requested (or browser closed / time limit): taking the last events");
         int before = events.size();
-        addAll(events, oaf.poll());
+        addAll(events, resolveCaptures(oaf.poll(), overlay));
         addAll(events, nameClicks(namer, forms, forms.drain(), shots));
         frames.savePromptShots(events, before, shots);
         takeShot(events, before, shots);
         persist(file, events, saved);
+    }
+
+    /**
+     * The Capture button was pressed: reads the highlighted field. Tries the side the person used last first (a
+     * browser field after a browser step, a Forms field after a Forms step), then the other side.
+     */
+    private static List<RecordedEvent> captureHighlighted(OafRecorder oaf, FormsRecorder forms, List<RecordedEvent> events,
+                                                          RecordingOverlay overlay) {
+        String lastSource = RecordedEvent.OAF;
+        for (int i = events.size() - 1; i >= 0; i--) {
+            if (!"CAPTURE".equals(events.get(i).type())) {
+                lastSource = events.get(i).source();
+                break;
+            }
+        }
+        boolean formsFirst = RecordedEvent.FORMS.equals(lastSource);
+        java.util.Optional<RecordedEvent> field = formsFirst ? forms.focusedField() : oaf.focusedField();
+        if (field.isEmpty()) {
+            field = formsFirst ? oaf.focusedField() : forms.focusedField();
+        }
+        if (field.isEmpty()) {
+            overlay.tell("No highlighted field was found, so nothing was captured.\n\nClick inside the field first (in Forms), "
+                    + "or Alt+click the field or text in the browser, then press Capture value.");
+            return List.of();
+        }
+        return List.of(field.get());
+    }
+
+    /**
+     * Turns a capture request (a browser Alt+click or the Capture button) into a CAPTURE event once the person has
+     * named the value; the dialog shows the value read now so they can see it is the right field. A cancelled dialog
+     * records nothing. All other events pass through unchanged.
+     */
+    private static List<RecordedEvent> resolveCaptures(List<RecordedEvent> polled, RecordingOverlay overlay) {
+        if (polled.stream().noneMatch(e -> "CAPTUREREQ".equals(e.type()))) {
+            return polled;
+        }
+        List<RecordedEvent> out = new ArrayList<>();
+        for (RecordedEvent e : polled) {
+            if (!"CAPTUREREQ".equals(e.type())) {
+                out.add(e);
+                continue;
+            }
+            String field = e.label().isBlank() ? "the highlighted field" : "'" + e.label() + "'";
+            String base = e.label().isBlank() ? "value" : NameUtil.slug(e.label());
+            String suggestion = recordingPrefix.isBlank() ? base : recordingPrefix + "_" + base;
+            String answer = overlay.askName("Captured " + field + " = \"" + e.value() + "\"\n\nName to keep this value under "
+                    + "(shown in the report; later steps can use {name}):", suggestion);
+            if (answer == null) {
+                LOG.info("Capture of {} cancelled", field);
+                continue;
+            }
+            LOG.info("Capture step recorded: {} = '{}' as '{}'", field, e.value(), answer);
+            out.add(new RecordedEvent(e.ts(), e.source(), "CAPTURE", "", e.window(), e.label(), NameUtil.slug(answer),
+                    e.locator()));
+        }
+        return out;
     }
 
     /**

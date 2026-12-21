@@ -26,7 +26,8 @@ public final class RecordingGenerator {
         String slug = NameUtil.slug(recording.name());
         String cls = NameUtil.className(slug);
         List<Action> actions = menuShortcuts(collapseLauncher(RecordingAnalyzer.analyze(recording.events())));
-        boolean hasWeb = actions.stream().anyMatch(a -> !a.isForms() && a.type() != Action.Type.LOGIN);
+        boolean hasWeb = actions.stream().anyMatch(a -> !a.isForms() && a.type() != Action.Type.LOGIN
+                && a.type() != Action.Type.LOGIC);
         boolean hasForms = actions.stream().anyMatch(Action::isForms);
 
         Map<String, String> files = new LinkedHashMap<>();
@@ -238,6 +239,10 @@ public final class RecordingGenerator {
                     ? "in Forms the user clears the field"
                     : "in Forms the user presses " + NameUtil.gherkin(a.value());
             case OPEN_FORMS -> "the Oracle Forms window should be open";
+            case LOGIC -> a.value();
+            case CAPTURE -> (a.isForms() ? "in Forms " : "") + "the user captures the "
+                    + (a.label().isBlank() ? "focused" : NameUtil.gherkin(a.label())) + " field"
+                    + (a.isForms() ? " of " + NameUtil.gherkin(a.window()) : "") + " as " + NameUtil.gherkin(a.value());
             case MENU -> "in Forms the user chooses the menu " + NameUtil.gherkin(a.label()) + " at positions "
                     + NameUtil.gherkin(a.locator()) + " with shortcut " + NameUtil.gherkin(a.value());
             case UNMATCHED -> {
@@ -261,7 +266,12 @@ public final class RecordingGenerator {
         Map<String, List<String>> clicks = new LinkedHashMap<>();
         Map<String, List<String>> fields = new LinkedHashMap<>();
         for (Action a : actions) {
-            if (a.isForms() || a.type() == Action.Type.LOGIN || a.type() == Action.Type.PRESS) {
+            if (a.type() == Action.Type.CAPTURE && !a.isForms() && !a.label().isBlank() && !a.locator().isBlank()) {
+                fields.putIfAbsent(a.label(), fieldLocators(a));
+                continue;
+            }
+            if (a.isForms() || a.type() == Action.Type.LOGIN || a.type() == Action.Type.PRESS
+                    || a.type() == Action.Type.CAPTURE || a.type() == Action.Type.LOGIC) {
                 continue;
             }
             if (a.type() == Action.Type.SELECT) {
@@ -272,24 +282,23 @@ public final class RecordingGenerator {
         }
         StringBuilder s = new StringBuilder();
         s.append("package com.centroid.testautomation.pages.web;\n\n");
-        s.append("import com.centroid.testautomation.core.report.AuditScreenshotManager;\n");
         s.append("import com.centroid.testautomation.core.web.BaseWebPage;\n\n");
-        s.append("import java.time.Duration;\nimport java.util.List;\nimport java.util.Map;\n\n");
-        s.append("import org.openqa.selenium.By;\nimport org.openqa.selenium.support.ui.Select;\n\n");
-        s.append("/** DRAFT generated from the '").append(slug).append("' recording. Review the locators before relying on them. */\n");
+        s.append("import java.util.List;\nimport java.util.Map;\n\n");
+                s.append("/** DRAFT generated from the '").append(slug).append("' recording. Review the locators before relying on them. */\n");
         s.append("public class ").append(cls).append("WebPage extends BaseWebPage implements RecordedWebFlow {\n\n");
-        s.append("    private static final Map<String, List<By>> CLICKS = ").append(table(clicks)).append(";\n");
-        s.append("    private static final Map<String, List<By>> FIELDS = ").append(table(fields)).append(";\n\n");
-        s.append("    public void select(String label) {\n        click(locate(CLICKS, label), label);\n    }\n\n");
+        s.append("    private static final Map<String, List<String>> CLICKS = ").append(table(clicks)).append(";\n");
+        s.append("    private static final Map<String, List<String>> FIELDS = ").append(table(fields)).append(";\n\n");
+        s.append("    public void select(String label) {\n        if (selectTreeIfPath(label)) {\n            return; // a menu-tree path: folders are expanded only when closed\n        }\n        click(locate(CLICKS, label), label);\n    }\n\n");
         s.append("    public void enter(String label, String value) {\n        type(locate(FIELDS, label), value, label);\n    }\n\n");
         s.append("    public void enterSecret(String label, String secret) {\n        typeSecret(locate(FIELDS, label), secret, label);\n    }\n\n");
+        s.append("    /** Reads the field (the focused one when the label is blank) and keeps it for the report and later steps. */\n");
+        s.append("    @Override\n    public void capture(String label, String name) {\n");
+        s.append("        capture(FIELDS.getOrDefault(label, List.of()), label, name);\n    }\n\n");
         s.append("    public void choose(String label, String visibleText) {\n");
-        s.append("        By by = locate(FIELDS, label);\n");
-        s.append("        AuditScreenshotManager.beforeWebAction(\"choose \" + label);\n");
-        s.append("        new Select(waitVisible(by)).selectByVisibleText(visibleText);\n    }\n\n");
+        s.append("        choose(locate(FIELDS, label), visibleText, label);\n    }\n\n");
         s.append("    /** First recorded locator that is visible; when none is, the run stops with a no-valid-responsibility message. */\n");
-        s.append("    private By locate(Map<String, List<By>> table, String label) {\n");
-        s.append("        List<By> candidates = table.get(label);\n");
+        s.append("    private String locate(Map<String, List<String>> table, String label) {\n");
+        s.append("        List<String> candidates = table.get(label);\n");
         s.append("        if (candidates == null) {\n");
         s.append("            throw new IllegalArgumentException(\"No recorded target named '\" + label + \"'\");\n        }\n");
         s.append("        return firstVisibleOrFail(candidates, label);\n    }\n}\n");
@@ -312,13 +321,13 @@ public final class RecordingGenerator {
         Map<String, String> hints = hints(a.locator());
         List<String> by = new ArrayList<>();
         if (hints.containsKey("link")) {
-            by.add("By.linkText(" + NameUtil.javaString(hints.get("link")) + ")");
+            by.add(xpathSelector("//a[normalize-space(.)=" + xpathLiteral(hints.get("link")) + "]"));
         }
         String text = hints.getOrDefault("text", a.label());
         if (!text.isBlank()) {
             String q = xpathLiteral(text);
-            by.add("By.xpath(" + NameUtil.javaString("//*[self::a or self::button or self::input or self::img or self::span]"
-                    + "[normalize-space(.)=" + q + " or @value=" + q + " or @title=" + q + " or @alt=" + q + "]") + ")");
+            by.add(xpathSelector("//*[self::a or self::button or self::input or self::img or self::span]"
+                    + "[normalize-space(.)=" + q + " or @value=" + q + " or @title=" + q + " or @alt=" + q + "]"));
         }
         addIdName(by, hints);
         return by;
@@ -328,25 +337,35 @@ public final class RecordingGenerator {
         Map<String, String> hints = hints(a.locator());
         List<String> by = new ArrayList<>();
         if (hints.containsKey("name")) {
-            by.add("By.name(" + NameUtil.javaString(hints.get("name")) + ")");
+            by.add(attributeSelector("name", hints.get("name")));
         }
         if (hints.containsKey("id")) {
-            by.add("By.id(" + NameUtil.javaString(hints.get("id")) + ")");
+            by.add(attributeSelector("id", hints.get("id")));
         }
         if (!a.label().isBlank()) {
             String q = xpathLiteral(a.label());
-            by.add("By.xpath(" + NameUtil.javaString("//label[normalize-space(.)=" + q + "]/following::*[self::input or self::select or self::textarea][1]") + ")");
+            by.add(xpathSelector("//label[normalize-space(.)=" + q + "]/following::*[self::input or self::select or self::textarea][1]"));
         }
         return by;
     }
 
     private static void addIdName(List<String> by, Map<String, String> hints) {
         if (hints.containsKey("id")) {
-            by.add("By.id(" + NameUtil.javaString(hints.get("id")) + ")");
+            by.add(attributeSelector("id", hints.get("id")));
         }
         if (hints.containsKey("name")) {
-            by.add("By.name(" + NameUtil.javaString(hints.get("name")) + ")");
+            by.add(attributeSelector("name", hints.get("name")));
         }
+    }
+
+    /** Java source for a Playwright XPath selector (the XPath is generated, so it is already escaped for XPath). */
+    private static String xpathSelector(String xpath) {
+        return NameUtil.javaString("xpath=" + xpath);
+    }
+
+    /** Matches by attribute through XPath, so ids such as {@code N27:Go} or {@code a|input} need no CSS escaping. */
+    private static String attributeSelector(String attribute, String value) {
+        return xpathSelector("//*[@" + attribute + "=" + xpathLiteral(value) + "]");
     }
 
     /** Parses {@code id:x;name:y;link:z} hints. A value may contain ':' but not ';' (the recorder removes those). */

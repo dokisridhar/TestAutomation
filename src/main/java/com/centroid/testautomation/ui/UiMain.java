@@ -59,10 +59,31 @@ public final class UiMain {
         }
     }
 
+    /** Port used by the previous run (0 if none), so a restarted GUI comes back at the same address. */
+    private static int lastPort(Path file) {
+        try {
+            return Integer.parseInt(java.nio.file.Files.readString(file).trim());
+        } catch (IOException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
     public static void main(String[] args) throws IOException {
-        int port = args.length > 0 ? Integer.parseInt(args[0]) : 0;
+        Path portFile = Path.of("").toAbsolutePath().resolve("target").resolve("ui-session.port");
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : lastPort(portFile);
         UiServer server = new UiServer(Path.of("").toAbsolutePath());
-        int actual = server.start(port);
+        int actual;
+        try {
+            actual = server.start(port);
+        } catch (IOException busy) {
+            actual = server.start(0); // remembered port is taken: any free port
+        }
+        try {
+            java.nio.file.Files.createDirectories(portFile.getParent());
+            java.nio.file.Files.writeString(portFile, String.valueOf(actual));
+        } catch (IOException ignored) {
+            // only affects reconnecting an open tab after a restart
+        }
         String url = "http://127.0.0.1:" + actual + "/?t=" + server.token();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> LOG.error("Uncaught exception in thread {}", t.getName(), e));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

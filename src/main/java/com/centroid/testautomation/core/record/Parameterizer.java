@@ -181,7 +181,7 @@ public final class Parameterizer {
                 out.add(leading(lines.get(blockStart)) + "# item: " + item);
                 List<String> body = itemBlock(lines.subList(blockStart, blockEnd), quoted, "\"" + item + "\"", checkAfter);
                 // the key between items sits inside the guarded part, so a skipped item does not press it
-                int finishAt = checkAfter > 0 ? body.size() - 1 : body.size();
+                int finishAt = body.get(body.size() - 1).contains("the user finishes the item") ? body.size() - 1 : body.size();
                 out.addAll(body.subList(0, finishAt));
                 if (!key.isEmpty() && n < items.size() - 1) {
                     out.add(leading(lines.get(blockStart)) + "And in Forms the user presses \"" + key + "\"");
@@ -202,7 +202,9 @@ public final class Parameterizer {
         List<String> out = new ArrayList<>();
         String indent = leading(block.get(0));
         String item = replacement;
-        if (checkAfter > 0) {
+        // an item that names a captured value ({po[3]}) is always wrapped: a slot with no value must skip, not fail
+        boolean wrap = checkAfter > 0 || replacement.contains("{");
+        if (wrap) {
             out.add(indent + "When the user begins item " + item);
         }
         int step = 0;
@@ -212,7 +214,7 @@ public final class Parameterizer {
                 out.add(indent + "And the user skips the rest of the item if the Forms status bar reports no data or an error");
             }
         }
-        if (checkAfter > 0) {
+        if (wrap) {
             out.add(indent + "And the user finishes the item");
         }
         return out;

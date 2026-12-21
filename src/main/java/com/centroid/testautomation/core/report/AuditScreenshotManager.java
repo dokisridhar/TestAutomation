@@ -2,7 +2,6 @@ package com.centroid.testautomation.core.report;
 
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.forms.SikuliManager;
-import com.centroid.testautomation.core.mobile.MobileDriverManager;
 import com.centroid.testautomation.core.web.DriverManager;
 import com.centroid.testautomation.core.ScenarioContext;
 
@@ -31,8 +30,6 @@ import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
-import org.openqa.selenium.OutputType;
-import org.openqa.selenium.TakesScreenshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * after each step, always on failure), stores it under
  * {@code target/audit-screenshots/<run>/<scenario>/NNN_<action>.png} and embeds it in the HTML report.
  *
- * <p>Web actions use the WebDriver viewport; Forms actions use the desktop. Capturing is
+ * <p>Web actions use the browser viewport; Forms actions use the desktop. Capturing is
  * suppressed while secrets are typed and never throws - an audit failure must not fail a test.
  */
 public final class AuditScreenshotManager {
@@ -96,17 +93,7 @@ public final class AuditScreenshotManager {
         }
     }
 
-    public static void beforeMobileAction(String action) {
-        beforeMobileAction(action, null);
-    }
-
-    public static void beforeMobileAction(String action, Rectangle bounds) {
-        if (enabled("audit.before.click", true)) {
-            captureMobile(bounds).ifPresent(png -> record("before " + action, png));
-        }
-    }
-
-    /** Optional end-of-step capture ({@code audit.after.step=true}); prefers Forms, then Mobile, then Web. */
+    /** Optional end-of-step capture ({@code audit.after.step=true}); prefers Forms, then Web. */
     public static void afterStep(String stepDescription) {
         if (!enabled("audit.after.step", false)) {
             return;
@@ -114,18 +101,15 @@ public final class AuditScreenshotManager {
         Optional<byte[]> png;
         if (SikuliManager.isInitialized()) {
             png = captureDesktop();
-        } else if (MobileDriverManager.hasActiveDriver()) {
-            png = captureMobile();
         } else {
             png = captureWeb();
         }
         png.ifPresent(bytes -> record("after step " + stepDescription, bytes));
     }
 
-    /** Captures browser, mobile, and desktop evidence for a failed scenario. Ignores suppression. */
+    /** Captures browser and desktop evidence for a failed scenario. Ignores suppression. */
     public static void onFailure() {
         captureWebUnchecked().ifPresent(png -> record("FAILURE browser", png));
-        captureMobileUnchecked().ifPresent(png -> record("FAILURE mobile", png));
         ConfigManager config = ConfigManager.getInstance();
         boolean desktopRelevant = SikuliManager.isInitialized() || !config.getBoolean("browser.headless", false);
         if (desktopRelevant && config.getBoolean("audit.desktop.on.failure", true)) {
@@ -142,14 +126,6 @@ public final class AuditScreenshotManager {
         return isSuppressed() ? Optional.empty() : captureWebUnchecked();
     }
 
-    public static Optional<byte[]> captureMobile() {
-        return captureMobile(null);
-    }
-
-    public static Optional<byte[]> captureMobile(Rectangle bounds) {
-        return isSuppressed() ? Optional.empty() : captureMobileUnchecked(bounds);
-    }
-
     public static Optional<byte[]> captureDesktop() {
         return captureDesktop(null);
     }
@@ -159,35 +135,11 @@ public final class AuditScreenshotManager {
     }
 
     private static Optional<byte[]> captureWebUnchecked() {
-        return DriverManager.activeDriver().flatMap(driver -> {
+        return DriverManager.activePage().flatMap(page -> {
             try {
-                return Optional.of(((TakesScreenshot) driver).getScreenshotAs(OutputType.BYTES));
+                return Optional.of(page.screenshot());
             } catch (RuntimeException e) {
                 LOG.debug("Browser screenshot unavailable: {}", e.getMessage());
-                return Optional.empty();
-            }
-        });
-    }
-
-    private static Optional<byte[]> captureMobileUnchecked() {
-        return captureMobileUnchecked(null);
-    }
-
-    private static Optional<byte[]> captureMobileUnchecked(Rectangle bounds) {
-        return MobileDriverManager.activeDriver().flatMap(driver -> {
-            try {
-                byte[] raw = ((TakesScreenshot) driver).getScreenshotAs(OutputType.BYTES);
-                if (bounds == null) {
-                    return Optional.of(raw);
-                }
-                BufferedImage img = ImageIO.read(new ByteArrayInputStream(raw));
-                if (img == null) {
-                    return Optional.of(raw);
-                }
-                highlight(img, bounds);
-                return Optional.of(toPng(img));
-            } catch (IOException | RuntimeException e) {
-                LOG.debug("Mobile screenshot unavailable: {}", e.getMessage());
                 return Optional.empty();
             }
         });

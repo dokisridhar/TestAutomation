@@ -1,45 +1,109 @@
 package com.centroid.testautomation.core.web;
 
+import com.centroid.testautomation.core.CapturedValues;
+import com.centroid.testautomation.core.WaitTimeoutException;
+import com.centroid.testautomation.core.Waits;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.report.AuditScreenshotManager;
 import com.centroid.testautomation.core.report.SecretMasker;
 
-import java.time.Duration;
-import java.util.List;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.PlaywrightException;
+import com.microsoft.playwright.TimeoutError;
+import com.microsoft.playwright.options.SelectOption;
+import com.microsoft.playwright.options.WaitForSelectorState;
 
-import org.openqa.selenium.By;
-import org.openqa.selenium.JavascriptExecutor;
-import org.openqa.selenium.NoSuchElementException;
-import org.openqa.selenium.StaleElementReferenceException;
-import org.openqa.selenium.TimeoutException;
-import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.WebElement;
-import org.openqa.selenium.support.ui.ExpectedConditions;
-import org.openqa.selenium.support.ui.WebDriverWait;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Base class for Selenium OAF page objects. All interactions go through explicit waits and record a
+ * Base class for Playwright OAF page objects. Playwright auto-waits for an element to be visible, enabled and
+ * stable before every action, so there are no hand-written retry loops; every interaction still records a
  * pre-click audit screenshot with the target element outlined.
+ *
+ * <p>Locators are Playwright selector strings: {@code xpath=//a[...]}, {@code css=#id} or plain CSS. Use
+ * {@link #xpath} / {@link #css} to build them. A selector that matches several elements acts on the first one,
+ * as the Selenium version did.
  */
 public abstract class BaseWebPage {
 
     protected final Logger log = LoggerFactory.getLogger(getClass());
-    protected final WebDriver driver;
-    protected final WebDriverWait wait;
     protected final ConfigManager config;
+    private final Duration timeout;
 
     protected BaseWebPage() {
         this.config = ConfigManager.getInstance();
-        this.driver = DriverManager.getDriver();
-        this.wait = new WebDriverWait(driver, Duration.ofSeconds(config.getInt("web.timeout.seconds", 15)));
-        this.wait.ignoring(StaleElementReferenceException.class);
+        this.timeout = Duration.ofSeconds(config.getInt("web.timeout.seconds", 15));
+    }
+
+    /** The page the tests drive (re-read on every use, because session reuse can switch the active tab). */
+    protected Page page() {
+        return DriverManager.getPage();
+    }
+
+    public static String xpath(String expression) {
+        return "xpath=" + expression;
+    }
+
+    public static String css(String selector) {
+        return "css=" + selector;
     }
 
     protected void open(String url) {
         log.info("Opening {}", url);
-        driver.get(url);
+        page().navigate(url);
+    }
+
+    private Locator first(String selector) {
+        // first VISIBLE match: an earlier hidden element with the same text must not be waited on
+        return page().locator(selector).filter(new Locator.FilterOptions().setVisible(true)).first();
+    }
+
+    /**
+     * Clicks a link named by its folder path ({@link TreePath}), expanding folders on the way. A folder that is already
+     * open is left alone, so replay does not collapse it. Returns false when the label is not a path.
+     */
+    protected boolean selectTreeIfPath(String label) {
+        if (!TreePath.isPath(label)) {
+            return false;
+        }
+        long end = System.nanoTime() + timeout.toNanos();
+        int matches = 0;
+        boolean open = false;
+        while (true) {
+            try {
+                page().evaluate(TreePath.DEFS);
+                @SuppressWarnings("unchecked")
+                java.util.Map<String, Object> r = (java.util.Map<String, Object>) page().evaluate(
+                        "p => window.__ebsTree.find(p)", label);
+                matches = ((Number) r.get("n")).intValue();
+                open = Boolean.TRUE.equals(r.get("open"));
+            } catch (PlaywrightException e) {
+                log.debug("Tree lookup retry ({}): {}", label, e.getMessage());
+            }
+            if (matches > 0 || System.nanoTime() > end) {
+                break;
+            }
+            page().waitForTimeout(250);
+        }
+        if (matches == 0) {
+            throw targetNotFound(label);
+        }
+        if (matches > 1) {
+            log.warn("'{}' matched {} visible links; using the first", label, matches);
+        }
+        if (open) {
+            log.info("Web click skipped, folder already open: {}", label);
+            return true;
+        }
+        click("css=[data-ebs-target]", label);
+        return true;
     }
 
     /**
@@ -47,20 +111,38 @@ public abstract class BaseWebPage {
      * the reader can see what the logged-in user does have (for EBS Home: the user's responsibilities).
      */
     protected RecordedTargetNotFoundException targetNotFound(String label) {
-        java.util.List<String> seen = new java.util.ArrayList<>();
+        List<String> seen = new ArrayList<>();
         try {
-            for (WebElement a : driver.findElements(By.tagName("a"))) {
-                String text = a.getText() == null ? "" : a.getText().strip();
-                if (!text.isEmpty() && a.isDisplayed() && !seen.contains(text) && seen.size() < 25) {
+            for (Locator a : page().locator("a").all()) {
+                if (seen.size() >= 25) {
+                    break;
+                }
+                if (!a.isVisible()) {
+                    continue;
+                }
+                String text = a.innerText() == null ? "" : a.innerText().strip();
+                if (!text.isEmpty() && !seen.contains(text)) {
                     seen.add(text);
                 }
             }
         } catch (RuntimeException e) {
             log.debug("Could not list the visible links: {}", e.toString());
         }
+        String found = "";
+        try {
+            if (TreePath.isPath(label)) {
+                found = " (matched as a menu path: none visible)";
+            } else {
+                Locator any = page().locator("xpath=//a[normalize-space(.)=" + xpathQuote(label) + "]");
+                found = " (links with this text: " + any.count() + " in the page, "
+                        + any.filter(new Locator.FilterOptions().setVisible(true)).count() + " visible)";
+            }
+        } catch (RuntimeException e) {
+            log.debug("Could not count matches for {}: {}", label, e.toString());
+        }
         String msg = "No valid responsibility or link '" + label + "' for the logged-in user: it is not on the page. "
                 + "If it is a responsibility, this user does not have it - run with a user that does, or assign it. "
-                + "Stopping the test. Visible links: " + seen;
+                + "Stopping the test." + found + " Visible links: " + seen;
         log.error(msg);
         return new RecordedTargetNotFoundException(msg);
     }
@@ -69,103 +151,201 @@ public abstract class BaseWebPage {
      * First candidate that is visible within a short probe; otherwise waits the normal timeout for the first one and,
      * if it never shows, stops the run with {@link #targetNotFound}.
      */
-    protected By firstVisibleOrFail(java.util.List<By> candidates, String label) {
-        for (By by : candidates) {
-            if (isDisplayed(by, Duration.ofSeconds(2))) {
-                return by;
+    protected String firstVisibleOrFail(List<String> candidates, String label) {
+        for (String selector : candidates) {
+            if (isDisplayed(selector, Duration.ofSeconds(2))) {
+                return selector;
             }
         }
         try {
             waitVisible(candidates.get(0));
             return candidates.get(0);
-        } catch (TimeoutException e) {
+        } catch (TimeoutError e) {
             throw targetNotFound(label);
         }
     }
 
-    protected WebElement waitVisible(By locator) {
-        return wait.until(ExpectedConditions.visibilityOfElementLocated(locator));
+    /** Waits until the first match is visible. @throws TimeoutError when it never is */
+    protected Locator waitVisible(String selector) {
+        Locator locator = first(selector);
+        locator.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE)
+                .setTimeout((double) timeout.toMillis()));
+        return locator;
     }
 
-    protected WebElement waitClickable(By locator) {
-        return wait.until(ExpectedConditions.elementToBeClickable(locator));
-    }
-
-    protected boolean isDisplayed(By locator, Duration timeout) {
+    protected boolean isDisplayed(String selector, Duration wait) {
         try {
-            new WebDriverWait(driver, timeout).until(ExpectedConditions.visibilityOfElementLocated(locator));
+            first(selector).waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE)
+                    .setTimeout((double) wait.toMillis()));
             return true;
-        } catch (TimeoutException e) {
+        } catch (TimeoutError e) {
             return false;
         }
     }
 
     protected boolean waitForTitleContains(String fragment) {
+        return waitUntil(() -> page().title().contains(fragment));
+    }
+
+    /** Polls a page condition for the normal timeout; {@code false} when it never holds. */
+    protected boolean waitUntil(Supplier<Boolean> condition) {
         try {
-            return wait.until(ExpectedConditions.titleContains(fragment));
-        } catch (TimeoutException e) {
+            Waits.until("page condition", timeout, Duration.ofMillis(250), condition);
+            return true;
+        } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
             return false;
         }
     }
 
-    /** Clicks after an audit screenshot showing the element outlined; retries on stale references. */
-    protected void click(By locator, String description) {
-        WebElement element = waitClickable(locator);
+    /** Clicks after an audit screenshot showing the element outlined. Playwright waits until it is clickable. */
+    protected void click(String selector, String description) {
+        Locator element = waitVisible(selector);
         auditWithHighlight(element, "click " + description);
         log.info("Web click: {}", description);
-        wait.until(d -> {
-            d.findElement(locator).click();
-            return true;
-        });
+        element.click(new Locator.ClickOptions().setTimeout((double) timeout.toMillis()));
     }
 
-    protected void type(By locator, String text, String description) {
-        WebElement element = waitVisible(locator);
+    protected void type(String selector, String text, String description) {
+        Locator element = waitVisible(selector);
         auditWithHighlight(element, "type " + description);
         log.info("Web type into {}: '{}'", description, SecretMasker.mask(text));
-        element.clear();
-        element.sendKeys(text);
+        element.fill(text);
     }
 
     /** Types a secret without logging it or taking an audit screenshot. */
-    protected void typeSecret(By locator, String secret, String description) {
+    protected void typeSecret(String selector, String secret, String description) {
         SecretMasker.register(secret);
-        WebElement element = waitVisible(locator);
+        Locator element = waitVisible(selector);
         try (AuditScreenshotManager.Suppression ignored = AuditScreenshotManager.suppress()) {
             log.info("Web type into {}: <secret>", description);
-            element.clear();
-            element.sendKeys(secret);
+            element.fill(secret);
         }
     }
 
-    protected List<WebElement> findAll(By locator) {
-        return driver.findElements(locator);
+    /** Picks the option whose visible text is {@code visibleText} in a {@code <select>}. */
+    protected void choose(String selector, String visibleText, String description) {
+        Locator element = waitVisible(selector);
+        AuditScreenshotManager.beforeWebAction("choose " + description);
+        element.selectOption(new SelectOption().setLabel(visibleText));
     }
 
-    protected WebElement find(By locator) {
+    protected List<Locator> findAll(String selector) {
+        return page().locator(selector).all();
+    }
+
+    /** True when at least one match is currently visible (no waiting). */
+    protected boolean anyVisible(String selector) {
+        return findAll(selector).stream().anyMatch(Locator::isVisible);
+    }
+
+    /**
+     * Reads the value shown for a field and records it under {@code name} for the report and later steps. The field is
+     * found by the recorded locators when it was recorded, otherwise by its on-screen label (the label's own
+     * {@code for} target, the input titled with the label, or the first input or text after the label). Waits
+     * for a value because Oracle fills a number such as a requisition number in only after Save returns.
+     */
+    protected String capture(List<String> recordedLocators, String label, String name) {
+        boolean focused = label == null || label.isBlank();
+        // The label is the steadier handle: OAF regenerates ids, so recorded id/name locators come after it.
+        List<String> candidates = new ArrayList<>();
+        if (!focused) {
+            candidates.addAll(labelLocators(label));
+        }
+        candidates.addAll(recordedLocators);
+        String shown = focused ? "the focused field" : "'" + label + "'";
+        AuditScreenshotManager.beforeWebAction("capture " + shown);
+        String value;
         try {
-            return driver.findElement(locator);
-        } catch (NoSuchElementException e) {
-            throw new NoSuchElementException("Element not found: " + locator, e);
+            value = Waits.until("a value in " + shown, timeout.multipliedBy(2), Duration.ofMillis(500),
+                    () -> focused ? readFocusedValue() : readFirstValue(candidates)).strip();
+        } catch (WaitTimeoutException e) {
+            throw new IllegalStateException("Could not capture '" + label + "' as '" + name + "': the field was not found "
+                    + "on the page or stayed empty. Tried " + candidates.size() + " locators. Page: " + page().title(), e);
         }
+        CapturedValues.record(name, focused ? "(focused field)" : label, value, "OAF", page().title());
+        return value;
     }
 
-    private void auditWithHighlight(WebElement element, String action) {
+    /** Locators that find a field from its on-screen label, most precise first. */
+    static List<String> labelLocators(String label) {
+        String q = xpathText(label);
+        String q2 = xpathText(label + ":");
+        String cell = "//*[self::label or self::span or self::td or self::th][normalize-space(.)=" + q
+                + " or normalize-space(.)=" + q2 + "]";
+        List<String> out = new ArrayList<>();
+        out.add(xpath("//input[@id=" + cell + "/@for]"));
+        out.add(xpath("//*[@title=" + q + " or @aria-label=" + q + "][self::input or self::textarea or self::select or self::span]"));
+        out.add(xpath(cell + "/following::*[self::input[not(@type='hidden')] or self::textarea or self::select or self::span[normalize-space(.)!='']][1]"));
+        return out;
+    }
+
+    private static String xpathText(String text) {
+        if (!text.contains("'")) {
+            return "'" + text + "'";
+        }
+        return "concat('" + text.replace("'", "', \"'\", '") + "')";
+    }
+
+    /** Value of the field that has the keyboard focus (the highlighted field), or {@code null} when it has none or is empty. */
+    private String readFocusedValue() {
+        Object v = page().evaluate("() => { var e = document.activeElement; if (!e || e === document.body) return null;"
+                + " var t = (e.tagName || '').toLowerCase();"
+                + " return (t === 'input' || t === 'textarea' || t === 'select') ? e.value : (e.innerText || e.textContent); }");
+        return v == null || v.toString().isBlank() ? null : v.toString();
+    }
+
+    /** The first non-blank value among the visible matches of the selectors, or {@code null}. */
+    private String readFirstValue(List<String> selectors) {
+        for (String selector : selectors) {
+            for (Locator element : findAll(selector)) {
+                try {
+                    if (!element.isVisible()) {
+                        continue;
+                    }
+                    String tag = String.valueOf(element.evaluate("e => e.tagName.toLowerCase()"));
+                    String text = switch (tag) {
+                        case "input", "textarea", "select" -> element.inputValue();
+                        default -> element.innerText();
+                    };
+                    if (text != null && !text.isBlank()) {
+                        return text;
+                    }
+                } catch (RuntimeException e) {
+                    log.debug("Capture candidate {} skipped: {}", selector, e.toString());
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String xpathQuote(String s) {
+        return s.contains("'") ? "concat('" + s.replace("'", "',\"'\",'") + "')" : "'" + s + "'";
+    }
+
+    /** Visible text of the first visible match, if any (no waiting). */
+    protected java.util.Optional<String> firstVisibleText(String selector) {
+        return findAll(selector).stream()
+                .filter(Locator::isVisible)
+                .map(Locator::innerText)
+                .filter(t -> !t.isBlank())
+                .findFirst();
+    }
+
+    private void auditWithHighlight(Locator element, String action) {
         String previous = null;
-        JavascriptExecutor js = (JavascriptExecutor) driver;
         try {
-            js.executeScript("arguments[0].scrollIntoView({block:'center', inline:'nearest'});", element);
-            previous = (String) js.executeScript(
-                    "var o = arguments[0].style.outline; arguments[0].style.outline = '3px solid #e60000'; return o;",
-                    element);
-        } catch (RuntimeException e) {
+            element.scrollIntoViewIfNeeded();
+            Object old = element.evaluate(
+                    "e => { var o = e.style.outline; e.style.outline = '3px solid #e60000'; return o; }");
+            previous = old == null ? "" : old.toString();
+        } catch (PlaywrightException e) {
             log.debug("Could not highlight element for audit: {}", e.getMessage());
         }
         AuditScreenshotManager.beforeWebAction(action);
         if (previous != null) {
             try {
-                js.executeScript("arguments[0].style.outline = arguments[1];", element, previous);
-            } catch (RuntimeException e) {
+                element.evaluate("(e, o) => { e.style.outline = o; }", previous);
+            } catch (PlaywrightException e) {
                 log.debug("Could not restore element outline: {}", e.getMessage());
             }
         }

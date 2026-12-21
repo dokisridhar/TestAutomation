@@ -57,6 +57,8 @@ public final class RecordingAnalyzer {
                         out.add(new Step(enter(e, e.value()), i, i));
                     }
                 }
+                case "CAPTURE" -> out.add(new Step(new Action(Action.Type.CAPTURE, e.source(), e.window(), e.label(), e.value(), e.locator(), false), i, i));
+                case "LOGIC" -> out.add(new Step(new Action(Action.Type.LOGIC, "", e.window(), "", e.value(), "", false), i, i));
                 case "KEY" -> out.add(new Step(new Action(Action.Type.PRESS, e.source(), e.window(), "", e.value(), "", false), i, i));
                 case "CLICK" -> {
                     boolean positioned = RecordedEvent.FORMS.equals(e.source()) && e.locator().contains(";x:")

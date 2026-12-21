@@ -10,7 +10,7 @@
     <packaging>jar</packaging>
 
     <name>Oracle EBS Hybrid Test Automation</name>
-    <description>Hybrid Selenium (OAF) + SikuliX (Oracle Forms) + Cucumber BDD framework for Oracle E-Business Suite R12.2</description>
+    <description>Hybrid Playwright (OAF) + SikuliX (Oracle Forms) + Cucumber BDD framework for Oracle E-Business Suite R12.2</description>
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
@@ -18,8 +18,8 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <cucumber.version>8.1.0</cucumber.version>
-        <selenium.version>4.55.0</selenium.version>
-        <appium.version>11.1.0</appium.version>
+        <playwright.version>1.66.1</playwright.version>
+        <gson.version>2.13.2</gson.version>
         <sikulix.version>2.0.5</sikulix.version>
         <junit.version>5.14.4</junit.version>
         <slf4j.version>2.0.20</slf4j.version>
@@ -54,14 +54,14 @@
 
     <dependencies>
         <dependency>
-            <groupId>org.seleniumhq.selenium</groupId>
-            <artifactId>selenium-java</artifactId>
-            <version>${selenium.version}</version>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+            <version>${gson.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.appium</groupId>
-            <artifactId>java-client</artifactId>
-            <version>${appium.version}</version>
+            <groupId>com.microsoft.playwright</groupId>
+            <artifactId>playwright</artifactId>
+            <version>${playwright.version}</version>
         </dependency>
         <dependency>
             <groupId>com.sikulix</groupId>

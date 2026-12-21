@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 
 /**
  * Combines the Cucumber JSON of every attempt into one report so nothing is hidden: when there was more than one

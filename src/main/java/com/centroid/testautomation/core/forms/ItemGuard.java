@@ -21,7 +21,7 @@ public final class ItemGuard {
 
     private static final Logger LOG = LoggerFactory.getLogger(ItemGuard.class);
 
-    public enum Result { DONE, NO_DATA, ERROR }
+    public enum Result { DONE, NO_DATA, ERROR, NOT_PRESENT }
 
     /** One item's outcome, the input values that were in force when it began, and how many steps were not executed. */
     public record ItemResult(String item, Result result, String detail, Map<String, String> params, int skippedSteps) {
@@ -52,6 +52,11 @@ public final class ItemGuard {
     /** True while the rest of an item is being skipped. */
     public static boolean skipping() {
         return STATE.get().skipping;
+    }
+
+    /** True between {@link #begin} and {@link #finish}. */
+    public static boolean active() {
+        return !STATE.get().item.isEmpty();
     }
 
     public static void begin(String item) {
@@ -98,6 +103,15 @@ public final class ItemGuard {
             FormsStatusWarnings.recordNoData("item " + s.item, m);
         }
         return read;
+    }
+
+    /** The item names a captured value that does not exist (a loop slot beyond the last capture): skip it quietly. */
+    public static void skipNotPresent(String detail) {
+        State s = STATE.get();
+        s.skipping = true;
+        s.result = Result.NOT_PRESENT;
+        s.detail = detail;
+        LOG.info("Item '{}' skipped: {}", s.item, detail);
     }
 
     public static void finish() {
@@ -160,6 +174,7 @@ public final class ItemGuard {
                 case DONE -> "done";
                 case NO_DATA -> "NO DATA - " + r.detail();
                 case ERROR -> "ERROR - " + r.detail();
+                case NOT_PRESENT -> "skipped - " + r.detail();
             }).append('\n');
         }
         return sb.toString();

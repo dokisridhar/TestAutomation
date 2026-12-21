@@ -8,7 +8,6 @@ The framework currently includes:
 
 - **OAF web automation:** Selenium drives the EBS login page, Home Page, responsibilities, and menu navigation.
 - **Oracle Forms automation:** SikuliX locates Forms windows and controls using captured image anchors; keyboard shortcuts are preferred where possible.
-- **Android automation scaffolding:** Appium 2 support is available for native or hybrid Android applications when configured.
 - **Evidence and reports:** Screenshots are captured before UI actions, and a Cucumber-based HTML report is generated with scenario results and evidence.
 - **Offline self-test:** A local mock OAF page exercises the web flow, JNLP download handling, audit screenshots, and report generation without an EBS server.
 
@@ -107,7 +106,6 @@ Also grant the terminal or IDE that runs Maven **Accessibility** and **Screen & 
   The remaining Forms anchors (for example the Navigator and Find Profile windows) may need the same re-capture.
 - The Forms window must be visible on the active display and Space, not covered by Chrome. SikuliX only sees what is on screen.
 
-Android scenarios additionally require an Android emulator or device, Appium 2 with UiAutomator2, and the app settings described in [README.md](README.md#configuration).
 
 ## Configure a live EBS environment
 

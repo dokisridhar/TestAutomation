@@ -230,6 +230,57 @@ public abstract class BaseFormsPage {
     }
 
     /**
+     * Reads the text of a Forms field through the Forms agent and records it under {@code name} for the report and
+     * later steps. The field is looked up in the named window first, then in any window (a title can carry the
+     * responsibility or record). In a grid the first row with a value is taken. Waits for a value because Forms
+     * fills in a number such as a requisition number only after Save returns.
+     */
+    public String capture(String window, String label, String name) {
+        if (!FormsAgentClient.getInstance().isEnabled()) {
+            throw new FormsElementNotFoundException("Cannot capture '" + label + "': reading a Forms field needs the Forms "
+                    + "agent. Set forms.agent.enabled=true.");
+        }
+        com.centroid.testautomation.core.report.AuditScreenshotManager.beforeFormsAction("capture " + describeField(label) + " in '" + window + "'");
+        int seconds = config.getInt("capture.timeout.seconds", 20);
+        String value;
+        try {
+            value = Waits.until("a value in the '" + label + "' field of '" + window + "'",
+                    java.time.Duration.ofSeconds(seconds), java.time.Duration.ofMillis(500), () -> readField(window, label)).strip();
+        } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
+            throw new FormsElementNotFoundException("Could not capture '" + label + "' as '" + name + "': the field was not "
+                    + "found in the Forms window '" + window + "' or stayed empty after " + seconds + " seconds.", e);
+        }
+        com.centroid.testautomation.core.CapturedValues.record(name, label, value, "FORMS", window);
+        return value;
+    }
+
+    private static String describeField(String label) {
+        return label == null || label.isBlank() ? "the focused field" : "'" + label + "'";
+    }
+
+    private String readField(String window, String label) {
+        Optional<FormsSnapshot> snapshot = FormsAgentClient.getInstance().snapshot();
+        if (snapshot.isEmpty()) {
+            return null;
+        }
+        if (label == null || label.isBlank()) {
+            return snapshot.get().elements().stream()
+                    .filter(e -> e.focused() && ("FIELD".equals(e.kind()) || "LIST".equals(e.kind())))
+                    .map(e -> e.text().trim()).filter(t -> !t.isEmpty()).findFirst().orElse(null);
+        }
+        java.util.List<String> values = snapshot.get().values(window, label);
+        if (values.isEmpty()) {
+            values = snapshot.get().elements().stream()
+                    .filter(e -> "FIELD".equals(e.kind()) || "LIST".equals(e.kind()))
+                    .filter(e -> e.label() != null && e.label().trim().equalsIgnoreCase(label.trim()))
+                    .map(e -> e.text().trim())
+                    .filter(t -> !t.isEmpty())
+                    .toList();
+        }
+        return values.isEmpty() ? null : values.get(0);
+    }
+
+    /**
      * Finds the control by name in the Forms agent's view of the UI and clicks its centre, so a field or button is hit
      * wherever the layout puts it, at any display scale (the agent reports window-relative points, not pixels). Of the
      * controls with that name the one nearest the recorded position is used, which picks the right row of a grid.

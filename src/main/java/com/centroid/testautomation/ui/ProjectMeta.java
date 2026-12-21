@@ -8,7 +8,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 
 /**
  * Who created what, and when: the project itself, each recording and each feature (test). Kept in one small

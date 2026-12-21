@@ -24,7 +24,11 @@ public class FormsStatusBarSteps {
 
     /** Asserts a message is showing; use it when the message is the expected result (e.g. "FRM-40350"). */
     @Then("the Forms status bar should show {string}")
-    public void shouldShow(String expected) {
+    public void shouldShow(String expectedText) {
+        if (ItemGuard.skipping()) {
+            return;
+        }
+        String expected = com.centroid.testautomation.core.CapturedValues.resolve(expectedText);
         Optional<StatusBarMessage> now = FormsStatusBar.read();
         String seen = now.map(StatusBarMessage::describe).orElse("(nothing readable)");
         if (!seen.toLowerCase().contains(expected.toLowerCase())) {
@@ -36,7 +40,11 @@ public class FormsStatusBarSteps {
 
     @When("the user begins item {string}")
     public void beginItem(String item) {
-        ItemGuard.begin(item);
+        var resolved = com.centroid.testautomation.core.CapturedValues.tryResolve(item);
+        ItemGuard.begin(resolved.orElse(item));
+        if (resolved.isEmpty() || resolved.get().isBlank()) {
+            ItemGuard.skipNotPresent("no captured value for " + item);
+        }
     }
 
     /** No data or an error in the status bar skips the rest of this item (every Forms action becomes a no-op). */

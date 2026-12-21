@@ -5,7 +5,7 @@ import com.centroid.testautomation.core.learn.FailureDiagnoser.Category;
 import com.centroid.testautomation.core.learn.FailureDiagnoser.Confidence;
 import com.centroid.testautomation.core.learn.FailureDiagnoser.Diagnosis;
 import com.centroid.testautomation.core.report.SecretMasker;
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

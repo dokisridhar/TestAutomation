@@ -63,6 +63,9 @@ public final class FailureExplainer {
         if (simple.equals("FormsElementNotFoundException")) {
             return "Missing in Oracle Forms (not found on screen in time): " + oneLine(msg);
         }
+        if (simple.equals("TimeoutError") && msg.contains("locator(")) {
+            return explainPlaywrightLocator(msg);
+        }
         if (simple.endsWith("TimeoutException") || simple.endsWith("NoSuchElementException")) {
             Matcher by = BY.matcher(msg);
             if (by.find()) {
@@ -92,6 +95,29 @@ public final class FailureExplainer {
             return "Check failed: " + oneLine(msg);
         }
         return simple + ": " + oneLine(msg);
+    }
+
+    private static final Pattern PW_TIMEOUT = Pattern.compile("Timeout (\\d+)ms exceeded");
+    private static final Pattern PW_LOCATOR = Pattern.compile("locator\\(\"(.*?)\"\\)", Pattern.DOTALL);
+    private static final Pattern PW_TEXT = Pattern.compile("normalize-space\\(\\.\\)=(?:'([^']*)'|\"([^\"]*)\")");
+
+    /** Playwright: {@code Timeout 15000ms exceeded. Call log: - waiting for locator("xpath=...") to be visible}. */
+    private static String explainPlaywrightLocator(String msg) {
+        Matcher secs = PW_TIMEOUT.matcher(msg);
+        String waited = secs.find() ? " after waiting " + (Long.parseLong(secs.group(1)) / 1000) + "s" : "";
+        Matcher loc = PW_LOCATOR.matcher(msg);
+        String selector = loc.find() ? loc.group(1) : "";
+        Matcher text = PW_TEXT.matcher(selector);
+        String last = null;
+        while (text.find()) {
+            last = text.group(1) != null ? text.group(1) : text.group(2);
+        }
+        if (last != null && selector.contains("//a[")) {
+            return "Missing on the page: link '" + last + "' was not visible" + waited + ". "
+                    + loggedInHint("linkText", last);
+        }
+        return "Missing on the page: element " + oneLine(selector) + " was not found or not usable" + waited
+                + ". The page may differ from the recording, or the user may lack access.";
     }
 
     private static String describeLocator(String by, String value) {

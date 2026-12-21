@@ -11,35 +11,29 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
-/** Enforces AGENTS.md rule 2: web, Forms and mobile tiers never import each other's libraries. */
+/** Enforces AGENTS.md rule 2: web and Forms tiers never import each other's libraries. */
 public class PackageBoundaryTest {
 
     private static final Path MAIN = Path.of("src/main/java/com/centroid/testautomation");
 
     @Test
     public void webTierDoesNotImportSikuliOrAppium() throws IOException {
-        assertNoImports("pages/web", "org.sikuli", "io.appium");
-        assertNoImports("core/web", "org.sikuli", "io.appium");
+        assertNoImports("pages/web", "org.sikuli", "org.openqa.selenium.WebDriver");
+        assertNoImports("core/web", "org.sikuli", "org.openqa.selenium.WebDriver");
     }
 
     @Test
     public void formsTierDoesNotImportSeleniumOrAppium() throws IOException {
-        assertNoImports("pages/forms", "org.openqa.selenium", "io.appium");
-        assertNoImports("core/forms", "org.openqa.selenium", "io.appium");
+        assertNoImports("pages/forms", "org.openqa.selenium", "com.microsoft.playwright");
+        assertNoImports("core/forms", "org.openqa.selenium", "com.microsoft.playwright");
     }
 
     @Test
-    public void mobileTierDoesNotImportSikuli() throws IOException {
-        assertNoImports("pages/mobile", "org.sikuli");
-        assertNoImports("core/mobile", "org.sikuli");
-    }
-
-    @Test
-    public void guiAndToolingStayOutOfTheDesktopAndMobileTiers() throws IOException {
-        assertNoImports("ui", "org.sikuli", "io.appium", "org.openqa.selenium.WebDriver", "com.centroid.testautomation.pages");
-        assertNoImports("core/run", "org.sikuli", "io.appium", "org.openqa.selenium.WebDriver");
-        assertNoImports("core/record", "org.sikuli", "io.appium");
-        assertNoImports("core/learn", "org.sikuli", "io.appium", "org.openqa");
+    public void guiAndToolingStayOutOfTheDesktopTier() throws IOException {
+        assertNoImports("ui", "org.sikuli", "com.microsoft.playwright", "com.centroid.testautomation.pages");
+        assertNoImports("core/run", "org.sikuli", "com.microsoft.playwright");
+        assertNoImports("core/record", "org.sikuli");
+        assertNoImports("core/learn", "org.sikuli", "org.openqa", "com.microsoft.playwright");
     }
 
     private static void assertNoImports(String dir, String... forbidden) throws IOException {

@@ -23,4 +23,7 @@ public interface RecordedFormsFlow {
     void press(String keyName);
 
     void clearField();
+
+    /** Reads the field (the focused one when {@code label} is blank) and keeps it as {@code name} for the report. */
+    String capture(String window, String label, String name);
 }

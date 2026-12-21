@@ -7,7 +7,9 @@ package com.centroid.testautomation.core.record;
  */
 public record Action(Type type, String source, String window, String label, String value, String locator, boolean secret) {
 
-    public enum Type { LOGIN, SELECT, ENTER, CHOOSE, PRESS, OPEN_FORMS, UNMATCHED, MENU }
+    public enum Type { LOGIN, SELECT, ENTER, CHOOSE, PRESS, OPEN_FORMS, UNMATCHED, MENU, CAPTURE, LOGIC }
+    // LOGIC: value = a complete step written as is (a condition, exit or message capture); source is not used
+    // CAPTURE: label = field label (blank = the focused field), value = the name the value is kept under
 
     public boolean isForms() {
         return RecordedEvent.FORMS.equals(source);

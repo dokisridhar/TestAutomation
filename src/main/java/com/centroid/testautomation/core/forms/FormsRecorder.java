@@ -95,6 +95,22 @@ public final class FormsRecorder {
         return parse(lines);
     }
 
+    /**
+     * The Forms field that has the keyboard focus (the highlighted one) as a {@code CAPTUREREQ} event with its window,
+     * label and the text it shows now. Empty when Forms is not attached, no field is focused, or it is a secret field.
+     */
+    public java.util.Optional<RecordedEvent> focusedField() {
+        if (!started) {
+            return java.util.Optional.empty();
+        }
+        return client.snapshot().flatMap(snap -> snap.elements().stream()
+                        .filter(e -> e.focused() && ("FIELD".equals(e.kind()) || "LIST".equals(e.kind())))
+                        .findFirst())
+                .filter(e -> !SecretLabels.looksSecret(e.label() == null ? "" : e.label()))
+                .map(e -> new RecordedEvent(System.currentTimeMillis(), RecordedEvent.FORMS, "CAPTUREREQ", "FIELD", e.window(),
+                        e.label() == null ? "" : e.label().trim(), e.text() == null ? "" : e.text().trim(), ""));
+    }
+
     /** Screen bounds of the main Forms window (x, y, w, h), or empty; used to turn a recorded position into a screen point. */
     public java.util.Optional<int[]> windowBounds() {
         return started ? client.windowBounds() : java.util.Optional.empty();

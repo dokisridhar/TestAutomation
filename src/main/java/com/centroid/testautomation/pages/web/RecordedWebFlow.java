@@ -13,4 +13,9 @@ public interface RecordedWebFlow {
     void enterSecret(String label, String secret);
 
     void choose(String label, String visibleText);
+
+    /** Reads the field (the focused one when {@code label} is blank) and keeps it as {@code name} for the report. */
+    default void capture(String label, String name) {
+        throw new UnsupportedOperationException("This page object was generated before value capture existed. Re-generate it from the recording.");
+    }
 }

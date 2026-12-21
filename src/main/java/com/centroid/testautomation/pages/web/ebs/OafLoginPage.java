@@ -14,8 +14,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
-import org.openqa.selenium.By;
-import org.openqa.selenium.WebElement;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.TimeoutError;
 
 import com.centroid.testautomation.core.Waits;
 
@@ -27,7 +27,7 @@ import com.centroid.testautomation.core.Waits;
  */
 public class OafLoginPage extends BaseWebPage implements AppLoginPage {
 
-    private static final By DEFAULT_LOGIN_ERROR = By.cssSelector(".OraErrorText, .errorText, [role='alert']");
+    private static final String DEFAULT_LOGIN_ERROR = css(".OraErrorText, .errorText, [role='alert']");
 
     private String currentResponsibility;
     private String lastFunctionPath;
@@ -54,7 +54,7 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
         if (!DriverManager.reuseEnabled() && config.get("reuse.oaf.debugger.address", "").isBlank()) {
             return false;
         }
-        if (!DriverManager.selectInstanceWindow(driver)) {
+        if (!DriverManager.selectInstanceWindow()) {
             return false;
         }
         String base = config.getRequired("app.base.url").replaceAll("/+$", "");
@@ -90,21 +90,17 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
     }
 
     public Optional<String> loginErrorMessage() {
-        return findAll(DEFAULT_LOGIN_ERROR).stream()
-                .filter(WebElement::isDisplayed)
-                .map(WebElement::getText)
-                .filter(t -> !t.isBlank())
-                .findFirst();
+        return firstVisibleText(DEFAULT_LOGIN_ERROR);
     }
 
     /** Expands a responsibility in the Home Page navigator. */
     public void selectResponsibility(String responsibility) {
         try {
             click(linkWithText(responsibility), "responsibility '" + responsibility + "'");
-        } catch (org.openqa.selenium.TimeoutException e) {
+        } catch (TimeoutError e) {
             String firstWord = responsibility.split("[\\s,]")[0];
-            List<String> similar = findAll(By.xpath("//a[contains(., " + xpathLiteral(firstWord) + ")]")).stream()
-                    .map(WebElement::getText)
+            List<String> similar = findAll(xpath("//a[contains(., " + xpathLiteral(firstWord) + ")]")).stream()
+                    .map(Locator::innerText)
                     .map(String::trim)
                     .filter(s -> !s.isEmpty())
                     .distinct()
@@ -222,7 +218,7 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
                 // A folder opened by an earlier attempt is a toggle: clicking it again would collapse it.
                 List<String> withNext = new ArrayList<>(chain);
                 withNext.add(segments.get(i + 1));
-                if (findAll(menuPath(withNext)).stream().anyMatch(WebElement::isDisplayed)) {
+                if (anyVisible(menuPath(withNext))) {
                     log.debug("Menu '{}' already expanded - not clicking it again", segment);
                     continue;
                 }
@@ -240,7 +236,7 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
 
     /** Clicks the Home Page "Logout" link and waits for the login page. Safe to call when already logged out. */
     public void logout() {
-        By logout = By.cssSelector(config.get("oaf.logout.selector",
+        String logout = css(config.get("oaf.logout.selector",
                 "a[href*='OALogout'], a[href*='logout' i], a[title='Logout'], a#Logout"));
         if (isDisplayed(logout, Duration.ofSeconds(config.getInt("oaf.logout.wait.seconds", 5)))) {
             click(logout, "Logout");
@@ -259,20 +255,20 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
         return launchFunction(functionName);
     }
 
-    private static By linkWithText(String text) {
-        return By.xpath("(//a[normalize-space(.)=" + xpathLiteral(text) + "])[1]");
+    private static String linkWithText(String text) {
+        return xpath("(//a[normalize-space(.)=" + xpathLiteral(text) + "])[1]");
     }
 
-    private By usernameLocator() {
-        return By.cssSelector(config.get("oaf.login.username.selector", "#usernameField"));
+    private String usernameLocator() {
+        return css(config.get("oaf.login.username.selector", "#usernameField"));
     }
 
-    private By passwordLocator() {
-        return By.cssSelector(config.get("oaf.login.password.selector", "#passwordField"));
+    private String passwordLocator() {
+        return css(config.get("oaf.login.password.selector", "#passwordField"));
     }
 
-    private By submitLocator() {
-        return By.cssSelector(config.get("oaf.login.submit.selector",
+    private String submitLocator() {
+        return css(config.get("oaf.login.submit.selector",
                 "#SubmitButton, button[type='submit'], input[type='submit'], "
                         + "button.OraButton[onclick*='submitCredentials'], button[message='FND_SSO_LOGIN']"));
     }
@@ -282,12 +278,12 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
      * after the responsibility, then the first after that, and so on. Prevents matching an identically named
      * function under a different responsibility or sub-menu.
      */
-    public static By menuPath(List<String> chain) {
-        StringBuilder xpath = new StringBuilder("(//a[normalize-space(.)=").append(xpathLiteral(chain.get(0))).append("])[1]");
+    public static String menuPath(List<String> chain) {
+        StringBuilder path = new StringBuilder("(//a[normalize-space(.)=").append(xpathLiteral(chain.get(0))).append("])[1]");
         for (String segment : chain.subList(1, chain.size())) {
-            xpath.append("/following::a[normalize-space(.)=").append(xpathLiteral(segment)).append("][1]");
+            path.append("/following::a[normalize-space(.)=").append(xpathLiteral(segment)).append("][1]");
         }
-        return By.xpath(xpath.toString());
+        return xpath(path.toString());
     }
 
     public static String xpathLiteral(String value) {

@@ -128,11 +128,13 @@ public final class Rerecord {
             case CHOOSE -> "Choose";
             case PRESS -> "Press";
             case OPEN_FORMS -> "Wait for the Forms window (Java prompts accepted)";
+            case LOGIC -> a.value();
+            case CAPTURE -> "Capture " + (a.label().isBlank() ? "the focused field" : "the " + a.label() + " field") + " as {" + a.value() + "}";
             case MENU -> "Choose Forms menu " + a.label() + " (key or menu clicks, chosen by OS)";
             case UNMATCHED -> "Click an unnamed Forms control by position";
         };
-        String target = a.type() == Action.Type.LOGIN ? "" : !a.label().isBlank() ? a.label() : "";
-        String value = a.type() == Action.Type.LOGIN ? "" : a.secret() ? "(secret)" : a.value();
+        String target = a.type() == Action.Type.LOGIN || a.type() == Action.Type.CAPTURE || a.type() == Action.Type.LOGIC ? "" : !a.label().isBlank() ? a.label() : "";
+        String value = a.type() == Action.Type.LOGIN || a.type() == Action.Type.CAPTURE || a.type() == Action.Type.LOGIC ? "" : a.secret() ? "(secret)" : a.value();
         return (what + " " + target + (value.isBlank() ? "" : " = " + value)).trim()
                 + (a.window().isBlank() ? "" : "   [" + a.window() + "]");
     }

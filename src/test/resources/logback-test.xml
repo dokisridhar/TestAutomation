@@ -36,7 +36,7 @@
     </appender>
 
     <logger name="com.centroid.testautomation" level="DEBUG"/>
-    <logger name="org.openqa.selenium" level="WARN"/>
+    <logger name="com.microsoft.playwright" level="WARN"/>
 
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>

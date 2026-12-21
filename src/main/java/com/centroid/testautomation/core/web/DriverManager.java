@@ -3,6 +3,14 @@ package com.centroid.testautomation.core.web;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.Waits;
 
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Download;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.PlaywrightException;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -10,12 +18,13 @@ import java.net.Socket;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,33 +32,43 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
-import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.WebDriverException;
-import org.openqa.selenium.chrome.ChromeDriver;
-import org.openqa.selenium.chrome.ChromeOptions;
-import org.openqa.selenium.chromium.ChromiumOptions;
-import org.openqa.selenium.edge.EdgeDriver;
-import org.openqa.selenium.edge.EdgeOptions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * WebDriver factory and lifecycle manager (one driver per thread).
+ * Playwright browser factory and lifecycle manager (one browser session per thread).
  *
- * <p>Chrome/Edge are configured to save {@code .jnlp} files silently into {@code downloads.dir}:
- * no "Save as" prompt, no "This type of file can harm your computer" hold.
+ * <p>Uses the installed Chrome or Edge ({@code browser=chrome|edge}, Playwright "channel"), so no browser download
+ * is needed and {@code jnlps://} links reach the OS protocol handler. Chrome is started with a fresh profile whose
+ * preferences allow {@code .jnlp} files and the {@code jnlp(s)} protocol for the EBS origin. Every download is
+ * saved into {@code downloads.dir} (see {@link #saveDownload}), which is the contract with the Forms tier.
  */
 public final class DriverManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverManager.class);
-    private static final ThreadLocal<WebDriver> DRIVER = new ThreadLocal<>();
+    private static final ThreadLocal<Session> SESSION = new ThreadLocal<>();
     private static final List<String> PARTIAL_DOWNLOAD_SUFFIXES = List.of(".crdownload", ".tmp", ".partial");
 
-    /** Every driver this JVM created, so a shutdown hook can stop them (the ThreadLocal is not visible there). */
-    private static final Set<WebDriver> ALL_DRIVERS = ConcurrentHashMap.newKeySet();
-    /** Drivers attached to a browser that was already open; their browser is never closed by the framework. */
-    private static final Set<WebDriver> ATTACHED = ConcurrentHashMap.newKeySet();
+    /** Every session this JVM created, so a shutdown hook can stop them (the ThreadLocal is not visible there). */
+    private static final Set<Session> ALL_SESSIONS = ConcurrentHashMap.newKeySet();
     private static volatile boolean shutdownHookRegistered;
+
+    /** One Playwright connection, its browser context and the page the tests currently drive. */
+    private static final class Session {
+        final Playwright playwright;
+        final Browser browser; // null for a persistent (launched) context
+        final BrowserContext context;
+        final boolean attached;
+        volatile Page page;
+
+        Session(Playwright playwright, Browser browser, BrowserContext context, Page page, boolean attached) {
+            this.playwright = playwright;
+            this.browser = browser;
+            this.context = context;
+            this.page = page;
+            this.attached = attached;
+        }
+    }
 
     private DriverManager() {
     }
@@ -64,7 +83,7 @@ public final class DriverManager {
      * to force a clean slate (e.g. after a failure).
      */
     public static void releaseDriver() {
-        if (reuseEnabled() && DRIVER.get() != null) {
+        if (reuseEnabled() && SESSION.get() != null) {
             LOG.info("reuse.oaf.session=true - keeping the browser open for the next scenario");
             return;
         }
@@ -72,69 +91,97 @@ public final class DriverManager {
     }
 
     /**
-     * Brings the browser tab/window showing the configured application instance ({@code app.base.url} origin) to the
-     * front. Returns {@code false} when no open tab belongs to that instance.
+     * Brings the browser tab showing the configured application instance ({@code app.base.url} origin) to the
+     * front and makes it the page the tests drive. Returns {@code false} when no open tab belongs to that instance.
      */
-    public static boolean selectInstanceWindow(WebDriver driver) {
+    public static boolean selectInstanceWindow() {
         Optional<String> origin = configuredOrigin();
-        if (origin.isEmpty()) {
+        Session session = SESSION.get();
+        if (origin.isEmpty() || session == null) {
             return false;
         }
         try {
-            String current = driver.getWindowHandle();
-            List<String> handles = new java.util.ArrayList<>(driver.getWindowHandles());
-            handles.remove(current);
-            handles.add(0, current);
-            for (String handle : handles) {
-                driver.switchTo().window(handle);
-                String url = driver.getCurrentUrl();
+            List<Page> pages = new ArrayList<>(session.context.pages());
+            pages.remove(session.page);
+            pages.add(0, session.page);
+            for (Page candidate : pages) {
+                if (candidate.isClosed()) {
+                    continue;
+                }
+                String url = candidate.url();
                 if (url != null && url.regionMatches(true, 0, origin.get(), 0, origin.get().length())) {
+                    session.page = candidate;
+                    candidate.bringToFront();
                     LOG.info("Reusing open browser window for {} ({})", origin.get(), url);
                     return true;
                 }
             }
-            driver.switchTo().window(current);
-        } catch (WebDriverException e) {
+        } catch (PlaywrightException e) {
             LOG.debug("Could not inspect open browser windows: {}", e.getMessage());
         }
         return false;
     }
 
-    public static WebDriver getDriver() {
-        WebDriver driver = DRIVER.get();
-        if (driver == null) {
-            driver = createDriver();
-            DRIVER.set(driver);
+    /** The page the tests drive; starts the browser on first use. */
+    public static Page getPage() {
+        Session session = SESSION.get();
+        if (session == null) {
+            session = createSession();
+            SESSION.set(session);
         }
-        return driver;
+        if (session.page == null || session.page.isClosed()) {
+            session.page = firstOpenPage(session.context).orElseGet(session.context::newPage);
+        }
+        return session.page;
     }
 
     public static boolean hasActiveDriver() {
-        return DRIVER.get() != null;
+        return SESSION.get() != null;
     }
 
-    public static Optional<WebDriver> activeDriver() {
-        return Optional.ofNullable(DRIVER.get());
+    /** True while the browser still has at least one open tab (it is false once the person closed the window). */
+    public static boolean hasOpenPage() {
+        Session session = SESSION.get();
+        return session != null && session.context.pages().stream().anyMatch(p -> !p.isClosed());
+    }
+
+    public static Optional<Page> activePage() {
+        Session session = SESSION.get();
+        if (session == null || session.page == null || session.page.isClosed()) {
+            return Optional.empty();
+        }
+        return Optional.of(session.page);
     }
 
     public static void quitDriver() {
-        WebDriver driver = DRIVER.get();
-        if (driver == null) {
+        Session session = SESSION.get();
+        if (session == null) {
             return;
         }
-        if (ATTACHED.contains(driver)) {
+        SESSION.remove();
+        ALL_SESSIONS.remove(session);
+        if (session.attached) {
             // The user's own browser: detach, never close it.
             LOG.info("Detaching from the attached browser (left open)");
-            DRIVER.remove();
-            return;
+        }
+        close(session);
+    }
+
+    private static void close(Session session) {
+        try {
+            if (!session.attached) {
+                session.context.close();
+                if (session.browser != null) {
+                    session.browser.close();
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Error while closing the browser: {}", e.getMessage());
         }
         try {
-            ALL_DRIVERS.remove(driver);
-            driver.quit();
+            session.playwright.close();
         } catch (RuntimeException e) {
-            LOG.warn("Error while quitting WebDriver: {}", e.getMessage());
-        } finally {
-            DRIVER.remove();
+            LOG.debug("Error while closing Playwright: {}", e.getMessage());
         }
     }
 
@@ -205,16 +252,20 @@ public final class DriverManager {
         return stable ? newest : Optional.empty();
     }
 
-    private static WebDriver createDriver() {
-        WebDriver driver = tryAttach();
-        if (driver == null) {
-            driver = launchDriver();
+    private static Session createSession() {
+        Session session = tryAttach();
+        if (session == null) {
+            session = launch();
         }
-        if (!ATTACHED.contains(driver)) {
-            ALL_DRIVERS.add(driver);
-            registerShutdownHook();
+        if (!session.attached) {
+            ALL_SESSIONS.add(session);
         }
-        return driver;
+        registerShutdownHook();
+        return session;
+    }
+
+    private static Optional<Page> firstOpenPage(BrowserContext context) {
+        return context.pages().stream().filter(p -> !p.isClosed()).findFirst();
     }
 
     /**
@@ -222,7 +273,7 @@ public final class DriverManager {
      * open with {@code --remote-debugging-port}, so the run reuses its tabs and login.
      * Returns {@code null} when not configured or nothing is listening there.
      */
-    private static WebDriver tryAttach() {
+    private static Session tryAttach() {
         ConfigManager config = ConfigManager.getInstance();
         String address = config.get("reuse.oaf.debugger.address", "").trim();
         if (address.isEmpty()) {
@@ -233,37 +284,32 @@ public final class DriverManager {
                     + "--remote-debugging-port={}", address, address.substring(address.lastIndexOf(':') + 1));
             return null;
         }
-        String browser = config.get("browser", "chrome").toLowerCase(Locale.ROOT);
+        Playwright playwright = null;
         try {
-            WebDriver driver;
-            if (browser.equals("edge")) {
-                EdgeOptions options = new EdgeOptions();
-                options.setExperimentalOption("debuggerAddress", address);
-                driver = new EdgeDriver(options);
-            } else {
-                ChromeOptions options = new ChromeOptions();
-                options.setExperimentalOption("debuggerAddress", address);
-                driver = new ChromeDriver(options);
-            }
-            ATTACHED.add(driver);
-            driver.manage().timeouts().pageLoadTimeout(Duration.ofSeconds(config.getInt("web.pageload.timeout.seconds", 60)));
-            applyDownloadDirectory(driver);
-            LOG.info("Attached to the already-open {} on {}", browser, address);
-            return driver;
-        } catch (WebDriverException e) {
+            playwright = Playwright.create();
+            Browser browser = playwright.chromium().connectOverCDP("http://" + address);
+            BrowserContext context = browser.contexts().isEmpty() ? browser.newContext() : browser.contexts().get(0);
+            context.setDefaultTimeout(timeoutMillis(config));
+            context.setDefaultNavigationTimeout(config.getInt("web.pageload.timeout.seconds", 60) * 1000.0);
+            registerDownloadHandler(context);
+            Page page = firstOpenPage(context).orElseGet(context::newPage);
+            LOG.info("Attached to the already-open {} on {}", config.get("browser", "chrome"), address);
+            return new Session(playwright, browser, context, page, true);
+        } catch (RuntimeException e) {
             LOG.warn("Could not attach to the browser on {} ({}); starting a new one", address, firstLine(e.getMessage()));
+            if (playwright != null) {
+                try {
+                    playwright.close();
+                } catch (RuntimeException ignored) {
+                    // nothing to release
+                }
+            }
             return null;
         }
     }
 
-    /** An attached browser keeps its own prefs, so point JNLP downloads at {@code downloads.dir} through CDP. */
-    private static void applyDownloadDirectory(WebDriver driver) {
-        try {
-            ((org.openqa.selenium.chromium.ChromiumDriver) driver).executeCdpCommand("Browser.setDownloadBehavior",
-                    Map.of("behavior", "allow", "downloadPath", downloadDirectory().toAbsolutePath().toString()));
-        } catch (RuntimeException e) {
-            LOG.warn("Could not set the download directory on the attached browser: {}", firstLine(e.getMessage()));
-        }
+    private static double timeoutMillis(ConfigManager config) {
+        return config.getInt("web.timeout.seconds", 15) * 1000.0;
     }
 
     private static boolean isListening(String address) {
@@ -289,73 +335,148 @@ public final class DriverManager {
         }
         shutdownHookRegistered = true;
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            for (WebDriver d : ALL_DRIVERS) {
+            for (Session s : ALL_SESSIONS) {
                 try {
-                    d.quit();
+                    close(s);
                 } catch (RuntimeException e) {
-                    LOG.debug("Shutdown: could not quit WebDriver: {}", e.getMessage());
+                    LOG.debug("Shutdown: could not close the browser: {}", e.getMessage());
                 }
             }
-        }, "webdriver-shutdown"));
+        }, "playwright-shutdown"));
     }
 
-    private static WebDriver launchDriver() {
+    private static Session launch() {
         ConfigManager config = ConfigManager.getInstance();
         String browser = config.get("browser", "chrome").toLowerCase(Locale.ROOT);
         boolean headless = config.getBoolean("browser.headless", false);
         boolean acceptInsecureCerts = config.getBoolean("browser.accept.insecure.certs", true);
         Path downloads = downloadDirectory();
-
-        WebDriver driver = switch (browser) {
-            case "chrome" -> new ChromeDriver(configure(new ChromeOptions(), downloads, headless, acceptInsecureCerts));
-            case "edge" -> new EdgeDriver(configure(new EdgeOptions(), downloads, headless, acceptInsecureCerts));
+        String channel = switch (browser) {
+            case "chrome" -> "chrome";
+            case "edge" -> "msedge";
             default -> throw new IllegalStateException("Unsupported browser '" + browser + "'. Use chrome or edge.");
         };
-        driver.manage().timeouts().pageLoadTimeout(Duration.ofSeconds(config.getInt("web.pageload.timeout.seconds", 60)));
-        if (!headless) {
-            driver.manage().window().maximize();
-        }
-        LOG.info("Started {} (headless={}, acceptInsecureCerts={}) with downloads -> {}",
-                browser, headless, acceptInsecureCerts, downloads);
-        return driver;
-    }
 
-    private static <T extends ChromiumOptions<T>> T configure(
-            T options, Path downloadDir, boolean headless, boolean acceptInsecureCerts) {
-        Map<String, Object> prefs = new HashMap<>();
-        prefs.put("download.default_directory", downloadDir.toString());
-        prefs.put("download.prompt_for_download", false);
-        prefs.put("download.directory_upgrade", true);
-        // 0 = allow all downloads (JNLP is otherwise classified as a potentially dangerous file type).
-        prefs.put("download_restrictions", 0);
-        // Counter-intuitive but verified: with Safe Browsing disabled Chrome parks .jnlp as
-        // "Unconfirmed *.crdownload"; enabled + download protection off saves it without a prompt.
-        prefs.put("safebrowsing.enabled", true);
-        prefs.put("safebrowsing.disable_download_protection", true);
-        prefs.put("profile.default_content_setting_values.automatic_downloads", 1);
-        prefs.put("credentials_enable_service", false);
-        prefs.put("profile.password_manager_enabled", false);
-        configuredOrigin().ifPresent(origin -> prefs.put(
-                "protocol_handler.allowed_origin_protocol_pairs",
-                Map.of(origin, Map.of("jnlp", true, "jnlps", true))));
-        options.setExperimentalOption("prefs", prefs);
-
-        if (acceptInsecureCerts) {
-            options.setAcceptInsecureCerts(true);
-            options.addArguments("--ignore-certificate-errors");
-        }
-
-        options.addArguments(
+        Path profile = freshProfile(downloads);
+        List<String> args = new ArrayList<>(List.of(
                 "--safebrowsing-disable-download-protection",
                 "--disable-features=DownloadBubble,DownloadBubbleV2,InsecureDownloadWarnings",
                 "--no-first-run",
                 "--no-default-browser-check",
-                "--disable-search-engine-choice-screen",
-                "--window-size=1920,1080");
-        if (headless) {
-            options.addArguments("--headless=new");
+                "--disable-search-engine-choice-screen"));
+        if (acceptInsecureCerts) {
+            args.add("--ignore-certificate-errors");
         }
-        return options;
+        if (!headless) {
+            args.add("--start-maximized");
+        }
+        BrowserType.LaunchPersistentContextOptions options = new BrowserType.LaunchPersistentContextOptions()
+                .setChannel(channel)
+                .setHeadless(headless)
+                .setArgs(args)
+                .setAcceptDownloads(true)
+                .setIgnoreHTTPSErrors(acceptInsecureCerts)
+                // A real window size (not the 1280x720 emulation) so the page uses the whole maximized window.
+                .setViewportSize(headless ? new com.microsoft.playwright.options.ViewportSize(1920, 1080) : null)
+                .setIgnoreDefaultArgs(List.of("--enable-automation"));
+        Playwright playwright = Playwright.create();
+        try {
+            BrowserContext context = playwright.chromium().launchPersistentContext(profile, options);
+            context.setDefaultTimeout(timeoutMillis(config));
+            context.setDefaultNavigationTimeout(config.getInt("web.pageload.timeout.seconds", 60) * 1000.0);
+            registerDownloadHandler(context);
+            Page page = firstOpenPage(context).orElseGet(context::newPage);
+            LOG.info("Started {} via Playwright (headless={}, acceptInsecureCerts={}) with downloads -> {}",
+                    browser, headless, acceptInsecureCerts, downloads);
+            return new Session(playwright, null, context, page, false);
+        } catch (RuntimeException e) {
+            playwright.close();
+            throw new IllegalStateException("Could not start " + browser + " through Playwright: " + firstLine(e.getMessage())
+                    + ". Install " + (browser.equals("edge") ? "Microsoft Edge" : "Google Chrome")
+                    + " or set browser=chrome|edge.", e);
+        }
+    }
+
+    /**
+     * Playwright keeps downloads in a private temp folder; copy each one into {@code downloads.dir} under its
+     * suggested name. It is written as {@code .tmp} first and renamed, so the JNLP poller never sees a partial file.
+     */
+    private static void registerDownloadHandler(BrowserContext context) {
+        context.onPage(page -> page.onDownload(DriverManager::saveDownload));
+        context.pages().forEach(page -> page.onDownload(DriverManager::saveDownload));
+    }
+
+    private static void saveDownload(Download download) {
+        try {
+            Path dir = downloadDirectory();
+            String name = download.suggestedFilename();
+            if (name == null || name.isBlank()) {
+                name = "download-" + System.currentTimeMillis();
+            }
+            Path target = dir.resolve(Path.of(name).getFileName().toString());
+            Path partial = dir.resolve(target.getFileName() + ".tmp");
+            download.saveAs(partial);
+            Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            LOG.info("Browser download saved: {}", target);
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Could not save the browser download: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * A new, empty Chrome profile whose preferences let {@code .jnlp} files download without a prompt or a
+     * "dangerous file" hold, and allow the {@code jnlp}/{@code jnlps} protocols for the EBS origin.
+     */
+    private static Path freshProfile(Path downloadDir) {
+        try {
+            Path profile = ConfigManager.getInstance().getPath("browser.profile.dir", "target/browser-profile");
+            if (Files.isDirectory(profile)) {
+                try (Stream<Path> walk = Files.walk(profile)) {
+                    walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                }
+            }
+            Path defaults = profile.resolve("Default");
+            Files.createDirectories(defaults);
+            Files.writeString(defaults.resolve("Preferences"), preferencesJson(downloadDir));
+            return profile.toAbsolutePath();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot prepare the browser profile", e);
+        }
+    }
+
+    static String preferencesJson(Path downloadDir) {
+        com.google.gson.JsonObject root = new com.google.gson.JsonObject();
+        com.google.gson.JsonObject download = new com.google.gson.JsonObject();
+        download.addProperty("default_directory", downloadDir.toAbsolutePath().toString());
+        download.addProperty("prompt_for_download", false);
+        download.addProperty("directory_upgrade", true);
+        // 0 = allow all downloads (JNLP is otherwise classified as a potentially dangerous file type).
+        download.addProperty("download_restrictions", 0);
+        root.add("download", download);
+        // Verified with Selenium/Chrome: with Safe Browsing disabled Chrome parks .jnlp as "Unconfirmed *.crdownload";
+        // enabled + download protection off saves it without a prompt.
+        com.google.gson.JsonObject safe = new com.google.gson.JsonObject();
+        safe.addProperty("enabled", true);
+        safe.addProperty("disable_download_protection", true);
+        root.add("safebrowsing", safe);
+        com.google.gson.JsonObject profile = new com.google.gson.JsonObject();
+        com.google.gson.JsonObject content = new com.google.gson.JsonObject();
+        content.addProperty("automatic_downloads", 1);
+        profile.add("default_content_setting_values", content);
+        profile.addProperty("password_manager_enabled", false);
+        root.add("profile", profile);
+        root.addProperty("credentials_enable_service", false);
+        configuredOrigin().ifPresent(origin -> {
+            com.google.gson.JsonObject pair = new com.google.gson.JsonObject();
+            pair.addProperty("jnlp", true);
+            pair.addProperty("jnlps", true);
+            com.google.gson.JsonObject pairs = new com.google.gson.JsonObject();
+            pairs.add(origin, pair);
+            com.google.gson.JsonObject handler = new com.google.gson.JsonObject();
+            handler.add("allowed_origin_protocol_pairs", pairs);
+            root.add("protocol_handler", handler);
+        });
+        return root.toString();
     }
 
     private static Optional<String> configuredOrigin() {

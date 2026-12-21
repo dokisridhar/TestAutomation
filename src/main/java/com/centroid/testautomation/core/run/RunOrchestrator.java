@@ -34,9 +34,14 @@ public final class RunOrchestrator {
     }
 
     public RunSummary execute(RunRequest request, RunListener listener) throws IOException {
+        return execute(request, listener, Optional.empty());
+    }
+
+    /** @param firstRerunFile when set, the first attempt runs only the scenarios listed there (a rerun the user chose) */
+    public RunSummary execute(RunRequest request, RunListener listener, Optional<Path> firstRerunFile) throws IOException {
         RetryPolicy policy = new RetryPolicy();
         List<AttemptResult> attempts = new ArrayList<>();
-        Optional<Path> rerunFile = Optional.empty();
+        Optional<Path> rerunFile = firstRerunFile;
         List<FailureRecord> stillFailing = List.of();
         listener.onEvent(new RunEvent(RunEvent.Type.STARTED, "Run started: " + request.tags()));
         while (true) {
@@ -78,6 +83,10 @@ public final class RunOrchestrator {
     }
 
     private Path writeRerunFile(int attempt, List<FailureRecord> failures) throws IOException {
+        return writeRerunFile(workDir, attempt, failures);
+    }
+
+    public static Path writeRerunFile(Path workDir, int attempt, List<FailureRecord> failures) throws IOException {
         Files.createDirectories(workDir);
         Path file = workDir.resolve("rerun-" + attempt + ".txt");
         Files.write(file, failures.stream().map(FailureRecord::location).distinct().toList(), StandardCharsets.UTF_8);

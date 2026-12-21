@@ -7,7 +7,6 @@ import com.centroid.testautomation.core.forms.FormsStatusWarnings;
 import com.centroid.testautomation.core.forms.ItemGuard;
 import com.centroid.testautomation.core.forms.JnlpLauncher;
 import com.centroid.testautomation.core.forms.SikuliManager;
-import com.centroid.testautomation.core.mobile.MobileDriverManager;
 import com.centroid.testautomation.core.report.AuditScreenshotManager;
 import com.centroid.testautomation.core.record.RecordingOverlay;
 import com.centroid.testautomation.core.web.DriverManager;
@@ -17,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
+import com.centroid.testautomation.core.CapturedValues;
 import com.centroid.testautomation.core.ScenarioContext;
 
 import io.cucumber.java.After;
@@ -46,6 +46,7 @@ public class Hooks {
         ClickTrace.reset();
         ScenarioContext.start(scenario.getName(), scenario.getId(), scenario::attach);
         FormsStatusWarnings.start();
+        CapturedValues.useScope(CapturedValues.scopeFor(scenario.getSourceTagNames(), String.valueOf(scenario.getUri()), scenario.getId()));
 
         String logFile = ScenarioContext.sanitize(scenario.getName()) + "_"
                 + Integer.toHexString(scenario.getId().hashCode());
@@ -68,6 +69,7 @@ public class Hooks {
         com.centroid.testautomation.core.RunStopSignal.check();
         stepLabel = StepProgressPlugin.nextStepLabel();
         skippingAtStepStart = ItemGuard.skipping();
+        ClickTrace.startStep();
         if (badge != null) {
             badge.updateStatus(stepLabel);
         }
@@ -78,6 +80,10 @@ public class Hooks {
         AuditScreenshotManager.afterStep(scenario.getStatus().name().toLowerCase());
         checkFormsStatusBar();
         markStepForReport(scenario);
+        String clicks = ClickTrace.drainStepJson();
+        if (!clicks.isEmpty()) {
+            scenario.attach(clicks, "application/x-ebs-clicks", "ebs-clicks");
+        }
     }
 
     /**
@@ -103,7 +109,7 @@ public class Hooks {
     }
 
     private static String jsonString(String text) {
-        return new org.openqa.selenium.json.Json().toJson(text == null ? "" : text);
+        return new com.centroid.testautomation.core.Json().toJson(text == null ? "" : text);
     }
 
     /** Every Forms screen is checked: a status bar error/no-records message is a warning with evidence, never a failure. */
@@ -137,6 +143,10 @@ public class Hooks {
                 LOG.info(clickSummary);
                 scenario.attach(ClickTrace.reportJson(), "application/x-ebs-playback", "ebs-playback");
             }
+            if (CapturedValues.any()) {
+                CapturedValues.all().forEach(c -> scenario.log("Captured " + c.name() + " = " + c.value()));
+                scenario.attach(CapturedValues.reportJson(), "application/x-ebs-captured", "ebs-captured");
+            }
             String statusSummary = FormsStatusWarnings.summary();
             if (!statusSummary.isEmpty()) {
                 scenario.log(statusSummary);
@@ -169,6 +179,7 @@ public class Hooks {
             LOG.info("=== END '{}' -> {}", scenario.getName(), scenario.getStatus());
             AuditScreenshotManager.endScenario();
             ScenarioContext.clear();
+            CapturedValues.clear();
             MDC.clear();
         }
     }
@@ -186,7 +197,6 @@ public class Hooks {
 
     private static void cleanupBeforeScenario(Scenario scenario) {
         DriverManager.releaseDriver();
-        MobileDriverManager.quitDriver();
         if (ConfigManager.getInstance().getBoolean("forms.launch.enabled", true)
                 && !scenario.getSourceTagNames().contains("@selftest")) {
             JnlpLauncher.cleanupOrphansUnlessReusable();
@@ -206,7 +216,6 @@ public class Hooks {
         } else {
             DriverManager.releaseDriver();
         }
-        MobileDriverManager.quitDriver();
     }
 
     private void closeFormsGracefully() {

@@ -2,7 +2,7 @@ package com.centroid.testautomation.core.ai;
 
 import com.centroid.testautomation.core.config.ConfigManager;
 
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

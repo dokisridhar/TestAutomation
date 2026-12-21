@@ -117,4 +117,13 @@ public class ParameterizerTest {
         assertTrue(out.indexOf("skips the rest") < out.indexOf("click more"), out);
         assertEquals(2, Parameterizer.addChecks(out, 2, 2).split("begins item", -1).length - 1);
     }
+
+    @Test
+    void capturedValueItemsAreWrappedSoEmptySlotsSkip() {
+        String feature = "Feature: f\n  Scenario: s\n    When the user enters \"X\" in the \"Q\" field\n    And the user selects \"Go\"";
+        String out = Parameterizer.rewrite(feature, 2, 1, 2, "X", "item", List.of("{po[1]}", "{po[2]}"), Parameterizer.Mode.SESSION);
+        assertEquals(2, out.split("begins item \"\\{po\\[", -1).length - 1, out);
+        assertEquals(2, out.split("finishes the item", -1).length - 1, out);
+        org.junit.jupiter.api.Assertions.assertFalse(out.contains("skips the rest of the item"), out);
+    }
 }

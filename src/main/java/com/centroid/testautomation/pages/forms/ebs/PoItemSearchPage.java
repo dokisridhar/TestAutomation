@@ -186,7 +186,7 @@ public class PoItemSearchPage extends BaseFormsPage {
                     sikuli.pollInterval(),
                     () -> agent.snapshot().filter(s -> isSelectedInNavigator(s, functionName)).orElse(null));
             return true;
-        } catch (org.openqa.selenium.TimeoutException e) {
+        } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
             return false;
         }
     }
@@ -234,7 +234,7 @@ public class PoItemSearchPage extends BaseFormsPage {
                 Waits.until("Item Search windows to close after F4 (Forms agent)",
                         Duration.ofSeconds(formsTimeout()), sikuli.pollInterval(),
                         () -> agent.snapshot().filter(s -> !s.windows().equals(before)).orElse(null));
-            } catch (org.openqa.selenium.TimeoutException e) {
+            } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
                 log.warn("Forms windows did not change after F4 ({}); re-checking", e.getMessage());
             }
         }
@@ -331,11 +331,11 @@ public class PoItemSearchPage extends BaseFormsPage {
                                             .map(r -> r.y() == lovRowIndex(s, orgCode)).orElse(false)
                                             || !s.hasWindow(ORGANIZATIONS_WINDOW_TITLE))
                                     .orElse(null));
-                } catch (org.openqa.selenium.TimeoutException e) {
+                } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
                     log.warn("LOV highlight did not reach row {} (round {}/{})", expected, round, maxRounds);
                 }
             }
-        } catch (org.openqa.selenium.TimeoutException e) {
+        } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
             log.warn("Keyboard LOV selection of {} could not be confirmed ({}); falling back to clicking OK",
                     orgCode, e.getMessage());
             agent.snapshot().ifPresent(s -> log.warn("Forms agent saw windows {} and {} list row(s): {}", s.windows(),
@@ -475,7 +475,7 @@ public class PoItemSearchPage extends BaseFormsPage {
                             .filter(s -> s.hasWindow(RESULTS_WINDOW_TITLE)
                                     && !s.values(RESULTS_WINDOW_TITLE, ITEM_FIELD_LABEL).isEmpty())
                             .orElse(null));
-        } catch (org.openqa.selenium.TimeoutException e) {
+        } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
             log.warn("Forms agent saw no Item Search results ({}); falling back to OCR", e.getMessage());
             return Optional.empty();
         }

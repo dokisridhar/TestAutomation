@@ -32,6 +32,7 @@ public final class RecordingOverlay implements AutoCloseable {
     private final String position;
     private volatile String status = "";
     private final Runnable onStop;
+    private Runnable onCapture;
     private JButton stopButton;
 
     private RecordingOverlay(String name, boolean playback, String position, Runnable onStop) {
@@ -70,6 +71,65 @@ public final class RecordingOverlay implements AutoCloseable {
         return show(name, null);
     }
 
+    /**
+     * As {@link #show(String, Runnable)}, plus a Capture button that runs {@code onCapture} (null = no button): the
+     * person clicks it while a field is highlighted to keep that field's value for the report. The badge never takes
+     * focus, so the highlighted field stays highlighted.
+     */
+    public static RecordingOverlay show(String name, Runnable onStop, Runnable onCapture) {
+        RecordingOverlay overlay = new RecordingOverlay(name, false, "top-right", onStop);
+        overlay.onCapture = onCapture;
+        return create(overlay);
+    }
+
+    /**
+     * Asks for a name in an always-on-top dialog and returns it, or {@code null} when cancelled. Without a display the
+     * suggestion is used. Blocks the calling (recorder) thread, never the Swing thread.
+     */
+    public String askName(String message, String suggestion) {
+        if (GraphicsEnvironment.isHeadless() || window == null) {
+            return suggestion;
+        }
+        String[] answer = new String[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JOptionPane pane = new javax.swing.JOptionPane(message, javax.swing.JOptionPane.QUESTION_MESSAGE,
+                        javax.swing.JOptionPane.OK_CANCEL_OPTION);
+                pane.setWantsInput(true);
+                pane.setInitialSelectionValue(suggestion);
+                javax.swing.JDialog dialog = pane.createDialog(null, "Capture value");
+                dialog.setAlwaysOnTop(true);
+                dialog.setVisible(true);
+                Object chosen = pane.getInputValue();
+                Object result = pane.getValue();
+                answer[0] = result instanceof Integer i && i == javax.swing.JOptionPane.OK_OPTION && chosen instanceof String t
+                        && !t.isBlank() ? t.trim() : null;
+            });
+        } catch (Exception e) {
+            LOG.debug("Name prompt failed: {}", e.toString());
+            return null;
+        }
+        return answer[0];
+    }
+
+    /** Tells the person something in an always-on-top dialog (used when a capture finds nothing to read). */
+    public void tell(String message) {
+        if (GraphicsEnvironment.isHeadless() || window == null) {
+            LOG.warn(message);
+            return;
+        }
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JOptionPane pane = new javax.swing.JOptionPane(message, javax.swing.JOptionPane.INFORMATION_MESSAGE);
+                javax.swing.JDialog dialog = pane.createDialog(null, "Capture value");
+                dialog.setAlwaysOnTop(true);
+                dialog.setVisible(true);
+            });
+        } catch (Exception e) {
+            LOG.warn(message);
+        }
+    }
+
     /** As {@link #show(String)}, with a Stop button that runs {@code onStop} (null = no button). */
     public static RecordingOverlay show(String name, Runnable onStop) {
         return create(new RecordingOverlay(name, false, "top-right", onStop));
@@ -101,25 +161,43 @@ public final class RecordingOverlay implements AutoCloseable {
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBackground(label.getBackground());
         panel.add(label, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 2, 0));
+        buttons.setBackground(label.getBackground());
+        if (onCapture != null) {
+            JButton capture = new JButton("◉");
+            capture.setFocusable(false);
+            capture.setToolTipText("Capture (keep the value of the highlighted field for the report; in the browser you can also Alt+click any field or text)");
+            capture.addActionListener(e -> {
+                try {
+                    onCapture.run();
+                } catch (RuntimeException ex) {
+                    LOG.warn("Capture request failed: {}", ex.toString());
+                }
+            });
+            capture.setMargin(new java.awt.Insets(1, 6, 1, 6));
+            buttons.add(capture);
+        }
         if (onStop != null) {
             // A click on a non-focusable window never steals focus from the browser or the Forms applet.
-            stopButton = new JButton("■ Stop");
+            stopButton = new JButton("■");
             stopButton.setFocusable(false);
-            stopButton.setToolTipText(playback ? "Stop the test run" : "Stop recording and save");
+            stopButton.setToolTipText(playback ? "Stop (end the test run)" : "Stop (end recording and save)");
             stopButton.addActionListener(e -> {
                 stopButton.setEnabled(false);
-                stopButton.setText("Stopping…");
+                stopButton.setText("…");
                 try {
                     onStop.run();
                 } catch (RuntimeException ex) {
                     LOG.warn("Stop request failed: {}", ex.toString());
                     stopButton.setEnabled(true);
-                    stopButton.setText("■ Stop");
+                    stopButton.setText("■");
                 }
                 place();
             });
-            panel.add(stopButton, BorderLayout.EAST);
+            stopButton.setMargin(new java.awt.Insets(1, 6, 1, 6));
+            buttons.add(stopButton);
         }
+        panel.add(buttons, BorderLayout.EAST);
         window.add(panel);
         place();
         window.setVisible(true);
@@ -145,7 +223,7 @@ public final class RecordingOverlay implements AutoCloseable {
         if (playback) {
             return "▶ " + shortStep(status);
         }
-        return "● REC  " + name + "  (" + events + " events)";
+        return "● REC " + events;
     }
 
     /** "Step 7/10: And ..." becomes "Step 7/10"; no step yet becomes "Test running". */

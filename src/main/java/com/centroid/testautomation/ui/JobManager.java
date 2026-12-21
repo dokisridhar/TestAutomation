@@ -9,6 +9,8 @@ import com.centroid.testautomation.core.report.SecretMasker;
 import com.centroid.testautomation.core.run.MavenAttemptRunner;
 import com.centroid.testautomation.core.run.ReportAssembler;
 import com.centroid.testautomation.core.run.RunEvent;
+import com.centroid.testautomation.core.run.FailureLog;
+import com.centroid.testautomation.core.run.FailureRecord;
 import com.centroid.testautomation.core.run.RunOrchestrator;
 import com.centroid.testautomation.core.run.RunRequest;
 import com.centroid.testautomation.core.run.RunSummary;
@@ -21,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -97,6 +100,9 @@ public final class JobManager {
             return false;
         }
         begin(jobKind, jobKind == Kind.PROBE ? "Discover client" : "Run " + request.tags());
+        if (jobKind == Kind.RUN) {
+            lastRequest = request;
+        }
         mavenRunner = new MavenAttemptRunner(projectDir);
         orchestrator = new RunOrchestrator(mavenRunner, projectDir.resolve("target/run"));
         RunOrchestrator current = orchestrator;
@@ -106,6 +112,7 @@ public final class JobManager {
                 Path html = projectDir.resolve("target/cucumber-html-reports/index.html");
                 ReportAssembler.assemble(summary, projectDir.resolve("target/run"), html, AppProfile.current().displayName() + " Test Automation");
                 if (jobKind == Kind.RUN) {
+                    rememberFailures(summary);
                     String runId = ReportHistory.archive(html.getParent(), historyDir(), summary.passed(), request.tags(), 20);
                     saveRunLog(runId);
                 }
@@ -119,6 +126,68 @@ public final class JobManager {
             }
         });
         return true;
+    }
+
+    /** What the user may do about the failures of the last run. */
+    public enum RerunMode { INTERMITTENT, ALL }
+
+    private RunRequest lastRequest;
+
+    private FailureLog lastFailureLog() {
+        return new FailureLog(projectDir.resolve("target/run/last-failures.tsv"));
+    }
+
+    /** Failures left by the last run (kept on disk, so they survive a GUI restart). */
+    public List<FailureRecord> lastFailures() {
+        try {
+            return lastFailureLog().read();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    /**
+     * Runs again only the scenarios that failed last time. {@code INTERMITTENT} takes just the ones the classifier thinks
+     * were environment hiccups; {@code ALL} takes every failure. Values captured by earlier scenarios are reused.
+     *
+     * @return false when another job is running, or there is nothing to rerun
+     */
+    public synchronized boolean startRerun(RerunMode mode) {
+        List<FailureRecord> failures = lastFailures().stream()
+                .filter(f -> mode == RerunMode.ALL || f.retryable()).toList();
+        if (busy() || failures.isEmpty() || lastRequest == null) {
+            return false;
+        }
+        RunRequest request = lastRequest;
+        begin(Kind.RUN, "Rerun " + failures.size() + " failed scenario(s)");
+        mavenRunner = new MavenAttemptRunner(projectDir);
+        orchestrator = new RunOrchestrator(mavenRunner, projectDir.resolve("target/run"));
+        RunOrchestrator current = orchestrator;
+        executor.submit(() -> {
+            try {
+                Path file = RunOrchestrator.writeRerunFile(projectDir.resolve("target/run"), 1, failures);
+                RunSummary summary = current.execute(request, this::onEvent, Optional.of(file));
+                Path html = projectDir.resolve("target/cucumber-html-reports/index.html");
+                ReportAssembler.assemble(summary, projectDir.resolve("target/run"), html, AppProfile.current().displayName() + " Test Automation");
+                rememberFailures(summary);
+                Learned.reset();
+                finish(summary.cancelled() ? State.DONE : summary.passed() ? State.DONE : State.FAILED,
+                        summary.cancelled() ? "Stopped" : summary.passed() ? "Rerun passed"
+                                : summary.finalFailures().size() + " scenario(s) still failing", true);
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("Rerun failed", e);
+                finish(State.FAILED, "Rerun could not complete: " + e.getMessage(), false);
+            }
+        });
+        return true;
+    }
+
+    private void rememberFailures(RunSummary summary) throws IOException {
+        FailureLog log = lastFailureLog();
+        log.clear();
+        for (FailureRecord f : summary.finalFailures()) {
+            log.append(f);
+        }
     }
 
     /** Keeps this run's console log with its archived report so it can be read later (already secret-masked by JobLog). */

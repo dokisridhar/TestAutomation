@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 
 /**
  * Export and import of recordings, features (tests) and whole projects as one zip file.

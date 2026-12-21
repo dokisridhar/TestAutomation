@@ -116,6 +116,125 @@ public class RecordingTest {
     }
 
     @Test
+    void secretCaptureAddsAMarkStepBeforeTheCapture() {
+        List<RecordedEvent> e = clearFieldRecording("Left", "Shift+Right", "Backspace");
+        List<RecordedEvent> a = StepEdit.apply(e, StepEdit.Op.CAPTURE_AFTER, Rerecord.parse("3"), "login_pwd|Number|secret");
+        String all = String.join("\n", RecordingGenerator.generate(new Recording("sec_demo", a)).files().values());
+        int mark = all.indexOf("the user marks \"login_pwd\" as secret");
+        int cap = all.indexOf("as \"login_pwd\"");
+        assertTrue(mark > 0 && cap > mark, all);
+    }
+
+    private static List<RecordedEvent> typedDate() {
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(forms("CLICK", "BUTTON", "OK", ""));
+        for (char c : "23-dec-2026".toCharArray()) {
+            e.add(forms("CHAR", "FIELD", "Need-By Required", String.valueOf(c)));
+        }
+        e.add(forms("KEY", "FIELD", "Need-By Required", "Tab"));
+        return e;
+    }
+
+    @Test
+    void aTypedDateBecomesDynamicInTheRecordedFormatUnlessOneIsGiven() {
+        String same = String.join("\n", RecordingGenerator.generate(new Recording("dyn_demo",
+                StepEdit.apply(typedDate(), StepEdit.Op.DYNAMIC, Rerecord.parse("2"), "today+1|"))).files().values());
+        assertTrue(same.contains("\"{today+1:dd-MMM-yyyy}\""), same);
+        assertFalse(same.contains("23-dec-2026"), same);
+        String given = String.join("\n", RecordingGenerator.generate(new Recording("dyn_demo",
+                StepEdit.apply(typedDate(), StepEdit.Op.DYNAMIC, Rerecord.parse("2"), "today|yyyy-MM-dd"))).files().values());
+        assertTrue(given.contains("\"{today:yyyy-MM-dd}\""), given);
+        assertThrows(IllegalArgumentException.class,
+                () -> StepEdit.apply(typedDate(), StepEdit.Op.DYNAMIC, Rerecord.parse("2"), "today+x"));
+        assertThrows(IllegalArgumentException.class,
+                () -> StepEdit.apply(typedDate(), StepEdit.Op.DYNAMIC, Rerecord.parse("1"), "today"));
+    }
+
+    @Test
+    void aSetValueStepUsesTheRecordedDateFormat() {
+        String all = String.join("\n", RecordingGenerator.generate(new Recording("set_demo",
+                StepEdit.apply(typedDate(), StepEdit.Op.LOGIC_BEFORE, Rerecord.parse("2"), "set|needby|today+7|"))).files().values());
+        assertTrue(all.contains("the user sets the value \"needby\" to \"{today+7:dd-MMM-yyyy}\""), all);
+    }
+
+    @Test
+    void logicStepsAreWrittenAsFeatureSteps() {
+        List<RecordedEvent> e = clearFieldRecording("Left", "Shift+Right", "Backspace");
+        List<RecordedEvent> a = StepEdit.apply(e, StepEdit.Op.LOGIC_AFTER, Rerecord.parse("3"), "skip|requisition_number|is empty|");
+        a = StepEdit.apply(a, StepEdit.Op.LOGIC_AFTER, Rerecord.parse("3"), "stop|{msg.severity}|equals|ERROR");
+        a = StepEdit.apply(a, StepEdit.Op.LOGIC_BEFORE, Rerecord.parse("1"), "capture-status|msg");
+        String all = String.join("\n", RecordingGenerator.generate(new Recording("logic_demo", a)).files().values());
+        assertTrue(all.contains("the user skips the rest of the item if \"{requisition_number}\" is empty"), all);
+        assertTrue(all.contains("the user stops the scenario if \"{msg.severity}\" equals \"ERROR\""), all);
+        assertTrue(all.contains("the user captures the Forms status bar message as \"msg\""), all);
+        assertThrows(IllegalArgumentException.class,
+                () -> StepEdit.apply(e, StepEdit.Op.LOGIC_AFTER, Rerecord.parse("3"), "stop|x|equals|"));
+        assertThrows(IllegalArgumentException.class,
+                () -> StepEdit.apply(e, StepEdit.Op.LOGIC_AFTER, Rerecord.parse("3"), "stop|x|equals|a\"b"));
+    }
+
+    @Test
+    public void captureStepsAreInsertedBeforeAndAfterForBrowserAndForms() {
+        List<RecordedEvent> e = clearFieldRecording("Left", "Shift+Right", "Backspace");
+        List<RecordedEvent> after = StepEdit.apply(e, StepEdit.Op.CAPTURE_AFTER, Rerecord.parse("3"), "requisition_number|Number");
+        List<RecordingAnalyzer.Step> steps = RecordingAnalyzer.steps(after);
+        Action last = steps.get(steps.size() - 1).action();
+        assertEquals(Action.Type.CAPTURE, last.type());
+        assertEquals("Number", last.label());
+        assertEquals("requisition_number", last.value());
+        List<RecordedEvent> before = StepEdit.apply(e, StepEdit.Op.CAPTURE_BEFORE, Rerecord.parse("1"), "req|");
+        Action first = RecordingAnalyzer.steps(before).get(0).action();
+        assertEquals(Action.Type.CAPTURE, first.type());
+        assertEquals("", first.label(), "a blank label means the focused field");
+        String all = String.join("\n", RecordingGenerator.generate(new Recording("cap_demo", after)).files().values());
+        assertTrue(all.contains("the user captures the \"Number\" field of"), all);
+        assertTrue(all.contains("as \"requisition_number\""), all);
+        assertThrows(IllegalArgumentException.class,
+                () -> StepEdit.apply(e, StepEdit.Op.CAPTURE_AFTER, Rerecord.parse("1"), "|Number"));
+    }
+
+    @Test
+    public void browserCaptureWithLocatorBecomesAFieldLocatorInTheWebPage() {
+        List<RecordedEvent> e = new ArrayList<>(sample());
+        e.add(new RecordedEvent(t += 1000, RecordedEvent.OAF, "CAPTURE", "", "Page", "Number", "req_no", "id:N27;name:Number"));
+        String all = String.join("\n", RecordingGenerator.generate(new Recording("cap_web", e)).files().values());
+        assertTrue(all.contains("the user captures the \"Number\" field as \"req_no\""), all);
+        assertTrue(all.contains("Map.entry(\"Number\""), all);
+    }
+
+    @Test
+    public void capturedValuesResolveInLaterSteps() {
+        com.centroid.testautomation.core.CapturedValues.clearRun();
+        com.centroid.testautomation.core.CapturedValues.record("req", "Number", "12345", "OAF", "Page");
+        assertEquals("Requisition 12345 saved", com.centroid.testautomation.core.CapturedValues.resolve("Requisition {req} saved"));
+        assertThrows(IllegalStateException.class, () -> com.centroid.testautomation.core.CapturedValues.resolve("{missing}"));
+        com.centroid.testautomation.core.CapturedValues.record("req", "Number", "67890", "OAF", "Page");
+        com.centroid.testautomation.core.CapturedValues.clear(); // end of scenario: the run keeps the values
+        assertEquals("67890/12345/2", com.centroid.testautomation.core.CapturedValues.resolve("{req}/{req[1]}/{req[count]}"));
+        assertEquals("12345", com.centroid.testautomation.core.CapturedValues.resolve("{req[1]}"));
+        com.centroid.testautomation.core.CapturedValues.clearRun();
+    }
+
+    @Test
+    public void capturedValuesAreIsolatedByScopeAndFailuresAreClassified() {
+        com.centroid.testautomation.core.CapturedValues.clearRun();
+        com.centroid.testautomation.core.CapturedValues.useScope(
+                com.centroid.testautomation.core.CapturedValues.scopeFor(List.of("@chain:po1"), "f.feature", "id"));
+        com.centroid.testautomation.core.CapturedValues.record("n", "x", "A", "OAF", "");
+        com.centroid.testautomation.core.CapturedValues.useScope("chain:po2");
+        assertThrows(IllegalStateException.class, () -> com.centroid.testautomation.core.CapturedValues.resolve("{n}"));
+        com.centroid.testautomation.core.CapturedValues.record("n", "x", "B", "OAF", "");
+        assertEquals("B", com.centroid.testautomation.core.CapturedValues.resolve("{n}"));
+        com.centroid.testautomation.core.CapturedValues.useScope("chain:po1");
+        assertEquals("A", com.centroid.testautomation.core.CapturedValues.resolve("{n}"));
+        com.centroid.testautomation.core.CapturedValues.clearRun();
+        assertEquals(com.centroid.testautomation.core.learn.FailureClassifier.Kind.INTERMITTENT,
+                com.centroid.testautomation.core.learn.FailureClassifier.classify(new RuntimeException("net::ERR_CONNECTION_RESET at x")).kind());
+        assertEquals(com.centroid.testautomation.core.learn.FailureClassifier.Kind.MISSING_INPUT,
+                com.centroid.testautomation.core.learn.FailureClassifier.classify(new IllegalStateException("No captured value for {n}.")).kind());
+    }
+
+    @Test
     public void stepEditDeletesReplacesAndInserts() {
         List<RecordedEvent> e = clearFieldRecording("Left", "Shift+Right", "Backspace");
         // steps: 1 click, 2 clear field (3 keys), 3 Tab
@@ -188,7 +307,7 @@ public class RecordingTest {
 
         String web = g.files().get("src/main/java/com/centroid/testautomation/pages/web/CreatePoWebPage.java");
         assertTrue(web.contains("extends BaseWebPage"));
-        assertTrue(web.contains("By.linkText(\"Purchasing\")"));
+        assertTrue(web.contains("xpath=//a[normalize-space(.)='Purchasing']"));
         assertTrue(!web.contains("passwordField"), "password field must not appear in the web page");
         String formsPage = g.files().get("src/main/java/com/centroid/testautomation/pages/forms/CreatePoFormsPage.java");
         assertTrue(formsPage.contains("AuditScreenshotManager.suppress()"));
@@ -213,8 +332,8 @@ public class RecordingTest {
     public void generatedLocatorsPreferTextOverGeneratedIds() {
         Action a = new Action(Action.Type.SELECT, "OAF", "P", "Go", "", "id:N27;name:go;text:Go", false);
         List<String> by = RecordingGenerator.clickLocators(a);
-        assertTrue(by.get(0).startsWith("By.xpath("));
-        assertTrue(by.get(by.size() - 2).contains("By.id(\"N27\")"));
+        assertTrue(by.get(0).startsWith("\"xpath="));
+        assertTrue(by.get(by.size() - 2).contains("//*[@id='N27']"));
         assertEquals("'it'", RecordingGenerator.xpathLiteral("it"));
         assertTrue(RecordingGenerator.xpathLiteral("it's").startsWith("\""));
         assertTrue(RecordingGenerator.xpathLiteral("a'b\"c").startsWith("concat("));

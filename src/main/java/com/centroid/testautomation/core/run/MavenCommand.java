@@ -46,7 +46,11 @@ public final class MavenCommand {
         cmd.add("-Dbrowser.headless=" + request.headless());
         // The JUnit Platform engine has no "@rerun-file" syntax (it would silently run nothing), so the entries
         // of the file are passed as a comma-separated list of uri:line targets instead.
-        rerunFile.ifPresent(f -> cmd.add("-Dcucumber.features=" + rerunTargets(f)));
+        rerunFile.ifPresent(f -> {
+            cmd.add("-Dcucumber.features=" + rerunTargets(f));
+            // a rerun of a later scenario needs what the earlier ones captured (requisition number, PO number ...)
+            cmd.add("-Dcapture.reuse=true");
+        });
         for (String extra : request.extra()) {
             if (rerunFile.isPresent() && extra.startsWith("-Dcucumber.features=")) {
                 continue; // the rerun list of failed scenarios takes precedence

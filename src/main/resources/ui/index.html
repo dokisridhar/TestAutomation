@@ -138,6 +138,13 @@
   table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:10px 10px; border-bottom:1px solid var(--line); vertical-align:middle; }
   tr:last-child td { border-bottom:0; } tbody tr:hover td, table tr:hover > td { background:var(--hover); } th { color:var(--muted); font-weight:520; font-size:11px; text-transform:uppercase; letter-spacing:.07em; }
   .var { color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); border-radius:4px; padding:0 4px; font:12px var(--mono); }
+  .scntbl td { vertical-align:top; } .scntbl tr.scdetail td { padding-top:0; } .scntbl tr.scdetail .stepsview { margin:0 0 6px; }
+  .ptabs { margin:6px 0 0; } .ptabbar { display:flex; gap:4px; border-bottom:1px solid var(--line); } .ptabbar button { background:none; border:0; border-bottom:2px solid transparent; padding:5px 12px; font:inherit; color:var(--muted); cursor:pointer; } .ptabbar button.on { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
+  .flowbar { display:flex; align-items:center; gap:8px; margin-bottom:6px; } .flowbar button { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:3px 12px; font:inherit; cursor:pointer; color:var(--text); } .flowbar button.on { border-color:var(--accent); font-weight:600; } .flowbar button.green.on { background:#d9f2e0; border-color:#2e9e57; color:#14532d; }
+  .fsbtn { margin-left:auto; align-self:center; font-size:12px !important; border:1px solid var(--line) !important; border-radius:8px !important; padding:3px 10px !important; }
+  .fs:fullscreen { background:var(--bg); padding:20px 28px; overflow:auto; box-sizing:border-box; } .fs:fullscreen #stepList, .fs:fullscreen #editLines { max-height:none; } .fs:fullscreen .ptabs > .pane { max-height:none; } .fs:fullscreen svg { max-width:none; }
+  #stepsCard:fullscreen > :not(h2):not(.viewbar):not(#flowView):not(#stepList):not(#stepIssues), #stepsCard:fullscreen .viewbar .hint, #stepsCard:fullscreen #flowView details, #editCard:fullscreen > :not(h2):not(#editLines) { display:none !important; }
+  .ptabs > .pane { display:none; padding-top:8px; overflow:auto; } .ptabs > .pane.on { display:block; }
   .stepsview { margin:4px 0 0; font-size:12px; } .stepsview summary { cursor:pointer; color:var(--muted); } .varlist { margin:6px 0 0 14px; font-size:12px; } .varlist table td, .varlist table th { padding:1px 10px 1px 0; text-align:left; font:12px var(--mono); }
   .tag { display:inline-block; padding:2px 9px; border-radius:999px; background:color-mix(in srgb,var(--accent) 13%,transparent); color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 28%,transparent); font-size:11px; font-weight:560; margin:0 4px 0 0; cursor:pointer; transition:background .15s; }
   .tag:hover { background:color-mix(in srgb,var(--accent) 26%,transparent); }
@@ -157,6 +164,13 @@
   #stepList tr.step:hover td { background:color-mix(in srgb,var(--accent) 7%,transparent); }
   .stepbar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:12px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); }
   .stepbar #stepSel { flex:1 1 220px; margin:0; } .stepbar .btn { flex:none; white-space:nowrap; }
+  #record.detail .listOnly { display:none !important; }
+  .crumbs { display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px; padding:10px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); font-size:14px; }
+  #record.detail .crumbs { display:flex; }
+  .crumbs a { color:var(--accent); font-weight:600; text-decoration:none; cursor:pointer; } .crumbs a:hover { text-decoration:underline; }
+  .crumbs .cur { font-weight:700; overflow-wrap:anywhere; } .crumbs .sepc { color:var(--faint); }
+  .crumbs .views { margin-left:auto; display:flex; gap:6px; }
+  .recrow .rname a { color:inherit; text-decoration:none; } .recrow .rname a:hover { color:var(--accent); text-decoration:underline; }
   .reclist { display:flex; flex-direction:column; }
   .recrow { display:flex; align-items:center; gap:14px; padding:12px 4px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
   .recrow:last-child { border-bottom:0; }
@@ -208,7 +222,7 @@
   <button class="iconbtn" id="navToggle" type="button" title="Collapse / expand sidebar  ( [ )" aria-label="Toggle sidebar"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
   <div class="brand"><div class="logo"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 id="appTitle">Test Automation</h1></div>
   <span class="sp"></span>
-  <label class="hint" style="display:flex;gap:6px;align-items:center;margin:0" title="Check whether the application under test is reachable"><input type="checkbox" id="netCheck" checked> <span id="netDot" style="width:10px;height:10px;border-radius:50%;background:#888;display:inline-block"></span><span id="netTxt">App check</span></label>
+  <label class="hint" style="display:flex;gap:6px;align-items:center;margin:0" title="Check whether the application under test is reachable"><span id="netDot" style="width:10px;height:10px;border-radius:50%;background:#888;display:inline-block"></span><span id="netTxt">App check</span></label>
   <span id="msg"></span>
   <span id="state">IDLE</span>
   <button class="iconbtn" id="logToggle" type="button" title="Show / hide log panel  ( ] )" aria-label="Toggle log panel"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
@@ -224,7 +238,7 @@
   <div class="cap">Configure</div>
   <button data-tab="connections"><svg class="i" viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 01-10 0zM12 16v5"/></svg>Connections</button>
   <button data-tab="ai"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9 15.5h6"/></svg>Local AI</button>
-  <button data-tab="cfgWeb"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18M8 21h8"/></svg>Browser &amp; mobile</button>
+  <button data-tab="cfgWeb"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18M8 21h8"/></svg>Browser</button>
   <button data-tab="cfgForms"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Oracle Forms</button>
   <button data-tab="cfgReport"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6"/></svg>Reporting &amp; audit</button>
   <button data-tab="settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Advanced settings</button>
@@ -246,10 +260,10 @@
   <div class="card"><h2>Project overview</h2><div id="projStamp" class="hint" style="margin-top:0"></div><div id="stats" class="stats">Loading...</div>
     <div class="toolbar" style="margin:12px 0"><button class="btn secondary sm" onclick="exportZip('project')">Export project</button> <button class="btn secondary sm" onclick="importZip()">Import (project, recording or test)</button> <span class="hint" style="margin:0">A zip holds recordings, tests and Forms anchors. Settings and passwords are never exported.</span></div><div class="envbar" id="projEnv"></div></div>
   <div class="card"><h2>Features, scenarios and steps</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="projFilter" placeholder="Filter features and scenarios by name, tag, step or file"></div><span class="hint" id="projCount" style="margin:0"></span></div><div id="projFeatures">Loading...</div></div>
-  <div class="card" id="editCard" style="display:none"><h2 id="editTitle">Edit steps</h2>
+  <div class="card fs" id="editCard" style="display:none"><h2 id="editTitle">Edit steps</h2>
     <p class="hint">You are editing a working copy; the live feature is untouched. Change a step and press Save, delete it, or add a step after it. When you are done, promote it as a new version.</p>
     <div id="editLines"></div>
-    <div class="stepbar"><span class="hint" id="editInfo"></span> <button class="btn sm" onclick="promoteRevision(editFile).then(closeEdit)">Promote as new version</button> <button class="btn secondary sm" onclick="closeEdit()">Close</button></div></div>
+    <div class="stepbar"><span class="hint" id="editInfo"></span> <button class="btn sm" onclick="promoteRevision(editFile).then(closeEdit)">Promote as new version</button> <button class="btn secondary sm" onclick="fsToggle($('editCard'))" title="Esc to leave">&#x26F6; Full screen</button> <button class="btn secondary sm" onclick="closeEdit()">Close</button></div></div>
   <div class="card"><h2>Code</h2><div id="projCode"></div></div>
 </section>
 
@@ -264,6 +278,15 @@
     </div>
     <div class="quick"><span class="hint" style="margin:0">Quick pick:</span> <span class="tag" onclick="useTag('@Smoke')">@Smoke</span><span class="tag" onclick="useTag('@Regression')">@Regression</span><span class="tag" onclick="useTag('@selftest')">@selftest</span><span class="tag" onclick="useTag('not @wip')">not @wip</span></div>
     <p class="hint">If a run fails for a reason the framework can learn from (a new component type, a Java setting), it learns it and reruns just those scenarios by itself. Real test failures are never rerun. The report shows every attempt.</p>
+  </div>
+  <div class="card" id="capCard" style="display:none"><h2>Captured values</h2>
+    <div id="capList"></div>
+    <p class="hint">Values the run has captured so far (they update while it runs, and stay until the next run starts). A name with several values shows them as [1], [2], ... in the order captured; the report lists the same values per scenario.</p>
+  </div>
+  <div class="card" id="failCard" style="display:none"><h2>Failed scenarios</h2>
+    <div id="failList"></div>
+    <div class="stepbar" style="margin-top:10px"><button class="btn sm" id="rerunIntBtn" onclick="rerunFailed('intermittent')">Rerun the intermittent ones</button> <button class="btn secondary sm" id="rerunAllBtn" onclick="rerunFailed('all')">Rerun all failed</button></div>
+    <p class="hint"><b>Intermittent</b> (network, closed browser, slow page): rerunning as is may pass. <b>Missing value</b>: a value from an earlier scenario was not captured; rerun or fix that scenario first. <b>Element or step problem / real failure</b>: rerunning will most likely fail the same way, so fix the recording (Record tab, re-record steps) or the test first. Values captured earlier are kept for the rerun.</p>
   </div>
   <div class="card"><h2>Features</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="featFilter" placeholder="Filter scenarios by name, tag or file   ( / )"></div><span class="hint" id="featCount" style="margin:0"></span></div><div id="features">Loading...</div></div>
 </section>
@@ -281,7 +304,8 @@
 </section>
 
 <section id="record">
-  <div class="card">
+  <div class="crumbs" id="recCrumbs"></div>
+  <div class="card listOnly">
     <h2>Record a session</h2>
     <div class="row recform">
       <div class="recconn"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:6px 0 0"></div></div>
@@ -291,15 +315,15 @@
     </div>
     <p class="hint">A browser opens on the application login page. Work as normal (including in Oracle Forms when the application uses it). Press Stop recording when you are done. Passwords and secret-looking fields are never recorded.</p>
   </div>
-  <div class="card"><h2>Recordings</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="recFilter" placeholder="Filter recordings by name"></div><span class="hint" id="recCount" style="margin:0"></span></div><div id="recordings">None yet.</div>
+  <div class="card listOnly"><h2>Recordings</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="recFilter" placeholder="Filter recordings by name"></div><span class="hint" id="recCount" style="margin:0"></span></div><div id="recordings">None yet.</div>
     <p class="hint">To test a recording: <b>Review draft &amp; test</b> &rarr; <b>Add to the project</b> &rarr; <b>Run this test</b>.</p></div>
-  <div class="card"><h2>Feature revisions</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="revFilter" placeholder="Filter revisions by file name"></div><span class="hint" id="revCount" style="margin:0"></span></div><div id="revisions">Loading...</div></div>
-  <div class="card" id="blocksCard" style="display:none"><h2>Existing item blocks: add the status bar check</h2>
+  <div class="card listOnly"><h2>Feature revisions</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="revFilter" placeholder="Filter revisions by file name"></div><span class="hint" id="revCount" style="margin:0"></span></div><div id="revisions">Loading...</div></div>
+  <div class="card listOnly" id="blocksCard" style="display:none"><h2>Existing item blocks: add the status bar check</h2>
     <p class="hint" id="blocksInfo"></p>
     <label for="blocksStep">Read the Forms status bar after this step of each item (the step that runs the search)</label><select id="blocksStep" style="max-width:640px"></select>
     <span class="hint" style="display:block">No records (FRM-40350) skips the rest of that item and is listed as a warning. Any other FRM-/APP-/ORA- message skips it too and is reported as an error. Steps after the last item block that are not part of an item are not detected: check the end of the last block in the working copy.</span>
     <div class="stepbar"><button class="btn sm" onclick="applyBlockChecks()">Add the check to every item block</button> <button class="btn secondary sm" onclick="$('blocksCard').style.display='none'">Close</button></div></div>
-  <div class="card" id="paramCard" style="display:none"><h2 id="paramTitle">Run a scenario for a list of items</h2>
+  <div class="card listOnly" id="paramCard" style="display:none"><h2 id="paramTitle">Run a scenario for a list of items</h2>
     <p class="hint">Works on the working copy only. Pick the scenario, the steps that use the value, and the quoted value to replace, then list the items (one per line).</p>
     <div class="row">
       <div><label for="paramScenario">Scenario</label><select id="paramScenario" onchange="paramScenarioChanged()"></select></div>
@@ -312,18 +336,56 @@
     <div style="margin-top:12px"><label for="paramCheck">Skip the rest of an item when the Forms status bar says so (optional)</label><select id="paramCheck" style="max-width:520px"></select><span class="hint" style="display:block">Pick the step that runs the search (e.g. the click on Find). After it, the bottom status bar is read: <b>no records (FRM-40350)</b> skips the remaining steps of that item and is listed as a warning; <b>any other FRM-/APP-/ORA- error</b> also skips them and is reported as an <b>error</b> (the scenario fails at the end, after the other items have run). Works in both modes.</span></div>
     <div style="margin-top:12px;display:none" id="paramBetweenRow"><label for="paramBetween">Press this Forms key between items (optional)</label><input type="text" id="paramBetween" placeholder="F11" style="max-width:240px"><span class="hint" style="display:block">Use it to get back to the starting screen after each item, e.g. F11 to open the Find window again. Not added after the last item.</span></div>
     <div style="margin-top:12px" id="paramNameRow"><label for="paramName">Column name (Examples table)</label><input type="text" id="paramName" value="item" style="max-width:240px"></div>
+    <div style="margin-top:12px"><label>Or loop over values captured earlier</label><div class="row"><input type="text" id="capLoopName" placeholder="captured name, e.g. po_number" style="max-width:260px"><input type="number" id="capLoopMax" value="10" min="1" max="200" style="max-width:90px" title="most items the loop can have"><button class="btn secondary sm" type="button" onclick="fillCapturedLoop()">Fill the items</button></div><span class="hint" style="display:block">Fills the list with {name[1]} ... {name[N]} and uses One session. Slots with no captured value are skipped, so N only has to be at least as large as the most you expect.</span></div>
     <div style="margin-top:12px"><label for="paramItems">Items (one per line)</label><textarea id="paramItems" placeholder="D1&#10;D2&#10;M1"></textarea></div>
     <div class="stepbar"><span id="paramInfo" class="hint">The steps shown are from the working copy.</span> <button class="btn sm" onclick="applyParameterize()">Apply to the working copy</button> <button class="btn secondary sm" onclick="$('paramCard').style.display='none'">Close</button></div>
     <p class="hint">After applying, review the result, then use <b>Promote as new version</b> above and run it from the Run tab. Items cannot contain quotes, | &lt; &gt; or backslash. Expected-result values in other steps are not changed: edit them in the working copy if each item expects different results.</p></div>
-  <div class="card" id="stepsCard" style="display:none"><h2 id="stepsTitle">Steps</h2>
+  <div class="card fs" id="stepsCard" style="display:none"><h2 id="stepsTitle">Steps</h2>
     <p class="hint">Click a step to mark where to start, then another to mark the last step to replace (click the same one twice for a single step). Screenshots show the screen after each step.</p>
+    <details class="stepsview" id="dynHelp"><summary>Dates, variables and arithmetic: examples</summary>
+      <p class="hint">Select one step, then use <b>Make value dynamic...</b> (replace a typed value) or <b>Set a variable before...</b> (keep a value under a name). Anywhere a value is typed, <code>{...}</code> is worked out when the test runs.</p>
+      <div class="varlist"><table>
+        <tr><th>Write</th><th>Gives (if today is 21-Dec-2026)</th></tr>
+        <tr><td>{today}</td><td>21-Dec-2026</td></tr>
+        <tr><td>{today+1}  {today-7}</td><td>22-Dec-2026  14-Dec-2026</td></tr>
+        <tr><td>{today+1m}  {today+1y}  {today+2w}</td><td>21-Jan-2027  21-Dec-2027  04-Jan-2027</td></tr>
+        <tr><td>{today+1:yyyy-MM-dd}</td><td>2026-12-22 (format after the first colon)</td></tr>
+        <tr><td>{now:HH:mm}  {now+2h:HH:mm}</td><td>time, and time plus 2 hours</td></tr>
+        <tr><td>{needby+1}</td><td>a captured or set date, plus 1 day, in its own format</td></tr>
+        <tr><td>{req+1}  {qty*2}  {(a+b)/2}</td><td>arithmetic on captured numbers (+ - * / %)</td></tr>
+        <tr><td>{req+1:000000}  {amt:0.00}</td><td>number format: 001001, 12.50</td></tr>
+        <tr><td>REQ-{req+1}-A</td><td>mixed with plain text</td></tr>
+      </table></div>
+      <p class="hint"><b>Date format:</b> if you leave it empty, the format of the value you recorded is used (23-dec-2026 means dd-MMM-yyyy). Otherwise it is <code>date.format</code> (default dd-MMM-yyyy). Letters: dd day, MM month number, MMM Dec, yyyy year, HH hour, mm minute, ss second.</p>
+      <p class="hint"><b>Example:</b> step 5 types 23-dec-2026 in Need-By. Select it, press <i>Make value dynamic...</i>, enter <code>today+7</code>, leave the format empty. The step then types a week from today as 28-Dec-2026. To reuse one date, press <i>Set a variable before...</i> on an earlier step with name <code>needby</code> and value <code>today+7</code>, then use <code>{needby}</code> and <code>{needby+1}</code> later. <code>run.date=2026-12-31</code> fixes "today" for a rerun.</p>
+    </details>
+    <div id="stepVars" class="varlist"></div>
+    <div id="stepIssues"></div>
+    <div class="stepbar viewbar"><button class="btn secondary sm" id="viewFlow" onclick="setStepView('flow')">Flow</button> <button class="btn secondary sm" id="viewList" onclick="setStepView('list')">Step list</button> <button class="btn secondary sm" onclick="fsToggle($('stepsCard'))" title="Esc to leave">&#x26F6; Full screen</button> <span class="hint">Flow shows the same steps as connected nodes. Click a node to select its steps.</span></div>
+    <div id="flowBar" class="stepbar" style="display:none"><span id="flowSel" class="hint">Click a node to edit it.</span>
+      <button class="btn sm flowEd" disabled onclick="flowEdit('logic-before', 'skip')" title="Insert a check before this node: if the variable matches, skip the rest of the item">Decision before: skip item...</button>
+      <button class="btn sm flowEd" disabled onclick="flowEdit('logic-after', 'skip')" title="Insert a check after this node: if the variable matches, skip the rest of the item">Decision after: skip item...</button>
+      <button class="btn secondary sm flowEd" disabled onclick="flowEdit('logic-after', 'stop')" title="Insert a check after this node: if the variable matches, stop the scenario">Decision after: stop...</button>
+      <button class="btn secondary sm flowEd" disabled onclick="flowEdit('capture-after')" title="Read a field value after this node">Capture value after...</button>
+      <button class="btn secondary sm flowEd" disabled onclick="flowEdit('delete')">Delete node</button>
+      <button class="btn secondary sm flowEd" disabled onclick="flowEdit('rerecord')">Re-record node</button></div>
+    <div id="flowView" style="display:none;overflow:auto"></div>
     <div id="stepList"></div>
     <div id="backups"></div>
     <div class="stepbar"><span id="stepSel" class="hint">Nothing selected.</span> <button class="btn sm" id="rerecBtn" disabled onclick="rerecord()">Re-record selected steps</button>
       <button class="btn secondary sm" id="delBtn" disabled onclick="editSteps('delete')">Delete selected</button>
       <button class="btn secondary sm" id="clrBtn" disabled onclick="editSteps('replace', 'F5')">Replace with Clear field (F5)</button>
       <button class="btn secondary sm" id="keyBtn" disabled onclick="editSteps('replace')">Replace with key...</button>
-      <button class="btn secondary sm" id="insBtn" disabled onclick="editSteps('insert')">Insert key after...</button></div>
+      <button class="btn secondary sm" id="insBtn" disabled onclick="editSteps('insert')">Insert key after...</button>
+      <button class="btn secondary sm" id="capBBtn" disabled onclick="editSteps('capture-before')" title="Browser or Forms: read a field's value before this step">Capture value before...</button>
+      <button class="btn secondary sm" id="capABtn" disabled onclick="editSteps('capture-after')" title="Browser or Forms: read a field's value after this step, e.g. the number shown after Save">Capture value after...</button>
+      <button class="btn secondary sm" id="dynBtn" disabled onclick="editSteps('dynamic')" title="Replace a typed value (for example a date) with a value worked out at run time, such as today+1 or {requisition_number}+1">Make value dynamic...</button>
+      <button class="btn secondary sm" id="setBtn" disabled onclick="editSteps('logic-before', 'set')" title="Before this step: keep a value under a name, e.g. needby = today+7, then use {needby} in later steps">Set a variable before...</button>
+      <button class="btn secondary sm" id="ifBtn" disabled onclick="editSteps('logic-after', 'skip')" title="After this step: skip the rest of the loop item when a variable is empty or equals something">If... skip the rest</button>
+      <button class="btn secondary sm" id="exitBtn" disabled onclick="editSteps('logic-after', 'stop')" title="After this step: stop the scenario (shown as skipped) when a variable is empty or equals something">If... stop the scenario</button>
+      <button class="btn secondary sm" id="secBtn" disabled onclick="editSteps('logic-before', 'secret')" title="Hide a captured value in the report, log and GUI. Add it before the step that captures the value.">Mark a value secret...</button>
+      <button class="btn secondary sm" id="msgBtn" disabled onclick="editSteps('logic-after', 'capture-status')" title="After this step: keep the Forms status bar message and its severity as variables">Capture status bar message...</button>
+      <button class="btn secondary sm" id="pmsgBtn" disabled onclick="editSteps('logic-after', 'capture-page')" title="After this step: keep the page's error/warning/confirmation message and its severity as variables">Capture page message...</button></div>
     <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">What happens when I re-record?</summary>
     <p class="hint">A browser opens on the login page and nothing is replayed: get the application to the screen where the first selected step starts, do the new steps, then press Stop recording (Record tab). Only the selected steps are replaced; the previous version is kept as recording.tsv.bak-* in the recording folder.</p></details></div>
   <div class="card" id="draftCard" style="display:none"><h2 id="draftTitle">Draft</h2><div id="draftFiles"></div>
@@ -387,7 +449,7 @@
 </section>
 
 <section id="cfgWeb">
-  <div class="page-h"><h2>Browser &amp; mobile</h2><p>Browser, OAF and Appium (Android emulator) settings. Saved as overrides in config.local.properties; Reset goes back to the default.</p></div>
+  <div class="page-h"><h2>Browser</h2><p>Browser and OAF settings. Saved as overrides in config.local.properties; Reset goes back to the default.</p></div>
   <div id="cfgWebList">Loading...</div>
 </section>
 
@@ -478,6 +540,28 @@ document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.onclick = () 
   if (b.dataset.tab === 'report') showReport();
 });
 
+const KIND_TEXT = {INTERMITTENT: 'Intermittent: rerun may pass', LAUNCH_OR_ATTACH: 'Launch problem: rerun may pass', MISSING_INPUT: 'Missing value from an earlier scenario',
+  LOCATOR: 'Element not found: check the recording', UNKNOWN_COMPONENT: 'Unknown component: check the recording', NOT_LEARNABLE: 'Real failure: fix the test or recording first'};
+async function loadCaptured() {
+  try {
+    const j = await api('run/captured');
+    $('capCard').style.display = j.values.length ? '' : 'none';
+    $('capList').innerHTML = j.values.length ? '<table><tr><th>Name</th><th>Scope</th><th>Latest</th><th>All values</th></tr>' + j.values.map(v => {
+      const last = v.values[v.values.length - 1];
+      return '<tr><td><code>{' + esc(v.name) + '}</code></td><td class="hint">' + esc(v.scope) + '</td><td>' + (last === '' ? '<span class="hint">(empty)</span>' : esc(last)) + '</td><td class="hint">' +
+        (v.values.length > 1 ? v.values.map((x, i) => '[' + (i + 1) + '] ' + esc(x === '' ? '(empty)' : x)).join('<br>') : '') + '</td></tr>';
+    }).join('') + '</table>' : '';
+  } catch (e) { /* no run yet */ }
+}
+async function loadFailures() {
+  try {
+    const j = await api('run/failures');
+    $('failCard').style.display = j.failures.length ? '' : 'none';
+    $('failList').innerHTML = j.failures.length ? '<table>' + j.failures.map(f => '<tr><td>' + esc(f.scenario) + '</td><td>' + esc(KIND_TEXT[f.kind] || f.kind) + '</td><td class="hint">' + esc(f.reason) + '</td></tr>').join('') + '</table>' : '';
+    $('rerunIntBtn').disabled = !j.failures.some(f => f.retryable);
+  } catch (e) { /* no run yet */ }
+}
+function rerunFailed(mode) { post('run/rerun', {mode}); }
 function startRun() {
   post('run', {tags: $('tags').value, env: $('env').value, headless: $('headless').checked});
 }
@@ -487,9 +571,14 @@ function startRecording() {
   post('record/start', {name});
 }
 
+let serverDown = false;
 async function refresh() {
   let s;
-  try { s = await api('status'); } catch (e) { $('msg').textContent = 'Lost connection to the GUI server'; return; }
+  try { s = await api('status'); } catch (e) {
+    serverDown = true;
+    $('msg').textContent = 'Lost connection to the GUI server - reconnecting automatically when it is back...'; return;
+  }
+  if (serverDown) { location.reload(); return; } // server came back (restarted): load the fresh page
   const busy = s.state === 'RUNNING' || s.state === 'STOPPING';
   isBusy = busy;
   document.querySelectorAll('.runone').forEach(b => b.disabled = busy);
@@ -503,9 +592,11 @@ async function refresh() {
   $('learnedNote').textContent = s.learned.length ? 'learned: ' + s.learned.join('; ') : '';
   if (lastState !== s.state && !busy && (s.state === 'DONE' || s.state === 'FAILED')) {
     if (s.reportAvailable && s.kind !== 'RECORD') { $('runPick').value = ''; showReport(); }
-    if (s.kind === 'RECORD') { loadRecordings(); if (stepsSlug) showSteps(stepsSlug).catch(() => {}); }
+    if (s.kind === 'RECORD') { loadRecordings(); if (stepsSlug && recView === 'steps') showSteps(stepsSlug).catch(() => {}); }
     loadLearned();
+    if (s.kind === 'RUN') loadFailures();
   }
+  if (busy || lastState !== s.state) loadCaptured();
   lastState = s.state;
   let l = await api('log?since=' + logNext);
   if (l.next < logNext) { liveLines = []; logNext = 0; renderLog(); l = await api('log?since=0'); }  // new job: server log restarted
@@ -520,15 +611,60 @@ async function refresh() {
 function hiVars(t) {
   return esc(t).replace(/&quot;([^&]*?)&quot;|"([^"]*)"/g, (m) => '<span class="var">' + m + '</span>').replace(/&lt;([A-Za-z0-9_ .-]+)&gt;/g, '<span class="var">&lt;$1&gt;</span>');
 }
+{{FLOW_JS}}
+// A scenario's steps as tabs: the given panes (Steps, Variables ...) plus a Flow tab that is drawn on first open.
+// sc = {steps, examples, file, line}; file and line let the Flow tab ask for what the last run did.
+function fsToggle(el) { if (document.fullscreenElement) document.exitFullscreen(); else el.requestFullscreen().catch(e => toast('Full screen is not available here: ' + e.message, 'err')); }
+function paneTabs(sc, panes) {
+  const tabs = panes.map(p => p.name).concat(sc.steps && sc.steps.length ? ['Flow'] : []);
+  const data = esc(JSON.stringify({steps: sc.steps, examples: sc.examples || [], file: sc.file || '', line: sc.line || 0}));
+  return '<div class="ptabs fs"><div class="ptabbar">' + tabs.map((t, i) => '<button class="' + (i ? '' : 'on') + '" onclick="paneShow(this,' + i + ')">' + t + '</button>').join('') + '<button class="fsbtn" title="Full screen (Esc to leave)" onclick="fsToggle(this.closest(\'.ptabs\'))">&#x26F6; Full screen</button></div>' +
+    panes.map((p, i) => '<div class="pane' + (i ? '' : ' on') + '">' + p.html + '</div>').join('') +
+    (tabs.length > panes.length ? '<div class="pane" data-sc="' + data + '"><div class="flowbar"><button class="on" onclick="flowMode(this,\'plan\')">Plan</button><button class="green" onclick="flowMode(this,\'run\')" title="Show what the last run actually did, in green">Last run (actual path)</button><span class="hint"></span></div><div class="flowbody"></div></div>' : '') + '</div>';
+}
+function paneShow(btn, i) {
+  const box = btn.closest('.ptabs');
+  box.querySelectorAll('.ptabbar button').forEach((x, k) => x.classList.toggle('on', k === i));
+  box.querySelectorAll(':scope > .pane').forEach((x, k) => {
+    x.classList.toggle('on', k === i);
+    if (k === i && x.dataset.sc && !x.dataset.done) { x.dataset.done = 1; x.querySelector('.flowbody').innerHTML = flowSvg(JSON.parse(x.dataset.sc)); }
+  });
+}
+// Plan = drawn from the steps; Last run = the same chart with what the last run did with every step
+async function flowMode(btn, mode) {
+  const pane = btn.closest('.pane'), sc = JSON.parse(pane.dataset.sc), body = pane.querySelector('.flowbody'), note = pane.querySelector('.hint');
+  pane.querySelectorAll('.flowbar button').forEach(x => x.classList.toggle('on', x === btn));
+  if (mode === 'plan') { note.textContent = ''; body.innerHTML = flowSvg(sc); return; }
+  try {
+    const r = await api('run/result?file=' + encodeURIComponent(sc.file) + '&line=' + sc.line);
+    if (!r.found) { note.textContent = 'This scenario has not been run yet (or the last run did not include it).'; return; }
+    if (r.steps.length !== sc.steps.length) { note.textContent = 'The feature was edited after the last run (' + r.steps.length + ' steps ran, ' + sc.steps.length + ' now). Run it again to see its actual path.'; return; }
+    note.textContent = 'Last run: ' + new Date(r.ranAt).toLocaleString();
+    body.innerHTML = flowSvg(sc, {steps: r.steps, items: r.items});
+  } catch (e) { note.textContent = e.message; }
+}
 function stepsView(s) {
   if (!s.steps.length) return '';
   const vars = [];
   s.steps.forEach(t => { for (const m of t.matchAll(/"([^"]*)"|<([A-Za-z0-9_ .-]+)>/g)) { const v = m[1] !== undefined ? '"' + m[1] + '"' : '<' + m[2] + '>'; if (!vars.includes(v)) vars.push(v); } });
-  let h = '<details class="stepsview"><summary>' + s.steps.length + ' steps' + (vars.length ? ', ' + vars.length + ' variables' : '') + '</summary>' +
-    s.steps.map((t, i) => '<div class="steps">' + (i + 1) + '. ' + hiVars(t) + '</div>').join('');
-  if (vars.length) h += '<div class="varlist"><b>Variables</b> ' + vars.map(v => '<span class="var">' + esc(v) + '</span>').join(' ') + '</div>';
-  if (s.examples && s.examples.length) h += '<div class="varlist"><b>Examples</b><table>' + s.examples.map((r, i) => '<tr>' + r.split('|').slice(1, -1).map(c => (i ? '<td>' : '<th>') + esc(c.trim()) + (i ? '</td>' : '</th>')).join('') + '</tr>').join('') + '</table></div>';
-  return h + '</details>';
+  let h = s.steps.map((t, i) => '<div class="steps">' + (i + 1) + '. ' + hiVars(t) + '</div>').join('');
+  let vh = vars.length ? '<div class="varlist"><b>Variables</b> ' + vars.map(v => '<span class="var">' + esc(v) + '</span>').join(' ') + '</div>' : '';
+  const made = [], used = [];
+  s.steps.forEach(t => {
+    let m = /captures the .* as "([^"]+)"$/.exec(t);
+    if (m) made.push(m[1]);
+    m = /captures the (Forms status bar|page) message as "([^"]+)"/.exec(t);
+    if (m) { made.push(m[2] + '.severity', m[2] + '.code'); if (m[1] !== 'page') made.push(m[2] + '.record'); }
+    m = /sets the value "([^"]+)" to/.exec(t);
+    if (m) made.push(m[1]);
+    for (const x of t.matchAll(/\{([A-Za-z][A-Za-z0-9_.-]*)(?:\[[A-Za-z0-9]+\])?\}/g)) if (!used.includes(x[1])) used.push(x[1]);
+  });
+  const uniq = made.filter((v, i) => made.indexOf(v) === i);
+  if (uniq.length || used.length) vh += '<div class="varlist"><b>Captured values</b> ' +
+    (uniq.length ? uniq.map(v => '<span class="var">{' + esc(v) + '}</span>').join(' ') : '<span class="hint">none made here</span>') +
+    (used.length ? ' &nbsp; <b>Used</b> ' + used.map(v => '<span class="var"' + (uniq.includes(v) ? '' : ' title="not captured in this feature: it must come from an earlier scenario (same chain or run)"') + '>{' + esc(v) + '}' + (uniq.includes(v) ? '' : ' *') + '</span>').join(' ') : '') + '</div>';
+  if (s.examples && s.examples.length) vh += '<div class="varlist"><b>Examples</b><table>' + s.examples.map((r, i) => '<tr>' + r.split('|').slice(1, -1).map(c => (i ? '<td>' : '<th>') + esc(c.trim()) + (i ? '</td>' : '</th>')).join('') + '</tr>').join('') + '</table></div>';
+  return '<details class="stepsview"><summary>' + s.steps.length + ' steps' + (vars.length ? ', ' + vars.length + ' variables' : '') + '</summary>' + paneTabs(s, [{name: 'Steps', html: h}].concat(vh ? [{name: 'Variables', html: vh}] : [])) + '</details>';
 }
 function stampText(o) {
   const d = v => { const t = new Date(v); return isNaN(t) ? '' : t.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}); };
@@ -565,8 +701,8 @@ async function loadFeatures() {
     '<button class="btn secondary sm" onclick="exportZip(\'feature\', \'' + esc(f.file) + '\')">Export</button>' +
     '<button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button>' +
     '</span></b>' + (stampText(f) ? '<div class="hint" style="margin:2px 0 6px">' + esc(stampText(f)) + '</div>' : '') + '<table class="scntbl">' +
-    f.scenarios.map(s => '<tr><td>' + esc(s.name) + stepsView(s) + '</td><td class="sctags">' + s.tags.map(t => '<span class="tag" onclick="useTag(\'' + esc(t) + '\')">' + esc(t) + '</span>').join('') +
-      '</td><td class="scacts"><button class="btn sm runone" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="runOne(this)">Run</button> <button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button></td></tr>').join('') + '</table></div>'
+    f.scenarios.map(s => '<tr><td>' + esc(s.name) + '</td><td class="sctags">' + s.tags.map(t => '<span class="tag" onclick="useTag(\'' + esc(t) + '\')">' + esc(t) + '</span>').join('') +
+      '</td><td class="scacts"><button class="btn sm runone" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="runOne(this)">Run</button> <button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button></td></tr>' + (s.steps.length ? '<tr class="scdetail"><td colspan="3">' + stepsView(Object.assign({file: f.file}, s)) + '</td></tr>' : '')).join('') + '</table></div>'
   ).join('') || '<div class="empty">No features found.</div>';
   applyFilter();
   document.querySelectorAll(".runone").forEach(b => b.disabled = isBusy);
@@ -593,7 +729,7 @@ async function loadProject() {
     env('Project folder', '<span class="v">' + esc(p.folder) + '</span>');
   $('projFeatures').innerHTML = j.features.map(f => '<details><summary><span class="name">' + esc(f.name) + '<span class="hint">' + esc(f.file) + '</span></span><span class="count">' + f.scenarios.length + (f.scenarios.length === 1 ? ' scenario' : ' scenarios') + '</span><span class="feat-acts"><button class="btn sm" data-file="' + esc(f.file) + '" onclick="editFeatureSteps(event, this)">Edit steps</button><button class="btn secondary sm" data-file="' + esc(f.file) + '" onclick="startRevision(event, this)">Revise</button><button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button></span></summary><div class="body">' +
     f.scenarios.map(s => '<div class="scn"><b>' + esc(s.name) + '</b> ' + s.tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('') +
-      s.steps.map(x => '<div class="steps">' + esc(x) + '</div>').join('') + '</div>').join('') + '</div></details>').join('') || '<div class="empty">No features found.</div>';
+      paneTabs(Object.assign({file: f.file}, s), [{name: 'Steps', html: s.steps.map(x => '<div class="steps">' + esc(x) + '</div>').join('')}]) + '</div>').join('') + '</div></details>').join('') || '<div class="empty">No features found.</div>';
   applyProjFilter();
   const list = (t, a) => '<div class="group"><b>' + t + ' (' + a.length + ')</b>' + (a.length ? a.map(x => '<span class="chip">' + esc(x) + '</span>').join('') : 'none') + '</div>';
   $('projCode').innerHTML = list('Web pages', p.webPages) + list('Forms pages', p.formsPages) + list('Step classes', p.stepClasses);
@@ -704,6 +840,12 @@ function paramRangeChanged() {
 }
 function paramMode() { return document.querySelector('input[name=paramMode]:checked').value; }
 function paramModeChanged() { $('paramNameRow').style.display = paramMode() === 'outline' ? '' : 'none'; $('paramBetweenRow').style.display = paramMode() === 'session' ? '' : 'none'; }
+function fillCapturedLoop() {
+  const name = $('capLoopName').value.trim(), max = Math.max(1, Math.min(200, parseInt($('capLoopMax').value, 10) || 1));
+  if (!/^[A-Za-z][A-Za-z0-9_.-]*$/.test(name)) { toast('Enter the name the value was captured under', 'err'); return; }
+  $('paramItems').value = Array.from({length: max}, (_, i) => '{' + name + '[' + (i + 1) + ']}').join('\n');
+  document.querySelector('input[name=paramMode][value=session]').checked = true; paramModeChanged();
+}
 async function applyParameterize() {
   const sc = paramCurrent(); if (!sc) return;
   const value = $('paramValue').value;
@@ -767,12 +909,29 @@ async function loadRecordings() {
   const j = await api('recordings');
   const b = (cls, fn, slug, label) => '<button class="btn ' + cls + '" data-s="' + esc(slug) + '" onclick="' + fn + '(this.dataset.s)">' + label + '</button>';
   $('recordings').innerHTML = j.recordings.length
-    ? '<div class="reclist">' + j.recordings.map(r => '<div class="recrow"><div class="rname">' + esc(r.slug) + (stampText(r) ? '<div class="hint" style="margin:2px 0 0;font-weight:400">' + esc(stampText(r)) + '</div>' : '') + '</div><div class="actions">'
+    ? '<div class="reclist">' + j.recordings.map(r => '<div class="recrow"><div class="rname"><a href="#" title="Open this recording" data-s="' + esc(r.slug) + '" onclick="showSteps(this.dataset.s);return false">' + esc(r.slug) + '</a>' + (stampText(r) ? '<div class="hint" style="margin:2px 0 0;font-weight:400">' + esc(stampText(r)) + '</div>' : '') + '</div><div class="actions">'
         + b('sm', 'showDraft', r.slug, 'Review draft &amp; test') + b('secondary sm', 'showSteps', r.slug, 'Steps')
         + '<span class="sep"></span>' + b('secondary sm runone', 'continueRec', r.slug, 'Continue') + b('secondary sm', 'exportRec', r.slug, 'Export') + b('secondary sm', 'renameRec', r.slug, 'Rename') + b('danger sm', 'removeRec', r.slug, 'Remove')
         + '</div></div>').join('') + '</div>'
     : 'None yet.';
   applyListFilter('recFilter', 'recCount', '#recordings .recrow', 'recordings');
+}
+let recView = null;
+function setRecView(slug, view) {
+  recView = view;
+  $('record').classList.add('detail');
+  $('stepsCard').style.display = view === 'steps' ? 'block' : 'none';
+  $('draftCard').style.display = view === 'draft' ? 'block' : 'none';
+  const v = (id, label) => '<button class="btn sm ' + (view === id ? '' : 'secondary') + '" ' + (view === id ? 'disabled ' : '') + 'data-s="' + esc(slug) + '" onclick="' + (id === 'steps' ? 'showSteps' : 'showDraft') + '(this.dataset.s)">' + label + '</button>';
+  $('recCrumbs').innerHTML = '<a onclick="recBack()">Recordings</a><span class="sepc">&rsaquo;</span><span class="cur">' + esc(slug) + '</span><span class="sepc">&rsaquo;</span><span>' + (view === 'steps' ? 'Steps' : 'Draft &amp; test') + '</span>'
+    + '<span class="views">' + v('steps', 'Steps') + v('draft', 'Review draft &amp; test') + '<button class="btn secondary sm" onclick="recBack()">&larr; Back to list</button></span>';
+}
+function recBack() {
+  recView = null;
+  $('record').classList.remove('detail');
+  $('stepsCard').style.display = 'none'; $('draftCard').style.display = 'none';
+  window.scrollTo({top: 0});
+  loadRecordings();
 }
 function exportRec(slug) { exportZip('recording', slug); }
 function continueRec(slug) {
@@ -784,7 +943,7 @@ async function renameRec(slug) {
   if (!name || !name.trim() || name.trim() === slug) return;
   try {
     await api('record/rename', {method: 'POST', body: JSON.stringify({slug, name: name.trim()})});
-    if (currentDraft === slug) { currentDraft = null; $('draftCard').style.display = 'none'; }
+    if (currentDraft === slug) currentDraft = null;
   } catch (e) { toast(e.message, 'err'); }
   loadRecordings();
 }
@@ -793,23 +952,136 @@ async function removeRec(slug) {
   try {
     const r = await api('record/remove', {method: 'POST', body: JSON.stringify({slug})});
     toast('Removed ' + slug + (r.removed && r.removed.length ? ' and ' + r.removed.length + ' promoted file(s)' : '') + (r.kept && r.kept.length ? '. Kept: ' + r.kept.join('; ') : ''));
-    if (currentDraft === slug) { currentDraft = null; $('draftCard').style.display = 'none'; }
+    if (currentDraft === slug) currentDraft = null;
   } catch (e) { toast(e.message, 'err'); }
   loadRecordings();
 }
-let stepsSlug = null, stepFrom = 0, stepTo = 0;
+let stepsSlug = null, stepFrom = 0, stepTo = 0, stepFlow = null, stepMermaid = '', stepView = 'flow';
+function setStepView(v) {
+  stepView = v;
+  $('flowView').style.display = v === 'flow' ? 'block' : 'none';
+  $('flowBar').style.display = v === 'flow' ? 'flex' : 'none';
+  $('stepList').style.display = v === 'flow' ? 'none' : 'block';
+  $('viewFlow').disabled = v === 'flow'; $('viewList').disabled = v !== 'flow';
+}
+let selNode = null;
+function pickNode(from, to) { if (!from) return; selNode = {from, to}; stepFrom = from; stepTo = to > from ? to : 0; paintSteps(); }
+function flowEdit(op, key) {
+  if (!selNode) { toast('Click a node first.', 'err'); return; }
+  const {from, to} = selNode;
+  if (op === 'delete' || op === 'rerecord') { stepFrom = from; stepTo = to > from ? to : 0; return op === 'delete' ? editSteps('delete') : rerecord(); }
+  const before = op === 'logic-before';
+  stepFrom = before ? from : to; stepTo = 0; // logic and capture steps go beside one step: the node's first or last
+  return editSteps(op, key);
+}
+function paintFlow() {
+  if (!stepFlow) return;
+  const W = 230, H = 62, DH = 78, GAP = 38, SIDE = 70, X = 20;
+  const ends = new Set(stepFlow.edges.filter(e => e.label === 'Yes').map(e => e.to));
+  const pos = {}; let y = 14, maxX = X + W;
+  const main = stepFlow.nodes.filter(n => !ends.has(n.id));
+  main.forEach(n => { const h = n.kind === 'decision' ? DH : H; pos[n.id] = {x: X, y, w: W, h}; y += h + GAP; });
+  stepFlow.edges.filter(e => e.label === 'Yes').forEach(e => { const d = pos[e.from]; pos[e.to] = {x: X + W + SIDE, y: d.y + (d.h - H) / 2, w: W, h: H}; maxX = X + W + SIDE + W; });
+  const col = {start: '#e8f5e9', end: '#fdecea', screen: '#eef4ff', decision: '#fff7e0'};
+  let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + (maxX + 20) + '" height="' + (y + 6) + '" font-family="system-ui,sans-serif" font-size="12"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#667"/></marker></defs>';
+  stepFlow.edges.forEach(e => {
+    const a = pos[e.from], b = pos[e.to]; if (!a || !b) return;
+    const side = e.label === 'Yes';
+    const x1 = side ? a.x + a.w : a.x + a.w / 2, y1 = side ? a.y + a.h / 2 : a.y + a.h;
+    const x2 = side ? b.x : b.x + b.w / 2, y2 = side ? b.y + b.h / 2 : b.y;
+    svg += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#667" stroke-width="1.5" marker-end="url(#ah)"/>';
+    if (e.label) svg += '<text x="' + (side ? x1 + 8 : x1 + 8) + '" y="' + (side ? y1 - 6 : y1 + 22) + '" fill="#445" font-weight="600">' + esc(e.label) + '</text>';
+  });
+  const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '...' : t;
+  stepFlow.nodes.forEach(n => {
+    const p = pos[n.id]; if (!p) return;
+    const sel = n.from && stepFrom && n.from >= stepFrom && n.to <= (stepTo || stepFrom);
+    const stroke = sel ? '#1a56db' : '#8893a7', sw = sel ? 3 : 1.5;
+    const tip = '<title>' + esc(n.steps.join('\n')) + '</title>';
+    const click = n.from ? ' style="cursor:pointer" onclick="pickNode(' + n.from + ',' + n.to + ')"' : '';
+    let shape;
+    if (n.kind === 'decision') shape = '<polygon points="' + (p.x + p.w / 2) + ',' + p.y + ' ' + (p.x + p.w) + ',' + (p.y + p.h / 2) + ' ' + (p.x + p.w / 2) + ',' + (p.y + p.h) + ' ' + p.x + ',' + (p.y + p.h / 2) + '" fill="' + col.decision + '" stroke="' + stroke + '" stroke-width="' + sw + '"/>';
+    else shape = '<rect x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" rx="' + (n.kind === 'screen' ? 8 : 30) + '" fill="' + col[n.kind] + '" stroke="' + stroke + '" stroke-width="' + sw + '"/>';
+    const sub = n.kind === 'screen' ? n.subtitle + ' - ' + n.steps.length + (n.steps.length === 1 ? ' step' : ' steps') + (n.from ? ' (' + n.from + (n.to > n.from ? '-' + n.to : '') + ')' : '') : n.subtitle;
+    svg += '<g' + click + '>' + tip + shape + '<text x="' + (p.x + p.w / 2) + '" y="' + (p.y + p.h / 2 + (sub ? -2 : 4)) + '" text-anchor="middle" font-weight="600">' + esc(cut(n.title, n.kind === 'decision' ? 24 : 32)) + '</text>' +
+      (sub ? '<text x="' + (p.x + p.w / 2) + '" y="' + (p.y + p.h / 2 + 15) + '" text-anchor="middle" fill="#667">' + esc(cut(sub, 34)) + '</text>' : '') + '</g>';
+  });
+  $('flowView').innerHTML = svg + '</svg><details class="stepsview"><summary>Mermaid text (paste into docs or a pull request)</summary><pre style="font:12px var(--mono);white-space:pre-wrap">' + esc(stepMermaid) + '</pre></details>';
+}
 async function showSteps(slug) {
   const j = await api('record/steps?slug=' + encodeURIComponent(slug));
-  stepsSlug = slug; stepFrom = 0; stepTo = 0;
+  stepsSlug = slug; stepFrom = 0; stepTo = 0; selNode = null;
   $('stepsTitle').textContent = 'Steps: ' + slug;
   $('stepList').innerHTML = '<table>' + j.steps.map(st => '<tr class="step" data-n="' + st.n + '" onclick="pickStep(' + st.n + ')" style="cursor:pointer"><td>' + st.n + '</td><td>'
     + (st.shot ? '<a href="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.shot) + '" target="_blank"><img loading="lazy" style="border:1px solid var(--line2);border-radius:6px" src="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.shot) + '"></a>' : '<span class="hint">no screenshot</span>')
     + (st.before ? '<div class="hint">Before the click:</div><a href="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.before) + '" target="_blank"><img loading="lazy" style="border:1px solid var(--line2);border-radius:6px" src="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.before) + '"></a>' : '')
     + '</td><td>' + esc(st.text) + (st.launcher ? ' <span class="tag">Java prompt</span>' : st.forms ? ' <span class="tag">Forms</span>' : '') + '</td></tr>').join('') + '</table>';
+  $('stepVars').innerHTML = (j.captured.length || j.used.length)
+    ? '<b>Captured values</b> ' + (j.captured.length ? j.captured.map(v => '<span class="var">{' + esc(v) + '}</span>').join(' ') : '<span class="hint">none</span>') +
+      (j.used.length ? ' &nbsp; <b>Used</b> ' + j.used.map(v => { const mine = j.captured.includes(v); return '<span class="var"' + (mine ? '' : ' title="not captured in this recording: it must come from an earlier recording or scenario"') + '>{' + esc(v) + '}' + (mine ? '' : ' *') + '</span>'; }).join(' ') : '')
+    : '';
+  stepFlow = j.flow; stepMermaid = j.mermaid;
+  paintFlow();
+  setStepView(stepView);
   paintSteps();
   loadBackups(slug);
-  $('stepsCard').style.display = 'block';
-  $('stepsCard').scrollIntoView({block: 'start'});
+  loadIssues(slug);
+  setRecView(slug, 'steps');
+  window.scrollTo({top: 0});
+}
+let stepIssues = [], showIgnored = false, backY = null;
+const ISS_HIDE = '<path d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0112 6c6 0 10 6 10 6a17 17 0 01-3.2 3.9M6.6 6.7A17 17 0 002 12s4 7 10 7c1.7 0 3.2-.4 4.5-1M9.9 9.9a3 3 0 004.2 4.2"/>';
+const ISS_UNDO = '<path d="M4 9h11a5 5 0 010 10H8M8 5L4 9l4 4"/>';
+function issScroller() { return document.fullscreenElement && document.fullscreenElement.contains($('stepIssues')) ? document.fullscreenElement : null; }
+function issueKey(x) { return stepsSlug + '|' + x.code + '|' + x.from + '-' + x.to + '|' + x.message; }
+function ignoredSet() { try { return new Set(JSON.parse(localStorage.getItem('ignoredIssues') || '[]')); } catch (e) { return new Set(); } }
+function saveIgnored(set) { localStorage.setItem('ignoredIssues', JSON.stringify([...set])); }
+async function loadIssues(slug) {
+  try { stepIssues = (await api('record/issues?slug=' + encodeURIComponent(slug))).issues; } catch (e) { stepIssues = []; }
+  paintIssues();
+}
+function paintIssues() {
+  const ign = ignoredSet(), hidden = stepIssues.filter(x => ign.has(issueKey(x))).length;
+  const rows = stepIssues.map((x, k) => ({x, k})).filter(r => showIgnored || !ign.has(issueKey(r.x)));
+  const toggle = hidden ? ' <button class="btn secondary" onclick="showIgnored=!showIgnored;paintIssues()">' + (showIgnored ? 'Hide' : 'Show') + ' ignored (' + hidden + ')</button>' : '';
+  $('stepIssues').innerHTML = !stepIssues.length ? '<p class="hint">Cleanup check: nothing suspicious found.</p>'
+    : '<details open class="stepsview"><summary><b>Cleanup check: ' + (stepIssues.length - hidden) + ' suggestion' + (stepIssues.length - hidden === 1 ? '' : 's') + '</b></summary>' + toggle + '<table>'
+      + rows.map(({x, k}) => { const off = ign.has(issueKey(x)); const ic = off ? ISS_UNDO : ISS_HIDE;
+        return '<tr' + (off ? ' style="opacity:.5"' : '') + '><td>' + (x.level === 'warn' ? '&#9888;' : '&#8505;') + '</td><td style="white-space:nowrap"><a href="#" title="Go to ' + (x.from === x.to ? 'this step' : 'these steps') + ' in the list" onclick="goIssue(' + k + ');return false">' + (x.from === x.to ? 'Step ' + x.from : 'Steps ' + x.from + '-' + x.to) + '</a>'
+        + '</td><td>' + esc(x.message) + '</td><td class="actions" style="white-space:nowrap">'
+        + (!off ? '<button class="btn secondary" title="Delete ' + (x.from === x.to ? 'this step' : 'these steps') + ' from the recording (a backup is kept)" onclick="fixIssue(' + k + ')">Delete</button> ' : '')
+        + '<button class="iconbtn" style="display:inline-grid;vertical-align:middle" title="' + (off ? 'Restore: show this suggestion again' : 'Ignore: this is fine, stop suggesting it') + '" aria-label="' + (off ? 'Restore' : 'Ignore') + '" onclick="toggleIgnore(' + k + ')"><svg class="i" viewBox="0 0 24 24">' + ic + '</svg></button></td></tr>'; }).join('')
+      + '</table></details>';
+}
+function toggleIgnore(k) {
+  const set = ignoredSet(), key = issueKey(stepIssues[k]);
+  if (set.has(key)) set.delete(key); else set.add(key);
+  saveIgnored(set); paintIssues();
+}
+function goIssue(k) {
+  const x = stepIssues[k], sc = issScroller();
+  if (backY === null) backY = sc ? sc.scrollTop : window.scrollY;
+  if (stepView === 'flow') setStepView('list'); // the step list is hidden in the flow view, so there is nothing to scroll to
+  stepFrom = x.from; stepTo = x.to > x.from ? x.to : 0; selNode = null;
+  paintSteps();
+  const row = document.querySelector('#stepList tr.step[data-n="' + x.from + '"]');
+  if (row) row.scrollIntoView({block: 'center'});
+  let btn = $('backToIssues');
+  if (btn) btn.remove();
+  btn = document.createElement('button');
+  btn.id = 'backToIssues'; btn.className = 'btn';
+  btn.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;box-shadow:0 2px 8px rgba(0,0,0,.3)';
+  btn.textContent = '\u2191 Back to suggestions';
+  btn.onclick = () => {
+    const to = backY === null ? 0 : backY; backY = null; btn.remove();
+    const s2 = issScroller();
+    if (s2) s2.scrollTo({top: to, behavior: 'smooth'}); else window.scrollTo({top: to, behavior: 'smooth'});
+  };
+  (document.fullscreenElement || document.body).appendChild(btn); // a fixed button outside the full-screen element would be hidden
+}
+async function fixIssue(k) {
+  goIssue(k);
+  await editSteps('delete');
 }
 async function loadBackups(slug) {
   const j = await api('record/backups?slug=' + encodeURIComponent(slug));
@@ -827,22 +1099,66 @@ async function restoreBackup(b) {
   showSteps(stepsSlug);
 }
 function pickStep(n) {
+  selNode = null;
   if (!stepFrom || stepTo) { stepFrom = n; stepTo = 0; }
   else if (n < stepFrom) { stepTo = stepFrom; stepFrom = n; }
   else { stepTo = n; }
   paintSteps();
 }
 function paintSteps() {
+  paintFlow();
+  document.querySelectorAll('.flowEd').forEach(b => b.disabled = !selNode || !stepFrom);
+  $('flowSel').textContent = selNode && stepFrom ? 'Node selected: step' + (selNode.to > selNode.from ? 's ' + selNode.from + '-' + selNode.to : ' ' + selNode.from) + '.' : 'Click a node to edit it.';
   const to = stepTo || stepFrom;
   document.querySelectorAll('#stepList tr.step').forEach(r => { const n = +r.dataset.n; r.style.background = stepFrom && n >= stepFrom && n <= to ? 'rgba(76,154,255,.18)' : ''; });
   $('stepSel').textContent = !stepFrom ? 'Nothing selected.' : stepTo ? 'Steps ' + stepFrom + ' to ' + stepTo + ' selected.' : 'Step ' + stepFrom + ' selected. Click another step to extend the range, or re-record just this one.';
   $('rerecBtn').disabled = !stepFrom;
   ['delBtn', 'clrBtn', 'keyBtn'].forEach(id => $(id).disabled = !stepFrom);
   $('insBtn').disabled = !stepFrom || !!stepTo;
+  ['capBBtn', 'capABtn', 'dynBtn', 'setBtn', 'ifBtn', 'exitBtn', 'msgBtn', 'pmsgBtn', 'secBtn'].forEach(id => $(id).disabled = !stepFrom || !!stepTo);
 }
 async function editSteps(op, key) {
   const to = stepTo || stepFrom, label = stepFrom === to ? 'step ' + stepFrom : 'steps ' + stepFrom + '-' + to;
-  if (op !== 'delete' && !key) {
+  if (op === 'capture-before' || op === 'capture-after') {
+    const name = prompt('Name to keep the value under, e.g. requisition_number (it shows in the report, and later steps can use {requisition_number}). A name containing password, secret or token is hidden in the report, log and GUI):');
+    if (!name) return;
+    const field = prompt('Label of the field as shown on screen, e.g. Number.\n\nLeave it empty to capture whichever field is highlighted (focused) at that point.', '');
+    if (field === null) return;
+    key = name.trim() + '|' + field.trim() + (confirm('Hide this value in the report, log and GUI (for example a password or personal data)?\n\nOK = hide it. Cancel = show it. Later steps still use the real value.') ? '|secret' : '');
+  } else if (op === 'dynamic') {
+    const e = prompt('What should be typed instead of the recorded value?\n\nDates:  today   today+1   today-7   today+1m (month)   today+1y   today+2w\nNumbers: {requisition_number}+1   {qty}*2   ({a}+{b})/2\nA variable you set earlier:  {needby}', 'today+1');
+    if (!e) return;
+    const f = /^\s*(today|now)/i.test(e) ? prompt('Date format.\n\nLeave empty to use the format of the recorded value. Otherwise e.g. dd-MMM-yyyy, yyyy-MM-dd, dd/MM/yyyy HH:mm', '') : '';
+    if (f === null) return;
+    key = e.trim() + '|' + f.trim();
+  } else if (op === 'logic-after' || op === 'logic-before') {
+    const kind = key;
+    if (kind === 'set') {
+      const name = prompt('Name of the variable, e.g. needby. Later steps use it as {needby}.');
+      if (!name) return;
+      const v = prompt('Value:\n\ntoday   today+1   today+1m   now:HH:mm   {requisition_number}+1   or plain text', 'today+1');
+      if (!v) return;
+      const f = /^\s*(today|now)/i.test(v) ? prompt('Date format. Leave empty to use the format of the dates in this recording.', '') : '';
+      if (f === null) return;
+      key = 'set|' + name.trim() + '|' + v.trim() + '|' + f.trim();
+    } else if (kind === 'secret') {
+      const name = prompt('Name of the captured value to hide, e.g. login_password. Put this step before the step that captures it.');
+      if (!name) return;
+      key = 'secret|' + name.trim();
+    } else if (kind === 'capture-status' || kind === 'capture-page') {
+      const name = prompt('Name to keep the message under, e.g. msg.\n\nLater steps can use {msg} (the text), {msg.severity} (' + (kind === 'capture-page' ? 'NONE, ERROR, WARNING, CONFIRMATION or INFORMATION' : 'NONE, INFO, NO_DATA or ERROR') + ') and {msg.code}.', 'msg');
+      if (!name) return;
+      key = kind + '|' + name.trim();
+    } else {
+      const v = prompt('Variable to test, e.g. {requisition_number} or {msg.severity}:');
+      if (!v) return;
+      const o = prompt('Condition (type one):\nis empty\nis not empty\nequals\ndoes not equal\ncontains\ndoes not contain', 'is empty');
+      if (!o) return;
+      let val = '';
+      if (!/^is (not )?empty$/.test(o.trim())) { val = prompt('Compare with (a value or another {variable}):'); if (!val) return; }
+      key = kind + '|' + v.trim() + '|' + o.trim() + '|' + val.trim();
+    }
+  } else if (op !== 'delete' && !key) {
     key = prompt((op === 'insert' ? 'Key to press after ' : 'Key that replaces ') + label + ' (Forms only), e.g. F5, F6, F11, Ctrl+S, Tab:');
     if (!key) return;
   }
@@ -869,8 +1185,8 @@ async function showDraft(slug) {
     $('draftFiles').innerHTML = other.map(blk).join('');
     $('draftJava').innerHTML = (java.length ? '<details class="javafile" style="margin-top:12px"><summary class="file" style="cursor:pointer">Java files (' + java.length + ')</summary>' + java.map(blk).join('') + '</details>' : '');
   }
-  $('draftCard').style.display = 'block';
-  $('draftCard').scrollIntoView({block: 'start', behavior: 'smooth'});
+  setRecView(slug, 'draft');
+  window.scrollTo({top: 0});
   try {
     const f = await api('features');
     $('promoteTarget').innerHTML = '<option value="">a new feature file</option>' + f.features.map(x => '<option value="' + esc(x.file) + '">a new scenario in ' + esc(x.file) + '</option>').join('');
@@ -1022,7 +1338,7 @@ function renderConfig() {
   const roots = {general: $('cfgList'), web: $('cfgWebList'), forms: $('cfgFormsList'), report: $('cfgReportList'), ai: $('cfgAiList')};
   Object.values(roots).forEach(r => r.textContent = '');
   const root = roots.general, onCard = ['ai.enabled', 'ai.ollama.url', 'ai.model', 'ai.vision.enabled', 'ai.vision.model'];
-  const catOf = g => /browser|mobile/i.test(g) ? 'web' : /healing|vision model/i.test(g) ? 'ai' : /forms|sikuli|navigation|reuse|organizations/i.test(g) ? 'forms' : /audit|reporting/i.test(g) ? 'report' : 'general';
+  const catOf = g => /browser/i.test(g) ? 'web' : /healing|vision model/i.test(g) ? 'ai' : /forms|sikuli|navigation|reuse|organizations/i.test(g) ? 'forms' : /audit|reporting/i.test(g) ? 'report' : 'general';
   let group = null, gi = 0, grid = null;
   const nav = $('cfgNav'); nav.textContent = '';
   const shortName = g => { const t = g.replace(/\s*\(.*$/, '').replace(/:.*$/, '').trim(); return t.length > 24 ? t.slice(0, 22).trim() + '…' : t; };
@@ -1085,7 +1401,11 @@ function applyFilter() {
   document.querySelectorAll('#features .group').forEach(g => {
     total++; const head = g.querySelector('b').textContent.toLowerCase(), hit = !q || head.includes(q);
     let any = hit;
-    g.querySelectorAll('tr').forEach(r => { const ok = hit || r.textContent.toLowerCase().includes(q); r.style.display = ok ? '' : 'none'; if (ok) any = true; });
+    g.querySelectorAll('tr:not(.scdetail)').forEach(r => { // a scenario row and its detail row show or hide together
+      const d = r.nextElementSibling && r.nextElementSibling.classList.contains('scdetail') ? r.nextElementSibling : null;
+      const ok = hit || (r.textContent + (d ? d.textContent : '')).toLowerCase().includes(q);
+      r.style.display = ok ? '' : 'none'; if (d) d.style.display = ok ? '' : 'none'; if (ok) any = true;
+    });
     g.style.display = any ? '' : 'none'; if (any) shown++;
   });
   $('featCount').textContent = total ? (q ? shown + ' of ' + total + ' features' : total + ' features') : '';
@@ -1166,21 +1486,18 @@ $('dlLog').addEventListener('click', () => {
   a.download = 'test-automation-log-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 async function checkNet() {
-  const cb = $('netCheck'); localStorage.setItem('netCheck', cb.checked ? '1' : '0');
-  if (!cb.checked) { $('netDot').style.background = '#888'; $('netTxt').textContent = 'App check off'; return; }
   try {
     const r = await api('reachable');
     $('netDot').style.background = !r.configured ? '#888' : r.online ? '#2ea043' : '#d73a49';
     $('netTxt').textContent = !r.configured ? 'App URL not set' : r.online ? 'App online' : 'App offline';
-  } catch (e) { $('netTxt').textContent = 'App check failed'; }
+  } catch (e) { $('netDot').style.background = '#888'; $('netTxt').textContent = 'GUI server down'; }
 }
 async function quitGui() {
   if (!confirm('Stop the GUI? Any running job is stopped first.')) return;
   try { await api('shutdown', {method: 'POST', body: '{}'}); } catch (e) { toast(e.message, 'err'); return; }
   document.body.innerHTML = '<p style="padding:2em;font-family:sans-serif">GUI stopped. You can close this tab.</p>';
 }
-$('netCheck').checked = localStorage.getItem('netCheck') !== '0';
-$('netCheck').onchange = checkNet; checkNet(); setInterval(checkNet, 15000);
+checkNet(); setInterval(checkNet, 15000);
 loadApps(); loadProject(); loadFeatures(); refresh(); setInterval(refresh, 1000);
 
 $('logKey').addEventListener('click', () => { logFull = false; renderLog(); });

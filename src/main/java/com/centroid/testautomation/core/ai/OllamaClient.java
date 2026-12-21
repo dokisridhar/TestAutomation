@@ -1,6 +1,6 @@
 package com.centroid.testautomation.core.ai;
 
-import org.openqa.selenium.json.Json;
+import com.centroid.testautomation.core.Json;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;

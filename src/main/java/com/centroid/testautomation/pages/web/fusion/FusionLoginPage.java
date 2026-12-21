@@ -6,10 +6,6 @@ import com.centroid.testautomation.pages.web.AppLoginPage;
 import java.time.Duration;
 import java.util.Optional;
 
-import org.openqa.selenium.By;
-import org.openqa.selenium.TimeoutException;
-import org.openqa.selenium.WebElement;
-
 /**
  * Oracle Fusion Applications sign-in (Oracle Identity Cloud "Cloud Sign In") and home page.
  *
@@ -21,9 +17,9 @@ import org.openqa.selenium.WebElement;
  */
 public class FusionLoginPage extends BaseWebPage implements AppLoginPage {
 
-    private static final By USERNAME = By.xpath("//input[@id='idcs-signin-basic-signin-form-username|input']");
-    private static final By PASSWORD = By.xpath("//input[@id='idcs-signin-basic-signin-form-password|input']");
-    private static final By SUBMIT = By.cssSelector("#idcs-signin-basic-signin-form-submit button, #idcs-signin-basic-signin-form-submit");
+    private static final String USERNAME = xpath("//input[@id='idcs-signin-basic-signin-form-username|input']");
+    private static final String PASSWORD = xpath("//input[@id='idcs-signin-basic-signin-form-password|input']");
+    private static final String SUBMIT = css("#idcs-signin-basic-signin-form-submit button, #idcs-signin-basic-signin-form-submit");
 
     @Override
     public void openLoginPage() {
@@ -45,25 +41,15 @@ public class FusionLoginPage extends BaseWebPage implements AppLoginPage {
     public boolean isHomePageDisplayed() {
         String host = hostOf(config.getRequired("app.base.url"));
         String fragment = config.get("fusion.home.url.contains", "/faces/");
-        try {
-            wait.until(d -> {
-                String url = d.getCurrentUrl();
-                return url.contains(host) && url.contains(fragment) && !url.contains("identity.oraclecloud.com");
-            });
-            return true;
-        } catch (TimeoutException e) {
-            return false;
-        }
+        return waitUntil(() -> {
+            String url = page().url();
+            return url.contains(host) && url.contains(fragment) && !url.contains("identity.oraclecloud.com");
+        });
     }
 
     @Override
     public Optional<String> loginErrorMessage() {
-        By error = By.cssSelector(config.get("fusion.login.error.selector", "[role='alert'], .oj-message-error, .oj-messages"));
-        return findAll(error).stream()
-                .filter(WebElement::isDisplayed)
-                .map(WebElement::getText)
-                .filter(t -> !t.isBlank())
-                .findFirst();
+        return firstVisibleText(css(config.get("fusion.login.error.selector", "[role='alert'], .oj-message-error, .oj-messages")));
     }
 
     @Override

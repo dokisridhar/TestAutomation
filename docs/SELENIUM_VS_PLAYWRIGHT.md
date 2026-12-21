@@ -1,6 +1,6 @@
 # Selenium vs Playwright for the web tier
 
-Status: evaluation. Playwright is **not yet implemented** here. Today the web tier is Selenium only. See rule 14 in `AGENTS.md` for the conditions that apply once a `web.engine=selenium|playwright` switch exists.
+Status: **decided and implemented.** The web tier now runs on Playwright (Selenium and the Appium mobile tier were removed). The comparison below is the original evaluation and is kept for reference. See rule 14 in `AGENTS.md` for the conditions that apply once a `web.engine=selenium|playwright` switch exists.
 
 ## 1. Scope
 

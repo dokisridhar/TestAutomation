@@ -14,7 +14,7 @@ For a concise explanation of the architecture, prerequisites, setup, and common 
 flowchart LR
   Feat["Gherkin Features\n(*.feature)"] --> Runner["Cucumber + JUnit 5\n(RunCucumberTest)"]
   Runner --> Steps["Step Definitions\n(LoginSteps / SelfTestSteps)"]
-  Steps --> Web["OAF Web Tier\n(Selenium Page Objects)"]
+  Steps --> Web["OAF Web Tier\n(Playwright Page Objects)"]
   Steps --> Forms["Oracle Forms Tier\n(SikuliX + Keyboard)"]
   Web -->|".jnlp download"| Jnlp["JnlpLauncher\n(OpenWebStart / JRE 8)"]
   Jnlp --> Forms
@@ -29,10 +29,9 @@ flowchart LR
 |-----------|----------|--------------|
 | **Cucumber Tests (Features)** | [`src/test/resources/features/`](src/test/resources/features/) ([`ebs_login.feature`](src/test/resources/features/ebs_login.feature), [`selftest_oaf_mock.feature`](src/test/resources/features/selftest_oaf_mock.feature)) | Plain-English Gherkin scenarios (`Given`/`When`/`Then`) defining business flows without UI mechanics. |
 | **Cucumber Runner & Step Definitions** | [`RunCucumberTest.java`](src/test/java/com/centroid/testautomation/runners/RunCucumberTest.java) · [`stepdefs/`](src/test/java/com/centroid/testautomation/stepdefs/) | JUnit 5 (Jupiter + Platform Suite) + Cucumber 8 + PicoContainer glue that binds Gherkin steps to Page Objects and manages scenario hooks. |
-| **OAF Web Tier (Selenium)** | [`pages/web/`](src/main/java/com/centroid/testautomation/pages/web/) · [`DriverManager.java`](src/main/java/com/centroid/testautomation/core/web/DriverManager.java) | Drives HTML/OAF pages (login, Home Page, responsibilities) in Chrome/Edge and silently downloads `.jnlp` files without browser security holds. |
+| **OAF Web Tier (Playwright)** | [`pages/web/`](src/main/java/com/centroid/testautomation/pages/web/) · [`DriverManager.java`](src/main/java/com/centroid/testautomation/core/web/DriverManager.java) | Drives HTML/OAF pages (login, Home Page, responsibilities) in Chrome/Edge and silently downloads `.jnlp` files without browser security holds. |
 | **JNLP Launcher (OpenWebStart / JRE 8)** | [`JnlpLauncher.java`](src/main/java/com/centroid/testautomation/core/forms/JnlpLauncher.java) | Auto-detects OpenWebStart or Oracle JRE 8 `javaws` (since Java 17 has no Web Start), launches the downloaded `.jnlp` immediately, and cleans up spawned Forms JVMs after the scenario. |
 | **Oracle Forms Tier (SikuliX)** | [`pages/forms/`](src/main/java/com/centroid/testautomation/pages/forms/) · [`SikuliManager.java`](src/main/java/com/centroid/testautomation/core/forms/SikuliManager.java) · [`BaseFormsPage.java`](src/main/java/com/centroid/testautomation/core/forms/BaseFormsPage.java) | Automates the thick-client Java Forms canvas using region-bounded visual anchor matching, keyboard-first `FormsKey` shortcuts, Java security prompt handling, and `FRM-`/`APP-` error detection. |
-| **Android Mobile Tier (Appium 2)** | [`pages/mobile/`](src/main/java/com/centroid/testautomation/pages/mobile/) · [`MobileDriverManager.java`](src/main/java/com/centroid/testautomation/core/mobile/MobileDriverManager.java) · [`BaseMobilePage.java`](src/main/java/com/centroid/testautomation/core/mobile/BaseMobilePage.java) | Scaffolding for automating native/hybrid Android `.apk` apps on an open-source AOSP emulator via Appium 2 + UiAutomator2 with automatic pre-tap audit screenshots. |
 | **Forms Visual Anchors** | [`src/test/resources/images/forms/`](src/test/resources/images/forms/) | Cropped PNG reference images and `manifest.properties` (similarity thresholds, capture resolution, and 100% display scale metadata) used by SikuliX to locate Forms windows and fields. |
 | **Audit Screenshots** *(generated on run)* | [`AuditScreenshotManager.java`](src/main/java/com/centroid/testautomation/core/report/AuditScreenshotManager.java) · [`target/audit-screenshots/`](target/audit-screenshots/) | Captures a PNG before every click/keystroke (outlining web targets in red, skipping secrets) and on failures so reviewers can audit every action. |
 | **HTML Report** *(generated after `./mvnw verify`)* | [`ModernHtmlReportGenerator.java`](src/main/java/com/centroid/testautomation/core/report/ModernHtmlReportGenerator.java) · [`target/cucumber-html-reports/index.html`](target/cucumber-html-reports/index.html) | Builds a portable, zippable Tailwind + DaisyUI report (`index.html` + `images/*.png`) with theme switching, Business view, and a keyboard-navigable screenshot walkthrough. |
@@ -43,9 +42,8 @@ It covers both EBS tiers:
 
 | Tier | Technology | How it is automated |
 |------|-----------|---------------------|
-| OAF (HTML) – login, Home Page, responsibilities | Selenium WebDriver 4.55 (Chrome/Edge) | Page Objects in `pages/web/` |
+| OAF (HTML) – login, Home Page, responsibilities | Playwright for Java 1.66 (installed Chrome/Edge) | Page Objects in `pages/web/` |
 | Oracle Forms (Java Web Start / JNLP) | SikuliX 2.0.5 + keyboard shortcuts | Page Objects in `pages/forms/`, visual anchors in `images/forms/<app>/` |
-| Android Mobile (native / hybrid `.apk`) | Appium java-client 11.1 + UiAutomator2 (AOSP emulator) | Page Objects in `pages/mobile/` extending `BaseMobilePage` |
 | Scenarios | Cucumber 8.1 BDD (JUnit 5.14) | Declarative `.feature` files |
 
 Other features:
@@ -65,7 +63,6 @@ Other features:
 | **Tesseract OCR** (`tesseract` on the `PATH`) | Reads on-screen text when the Forms UI agent is off or cannot attach (for example the Item Search results). **Not needed while `forms.agent.enabled=true` and the agent attaches.** | macOS: `brew install tesseract`. Windows: installer from the [UB Mannheim builds](https://github.com/UB-Mannheim/tesseract/wiki); add it to the `PATH`. Linux: `apt install tesseract-ocr`. |
 | Chrome or Edge | OAF tier | Latest stable |
 | An interactive desktop session | SikuliX needs a real, unlocked screen | Windows is recommended for Forms runs |
-| Android emulator + Appium *(only for `@Mobile`)* | Runs native/hybrid Android `.apk` tests | Open-source stack (Apache 2.0): Android Command-Line Tools + AOSP system image + Node.js + `appium` + `appium driver install uiautomator2` |
 
 You don't need to install Maven; `./mvnw` downloads it.
 
@@ -75,8 +72,7 @@ Versions are set in [`pom.xml`](pom.xml); this table is a reference (last review
 
 | Library | Version | Notes |
 |---------|---------|-------|
-| Selenium | 4.55.0 | Latest stable |
-| Appium java-client | 11.1.0 | 12.0 is beta only; wait for a stable release |
+| Playwright for Java | 1.66.1 | Latest stable |
 | SikuliX (`sikulixapi`) | 2.0.5 | Final release; Intel-only OpenCV (see the Apple Silicon note below) |
 | Cucumber (java, junit-platform-engine, picocontainer) | 8.1.0 | Latest stable |
 | JUnit 5 (BOM) | 5.14.4 | JUnit 6 is milestone only |
@@ -93,7 +89,7 @@ Versions are set in [`pom.xml`](pom.xml); this table is a reference (last review
 
 ```
  ┌───────────── Test JVM (OpenJDK 17) ─────────────┐        ┌──── Forms JVM (OpenWebStart / JRE 8) ────┐
- │ Cucumber → Page Objects → Selenium ──► Browser  │ .jnlp  │  Oracle Forms applet (frmall.jar)        │
+ │ Cucumber → Page Objects → Playwright ─► Browser  │ .jnlp  │  Oracle Forms applet (frmall.jar)        │
  │                         → SikuliX  ──► Screen ◄─┼────────┤  drawn on the desktop                    │
  └─────────────────────────────────────────────────┘        └──────────────────────────────────────────┘
 ```
@@ -195,7 +191,7 @@ Settings are read in this order; the first one found wins:
 | `forms.anchor.scales` | `0.8,0.9,1.1,1.2,1.25,1.5,0.5,2.0` | Scale factors tried by the fallback |
 | `forms.anchor.scale.min.similarity` | `0.88` | Minimum score for a resized match (guards against false positives) |
 | `browser.accept.insecure.certs` | `true` | Ignore invalid/self-signed SSL certificates in Chrome/Edge |
-| `web.timeout.seconds` | `15` | Selenium explicit wait |
+| `web.timeout.seconds` | `15` | Playwright default action/wait timeout |
 | `forms.timeout.seconds` | `45` | Wait for the Forms window |
 | `testdata.dir` | `src/test/resources/testdata` | Folder for CSV data files used by data-driven steps (`organization,item,expected`); files cannot be read from outside it |
 | `item.query.result.timeout.seconds` | `10` | Seconds to wait for Forms to show the item or the "no records" message after a Master Items query |
@@ -242,10 +238,6 @@ Settings are read in this order; the first one found wins:
 | `forms.handler.mode.file` | `~/Library/Application Support/FormsLauncher/mode` | File the macOS router app reads to choose the runtime for `jnlps://` links |
 | `audit.before.click` / `audit.after.step` | `true` / `false` | Audit screenshot timing |
 | `audit.max.width` / `audit.keep.runs` | `1280` / `10` | Downscales report attachments and prunes old `target/audit-screenshots/` runs |
-| `mobile.appium.url` / `mobile.appium.autostart` | `http://127.0.0.1:4723` / `false` | Appium 2 server URL or auto-start local Appium process |
-| `mobile.avd.name` | blank | Optional AVD name to auto-launch when starting `AndroidDriver` |
-| `mobile.app.path`, `mobile.app.package`, `mobile.app.activity` | blank | `.apk` path or installed Android app package/activity |
-| `mobile.timeout.seconds` / `mobile.no.reset` | `20` / `false` | Explicit mobile wait timeout and Appium `noReset` flag |
 
 Passwords are masked in all logs, and no audit screenshot is taken while a secret is being typed.
 
@@ -331,11 +323,9 @@ src/main/java/com/centroid/testautomation/
   core/forms/                  SikuliManager, JnlpLauncher, FormsAgentClient, FormsSnapshot, BaseFormsPage, ImageManifest,
                                AnchorScaler, AnchorProfile, FormsKey, FormsLaunchMode, DesktopAgentHelper,
                                FormsApplicationErrorException, FormsElementNotFoundException, MissingVisualAnchorException
-  core/mobile/                 MobileDriverManager, BaseMobilePage
   core/report/                 AuditScreenshotManager, ModernHtmlReportGenerator, SecretMasker
-  pages/web/                   OAF page objects (Selenium)
+  pages/web/                   OAF page objects (Playwright)
   pages/forms/                 Forms page objects (SikuliX), security dialog handler, FRM-/APP- error detector
-  pages/mobile/                Android page objects (Appium UiAutomator2) extending BaseMobilePage
 src/main/resources/report/     report-template.html & report.css (offline Tailwind + DaisyUI report)
 src/test/java/com/centroid/testautomation/
   runners/RunCucumberTest      The single JUnit entry point (Surefire)

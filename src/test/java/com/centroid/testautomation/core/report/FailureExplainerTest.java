@@ -17,6 +17,15 @@ class FailureExplainerTest {
     }
 
     @Test
+    void playwrightLocatorTimeoutSaysWhatIsMissing() {
+        String text = "com.microsoft.playwright.TimeoutError: Timeout 15000ms exceeded.\nCall log:\n"
+                + "  - waiting for locator(\"xpath=//a[normalize-space(.)='Inventory, Vision Operations (USA)']\").first() to be visible\n";
+        String s = FailureExplainer.explainText(text);
+        assertTrue(s.startsWith("Missing on the page: link 'Inventory, Vision Operations (USA)'"), s);
+        assertTrue(s.contains("15s") && s.contains("responsibility"), s);
+    }
+
+    @Test
     void noValidResponsibilityExceptionIsLedWithMissing() {
         String s = FailureExplainer.explainText("com.centroid.testautomation.core.web.RecordedTargetNotFoundException: "
                 + "No valid responsibility or link 'X' for the logged-in user: it is not on the page. More.");
