@@ -76,6 +76,8 @@ public abstract class BaseWebPage {
         long end = System.nanoTime() + timeout.toNanos();
         int matches = 0;
         boolean open = false;
+        int reclicks = 0;
+        long retryAt = System.nanoTime() + java.time.Duration.ofSeconds(4).toNanos();
         while (true) {
             try {
                 page().evaluate(TreePath.DEFS);
@@ -90,7 +92,14 @@ public abstract class BaseWebPage {
             if (matches > 0 || System.nanoTime() > end) {
                 break;
             }
+            com.centroid.testautomation.core.RunStopSignal.check();
             page().waitForTimeout(250);
+            // the parent click can land before the page's expand script is ready: re-click a still-closed parent
+            if (System.nanoTime() > retryAt && reclicks < 2) {
+                reclicks++;
+                retryAt = System.nanoTime() + java.time.Duration.ofSeconds(4).toNanos();
+                reopenParent(label);
+            }
         }
         if (matches == 0) {
             throw targetNotFound(label);
@@ -104,6 +113,26 @@ public abstract class BaseWebPage {
         }
         click("css=[data-ebs-target]", label);
         return true;
+    }
+
+    /** Clicks the folder above {@code label} when it is visible but closed. Quiet when it is not there. */
+    private void reopenParent(String label) {
+        try {
+            int cut = label.lastIndexOf(TreePath.SEP);
+            if (cut < 0) {
+                return;
+            }
+            String parent = label.substring(0, cut);
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> r = (java.util.Map<String, Object>) page().evaluate(
+                    "p => window.__ebsTree.find(p)", parent);
+            if (((Number) r.get("n")).intValue() > 0 && !Boolean.TRUE.equals(r.get("open"))) {
+                log.info("Folder '{}' did not open; clicking it again", parent);
+                click("css=[data-ebs-target]", parent);
+            }
+        } catch (RuntimeException e) {
+            log.debug("Parent re-click skipped ({}): {}", label, e.getMessage());
+        }
     }
 
     /**
@@ -152,11 +181,17 @@ public abstract class BaseWebPage {
      * if it never shows, stops the run with {@link #targetNotFound}.
      */
     protected String firstVisibleOrFail(List<String> candidates, String label) {
+        int tried = 0;
         for (String selector : candidates) {
+            tried++;
             if (isDisplayed(selector, Duration.ofSeconds(2))) {
+                com.centroid.testautomation.core.Decisions.replayWeb("playwright locator " + tried + " of " + candidates.size(), label,
+                        (tried == 1 ? "the first recorded locator was visible: " : "locators 1-" + (tried - 1) + " were not visible within 2s, so this fallback was used: ") + selector);
                 return selector;
             }
         }
+        com.centroid.testautomation.core.Decisions.replayWeb("playwright locator 1 (waiting)", label,
+                "none of the " + candidates.size() + " recorded locators was visible within 2s; waiting the full timeout for the first: " + candidates.get(0));
         try {
             waitVisible(candidates.get(0));
             return candidates.get(0);
@@ -168,15 +203,31 @@ public abstract class BaseWebPage {
     /** Waits until the first match is visible. @throws TimeoutError when it never is */
     protected Locator waitVisible(String selector) {
         Locator locator = first(selector);
-        locator.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE)
-                .setTimeout((double) timeout.toMillis()));
+        waitVisibleStoppable(locator, timeout);
         return locator;
+    }
+
+    /** Waits for visibility in slices of at most half a second so the Stop button is heard; times out as usual. */
+    private static void waitVisibleStoppable(Locator locator, Duration total) {
+        long deadline = System.nanoTime() + total.toNanos();
+        while (true) {
+            com.centroid.testautomation.core.RunStopSignal.check();
+            long leftMs = Math.max(1, (deadline - System.nanoTime()) / 1_000_000L);
+            try {
+                locator.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE)
+                        .setTimeout((double) Math.min(leftMs, 500)));
+                return;
+            } catch (TimeoutError e) {
+                if (System.nanoTime() >= deadline) {
+                    throw e;
+                }
+            }
+        }
     }
 
     protected boolean isDisplayed(String selector, Duration wait) {
         try {
-            first(selector).waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE)
-                    .setTimeout((double) wait.toMillis()));
+            waitVisibleStoppable(first(selector), wait);
             return true;
         } catch (TimeoutError e) {
             return false;

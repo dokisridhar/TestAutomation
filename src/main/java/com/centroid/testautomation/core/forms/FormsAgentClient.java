@@ -137,6 +137,28 @@ public final class FormsAgentClient {
     }
 
     /**
+     * Like {@link #focus} but keeps retrying until the window and field exist (the applet may still be loading
+     * or the form still opening), up to {@code forms.timeout.seconds}. Returns false only after that wait.
+     */
+    public boolean focusWhenReady(String window, String label, int index) {
+        if (ItemGuard.skipping()) {
+            return true;
+        }
+        if (!isEnabled()) {
+            return false;
+        }
+        int seconds = com.centroid.testautomation.core.config.ConfigManager.getInstance().getInt("forms.timeout.seconds", 45);
+        try {
+            return com.centroid.testautomation.core.Waits.until(
+                    "Forms field '" + label + "' in window '" + window + "'",
+                    java.time.Duration.ofSeconds(seconds), java.time.Duration.ofMillis(500),
+                    () -> focus(window, label, index));
+        } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
+            return false;
+        }
+    }
+
+    /**
      * Gives keyboard focus to the {@code index}-th component with this label in this window. The only action the
      * agent takes; typing still uses real key events. Audited like every other interaction (AGENTS.md rule 11).
      */
@@ -159,6 +181,88 @@ public final class FormsAgentClient {
         } catch (IOException | RuntimeException e) {
             LOG.debug("Forms agent focus failed", e);
             return false;
+        }
+    }
+
+    /** Result of an action sent to a Forms component: bounds are window-relative, as in a snapshot. */
+    public record ActResult(boolean ok, String why, int x, int y, int width, int height) {
+        static ActResult fail(String why) {
+            return new ActResult(false, why, 0, 0, 0, 0);
+        }
+    }
+
+    /** True when the agent may send clicks and typing as events to Forms components ({@code forms.agent.act}). */
+    public boolean actEnabled(String what) {
+        return isEnabled() && config.getBoolean("forms.agent.act." + what, false);
+    }
+
+    /** Turns the mouse wheel at a point relative to the main Forms window; left and right use shift. No OS mouse is used. */
+    public synchronized ActResult wheel(int x, int y, String direction, int notches) {
+        return act("WHEEL " + x + "\t" + y + "\t" + clean(direction) + "\t" + notches);
+    }
+
+    /** Sends press, release and click events to the {@code index}-th component with this name; no OS mouse is used. */
+    public synchronized ActResult click(String window, String label, int index) {
+        return act("CLICK " + clean(window) + "\t" + clean(label) + "\t" + index);
+    }
+
+    /** Focuses the component and sends one key-typed event per character; no OS keyboard is used. */
+    public synchronized ActResult type(String window, String label, int index, String text) {
+        if (text.indexOf('\t') >= 0 || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+            return ActResult.fail("the text has a tab or line break, which the agent protocol cannot carry");
+        }
+        return act("TYPE " + clean(window) + "\t" + clean(label) + "\t" + index + "\t" + text);
+    }
+
+    /**
+     * Sends one key (for example {@code l} with {@code CTRL}, or {@code F4}) as events straight to the Forms component
+     * that has focus, whatever application is in front. False when the agent is off, older than version 6, or no
+     * component has focus; the caller then falls back to the OS keyboard.
+     */
+    public synchronized boolean sendKey(String key, String modifier) {
+        if (!actEnabled("key")) {
+            return false;
+        }
+        ActResult r = act("KEY " + clean(key) + "\t" + (modifier == null ? "" : clean(modifier)));
+        if (!r.ok()) {
+            LOG.debug("Agent key {} not sent: {}", key, r.why());
+        }
+        return r.ok() && !"skipped".equals(r.why());
+    }
+
+    private ActResult act(String request) {
+        if (!isEnabled()) {
+            return ActResult.fail("the Forms agent is off");
+        }
+        if (ItemGuard.skipping()) {
+            return new ActResult(true, "skipped", 0, 0, 0, 0);
+        }
+        try {
+            Optional<Connection> conn = connect();
+            if (conn.isEmpty()) {
+                return ActResult.fail("the agent is not attached");
+            }
+            List<String> reply = request(conn.get(), request);
+            if (reply.isEmpty()) {
+                return ActResult.fail("the agent gave no answer (an agent older than version 4 does not know this command)");
+            }
+            String first = reply.get(0);
+            if ("OK".equals(first)) {
+                return new ActResult(true, "", 0, 0, 0, 0);
+            }
+            if (first.startsWith("OK ")) {
+                String[] p = first.split(" ");
+                return new ActResult(true, "", Integer.parseInt(p[1]), Integer.parseInt(p[2]),
+                        Integer.parseInt(p[3]), Integer.parseInt(p[4]));
+            }
+            return ActResult.fail(switch (first) {
+                case "NOTFOUND" -> "the agent found no such component";
+                case "DISABLED" -> "the component is disabled";
+                default -> first;
+            });
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent act failed", e);
+            return ActResult.fail(e.toString());
         }
     }
 
@@ -299,7 +403,8 @@ public final class FormsAgentClient {
         LOG.info("Attaching Forms UI agent to JVM {}", pid);
         VirtualMachine vm = VirtualMachine.attach(Long.toString(pid));
         try {
-            vm.loadAgent(jar.toString(), portFile + "|" + token);
+            vm.loadAgent(jar.toString(), portFile + "|" + token
+                    + (config.getBoolean("forms.agent.window.broad", false) ? "|broad" : ""));
         } catch (com.sun.tools.attach.AgentLoadException e) {
             // A Java 9+ attach client reports the Java 8 target's success reply ("0") as an AgentLoadException.
             // The agent has loaded in that case; the port file wait below proves it. Any other message is real.

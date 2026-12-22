@@ -27,21 +27,26 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.accessibility.Accessible;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleSelection;
 
 /**
- * Read-only UI probe injected into the Oracle Forms client JVM (Java 8).
+ * UI probe (and, from version 4, an optional actor) injected into the Oracle Forms client JVM (Java 8).
  *
  * <p>It serves a snapshot of the visible Forms components (windows, fields, buttons, lists, labels) over a
  * loopback socket so the test framework can read field values and window state without OCR or image matching.
- * It never clicks, types or changes anything in Forms.
+ * Reading never changes anything. From version 4 it can also act, only when asked: {@code CLICK} and {@code TYPE}
+ * send AWT events straight to the named component (no OS mouse or keyboard), so the framework needs no screen
+ * position, image or display scale. Whether the custom-drawn Forms widgets honour such events is verified by the
+ * framework after each action, which falls back to SikuliX when they do not.
  *
  * <p>Agent arguments: {@code <portFile>|<token>}. The port file receives the listening port; every request must
  * start with the token. The jar's manifest puts the jar itself on the bootstrap class path
@@ -58,7 +63,10 @@ import javax.accessibility.AccessibleSelection;
  * <p>{@code RECORD_START}, {@code RECORD_DRAIN} and {@code RECORD_STOP} capture the user's clicks, typed characters
  * and special keys (characters typed into a field whose name looks like a secret are replaced by {@code *}).
  * {@code FOCUS <window>\t<label>\t<index>} gives the keyboard focus to one component; it is the only action the agent
- * performs - typing still goes through real key events from the framework.
+ * performs by default.
+ * {@code CLICK <window>\t<label>\t<index>} dispatches press, release and click to the centre of the component and
+ * answers {@code OK x y w h} (its window-relative bounds, so the caller can check it hit the intended control).
+ * {@code TYPE <window>\t<label>\t<index>\t<text>} focuses it and sends one key-typed event per character.
  *
  * <p>The whole agent is one class (instances play the server-thread and the collector role through
  * {@link Runnable}) so the framework can assemble the jar from a single class file.
@@ -66,28 +74,45 @@ import javax.accessibility.AccessibleSelection;
 public final class FormsAgent implements Runnable, AWTEventListener, java.awt.KeyEventDispatcher {
 
     /** Bumped whenever the protocol changes; reported by INFO. */
-    private static final int AGENT_VERSION = 3;
+    private static final int AGENT_VERSION = 11;
     private static final int REQUEST_TIMEOUT_MS = 15_000;
+    /** Time a client has to send its request line; a silent connection must not hold the agent. */
+    private static final int READ_TIMEOUT_MS = 3_000;
+    private static final int MAX_REQUEST_CHARS = 8192;
+    private static final int MAX_CLIENTS = 8;
+    private static final String TOO_LONG = "\u0000too-long";
     private static final int MAX_RECORDED = 5000;
     private static final java.util.List<String> RECORDED = new ArrayList<String>();
+    private static boolean overflowReported;
     private static FormsAgent recorder;
     private static String lastKeyId = "";
     private static long lastKeyAt;
     private static final int MAX_ROWS = 300;
     private static final Object LOCK = new Object();
+    /** Serialises FOCUS, CLICK and TYPE so two clients can never interleave their keystrokes or clicks. */
+    private static final Object ACT_LOCK = new Object();
+    private static final AtomicInteger ACTIVE = new AtomicInteger();
     private static volatile String token = "";
+    private static volatile boolean broadWindows;
+    private static volatile String formsVersion = "";
     private static ServerSocket server;
 
     private final ServerSocket serverSocket;
+    private final Socket client;
     private final StringBuilder collected;
     private final CountDownLatch done;
-    private final String[] focusTarget;
+    /** What this instance does when run on an event thread: SNAPSHOT, FOCUS, ACT, BOUNDS, KEYS+ or KEYS-. */
+    private final String op;
+    private final String[] args;
 
-    private FormsAgent(ServerSocket serverSocket, StringBuilder collected, CountDownLatch done, String[] focusTarget) {
+    private FormsAgent(ServerSocket serverSocket, Socket client, StringBuilder collected, CountDownLatch done,
+                       String op, String[] args) {
         this.serverSocket = serverSocket;
+        this.client = client;
         this.collected = collected;
         this.done = done;
-        this.focusTarget = focusTarget;
+        this.op = op;
+        this.args = args;
     }
 
     /** Entry point when attached to a running JVM. */
@@ -105,13 +130,26 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             if (args == null || args.lastIndexOf('|') < 0) {
                 return;
             }
+            if (args.endsWith("|broad")) {
+                broadWindows = true; // forms.agent.window.broad=true: any *Frame / *Dialog counts as a window
+                args = args.substring(0, args.length() - "|broad".length());
+            } else {
+                broadWindows = false;
+            }
             int bar = args.lastIndexOf('|');
+            if (bar < 0) {
+                return;
+            }
             Path portFile = Paths.get(args.substring(0, bar));
-            token = args.substring(bar + 1);
+            String newToken = args.substring(bar + 1);
+            if (newToken.isEmpty() || newToken.indexOf(' ') >= 0) {
+                return; // an empty token would let any request through; the client reports a missing port file
+            }
+            token = newToken;
             synchronized (LOCK) {
                 if (server == null || server.isClosed()) {
-                    server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
-                    Thread t = new Thread(new FormsAgent(server, null, null, null), "ebs-forms-agent");
+                    server = new ServerSocket(0, 20, InetAddress.getLoopbackAddress());
+                    Thread t = new Thread(new FormsAgent(server, null, null, null, null, null), "ebs-forms-agent");
                     t.setDaemon(true);
                     t.start();
                 }
@@ -124,47 +162,128 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
     }
 
-    /** Server thread when {@code serverSocket} is set, otherwise a snapshot collector run on a Forms event queue. */
+    /** Server thread, client handler or a task run on a Forms event queue, depending on how it was built. */
     @Override
     public void run() {
         if (serverSocket != null) {
             serve(serverSocket);
-        } else if (focusTarget != null && focusTarget.length == 1 && "@BOUNDS".equals(focusTarget[0])) {
-            boundsOfMainWindow();
-        } else if (focusTarget != null && focusTarget.length == 1 && focusTarget[0].startsWith("@KEYS")) {
-            keyDispatcher("@KEYS+".equals(focusTarget[0]));
-        } else if (focusTarget != null) {
-            focus();
-        } else {
-            collect();
+        } else if (client != null) {
+            serveClient();
+        } else if (op != null) {
+            switch (op) {
+                case "BOUNDS": boundsOfMainWindow(); break;
+                case "ACT": act(); break;
+                case "FOCUS": focus(); break;
+                case "KEY": key(); break;
+                case "WHEEL": wheel(); break;
+                case "KEYS+": keyDispatcher(true); break;
+                case "KEYS-": keyDispatcher(false); break;
+                case "SNAPSHOT": collect(); break;
+                default: done.countDown(); break;
+            }
         }
     }
 
     private static void serve(ServerSocket socket) {
         while (!socket.isClosed()) {
-            try (Socket client = socket.accept()) {
-                client.setSoTimeout(REQUEST_TIMEOUT_MS);
-                BufferedReader in = new BufferedReader(
-                        new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
-                BufferedWriter out = new BufferedWriter(
-                        new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8));
-                out.write(handle(in.readLine()));
-                out.flush();
-            } catch (IOException | RuntimeException ignored) {
-                // Keep serving.
+            Socket accepted = null;
+            boolean started = false;
+            try {
+                accepted = socket.accept();
+                if (ACTIVE.incrementAndGet() > MAX_CLIENTS) {
+                    ACTIVE.decrementAndGet();
+                    continue; // too many at once: dropped in finally
+                }
+                Thread t = new Thread(new FormsAgent(null, accepted, null, null, null, null), "ebs-forms-agent-client");
+                t.setDaemon(true);
+                try {
+                    t.start();
+                    started = true;
+                } finally {
+                    if (!started) {
+                        ACTIVE.decrementAndGet();
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                pause(50); // do not spin if accept keeps failing
+            } finally {
+                if (!started) {
+                    closeQuietly(accepted);
+                }
             }
         }
     }
 
+    /** One request per connection, handled on its own thread so a slow or silent client blocks nobody else. */
+    private void serveClient() {
+        try {
+            client.setSoTimeout(READ_TIMEOUT_MS);
+            BufferedReader in = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+            String request = readRequest(in);
+            BufferedWriter out = new BufferedWriter(new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8));
+            out.write(handle(request));
+            out.flush();
+        } catch (IOException | RuntimeException ignored) {
+            // The client went away or sent rubbish; nothing to tell it.
+        } finally {
+            closeQuietly(client);
+            ACTIVE.decrementAndGet();
+        }
+    }
+
+    /** One request line, without its line break; null at end of stream, {@link #TOO_LONG} past the size cap. */
+    private static String readRequest(BufferedReader in) throws IOException {
+        StringBuilder line = new StringBuilder();
+        int ch;
+        while ((ch = in.read()) >= 0 && ch != '\n') {
+            if (ch != '\r') {
+                line.append((char) ch);
+            }
+            if (line.length() > MAX_REQUEST_CHARS) {
+                return TOO_LONG;
+            }
+        }
+        return ch < 0 && line.length() == 0 ? null : line.toString();
+    }
+
+    private static void closeQuietly(Socket s) {
+        if (s != null) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+                // nothing to do
+            }
+        }
+    }
+
+    private static void pause(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static boolean tokenMatches(String given) {
+        String expected = token;
+        return !expected.isEmpty() && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                given.getBytes(StandardCharsets.UTF_8));
+    }
+
     private static String handle(String request) {
-        if (request == null) {
+        if (request == null || request.isEmpty()) {
             return "ERROR empty\nEND\n";
         }
+        if (TOO_LONG.equals(request)) {
+            return "ERROR request too long\nEND\n";
+        }
         String[] parts = request.split(" ", 2);
-        if (parts.length < 2 || !token.equals(parts[0])) {
+        if (parts.length < 2 || !tokenMatches(parts[0])) {
             return "ERROR unauthorized\nEND\n";
         }
-        String command = parts[1].trim();
+        // Only the command word is trimmed: TYPE text keeps its leading and trailing spaces, and may be empty.
+        String line = parts[1];
+        String command = line.trim();
         if ("PING".equals(command)) {
             return "PONG\nEND\n";
         }
@@ -187,12 +306,41 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         if ("WINDOW_BOUNDS".equals(command)) {
             return mainWindowBounds() + "END\n";
         }
-        if (command.startsWith("FOCUS ")) {
-            String[] target = command.substring(6).split("\t", -1);
+        if (line.startsWith("FOCUS ")) {
+            String[] target = line.substring(6).split("\t", -1);
             if (target.length < 3) {
                 return "ERROR bad focus request\nEND\n";
             }
-            return onEventQueues(new String[] {target[0], target[1], target[2]}) + "END\n";
+            synchronized (ACT_LOCK) {
+                return runOnQueues("FOCUS", new String[] {target[0], target[1], target[2]},
+                        REQUEST_TIMEOUT_MS / 2, true, false, "OK") + "END\n";
+            }
+        }
+        if (line.startsWith("KEY ")) {
+            String[] k = line.substring(4).split("\t", -1);
+            synchronized (ACT_LOCK) {
+                return runOnQueues("KEY", new String[] {k[0], k.length > 1 ? k[1] : ""}, REQUEST_TIMEOUT_MS / 2, true, true, "OK") + "END\n";
+            }
+        }
+        if (line.startsWith("WHEEL ")) {
+            String[] w = line.substring(6).split("\t", -1);
+            if (w.length < 4) {
+                return "ERROR bad wheel request\nEND\n";
+            }
+            synchronized (ACT_LOCK) {
+                return runOnQueues("WHEEL", new String[] {w[0], w[1], w[2], w[3]}, REQUEST_TIMEOUT_MS / 2, true, true, "OK") + "END\n";
+            }
+        }
+        if (line.startsWith("CLICK ") || line.startsWith("TYPE ")) {
+            boolean click = line.startsWith("CLICK ");
+            String[] target = line.substring(click ? 6 : 5).split("\t", click ? -1 : 4);
+            if (target.length < (click ? 3 : 4)) {
+                return "ERROR bad act request\nEND\n";
+            }
+            synchronized (ACT_LOCK) {
+                return runOnQueues("ACT", new String[] {click ? "CLICK" : "TYPE", target[0], target[1], target[2],
+                        click ? "" : target[3]}, REQUEST_TIMEOUT_MS / 2, true, true, "OK") + "END\n";
+            }
         }
         return "ERROR unknown command\nEND\n";
     }
@@ -205,16 +353,29 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 + "\tjava.version=" + sanitize(System.getProperty("java.version", ""))
                 + "\tjava.vendor=" + sanitize(System.getProperty("java.vendor", ""))
                 + "\tos.name=" + sanitize(System.getProperty("os.name", ""))
-                + "\tmain=" + sanitize(space > 0 ? main.substring(0, space) : main) + "\n";
+                + "\tmain=" + sanitize(space > 0 ? main.substring(0, space) : main)
+                + "\tappcontext=" + appContextAccessible()
+                + "\tforms=" + sanitize(formsVersion) + "\n";
+    }
+
+    /** False on Java 9+ unless java.desktop opens sun.awt: the agent then cannot see Forms' own AWT context. */
+    private static boolean appContextAccessible() {
+        try {
+            return !eventQueues().isEmpty();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
     }
 
     private static String startRecording() {
         synchronized (RECORDED) {
             RECORDED.clear();
+            overflowReported = false;
             if (recorder == null) {
-                recorder = new FormsAgent(null, null, null, null);
+                recorder = new FormsAgent(null, null, null, null, null, null);
                 Toolkit.getDefaultToolkit().addAWTEventListener(recorder,
-                        AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
+                        AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK | AWTEvent.MOUSE_WHEEL_EVENT_MASK
+                                | AWTEvent.KEY_EVENT_MASK);
             }
         }
         // Forms often handles shortcut keys (Enter, Ctrl+F11 ...) before the AWT listener sees them; every AWT context
@@ -230,6 +391,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 out.append(line).append('\n');
             }
             RECORDED.clear();
+            overflowReported = false;
         }
         return out.toString();
     }
@@ -247,29 +409,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
 
     /** Screen bounds of the main Forms window (the largest showing top-level window without an owner), or NOTFOUND. */
     private static String mainWindowBounds() {
-        try {
-            Class<?> appContext = Class.forName("sun.awt.AppContext");
-            Set<?> contexts = (Set<?>) appContext.getMethod("getAppContexts").invoke(null);
-            Object key = appContext.getField("EVENT_QUEUE_KEY").get(null);
-            Method get = appContext.getMethod("get", Object.class);
-            for (Object ctx : new ArrayList<Object>(contexts)) {
-                Object queue = get.invoke(ctx, key);
-                if (queue instanceof EventQueue) {
-                    StringBuilder local = new StringBuilder();
-                    CountDownLatch latch = new CountDownLatch(1);
-                    ((EventQueue) queue).postEvent(new InvocationEvent(new Object(),
-                            new FormsAgent(null, local, latch, new String[] {"@BOUNDS"})));
-                    if (latch.await(REQUEST_TIMEOUT_MS / 2, TimeUnit.MILLISECONDS) && local.indexOf("BOUNDS") >= 0) {
-                        return local.toString();
-                    }
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return "ERROR " + sanitize(String.valueOf(e)) + "\n";
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        return "NOTFOUND\n";
+        return runOnQueues("BOUNDS", null, REQUEST_TIMEOUT_MS / 2, true, false, "BOUNDS");
     }
 
     /** Runs on a Forms event thread. */
@@ -308,27 +448,9 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         return w;
     }
 
-    /** Posts a key-dispatcher install ({@code @KEYS+}) or removal ({@code @KEYS-}) to every AWT context's event thread. */
+    /** Posts a key-dispatcher install ({@code KEYS+}) or removal ({@code KEYS-}) to every AWT context's event thread. */
     private static void onAllQueues(String marker) {
-        try {
-            Class<?> appContext = Class.forName("sun.awt.AppContext");
-            Set<?> contexts = (Set<?>) appContext.getMethod("getAppContexts").invoke(null);
-            Object key = appContext.getField("EVENT_QUEUE_KEY").get(null);
-            Method get = appContext.getMethod("get", Object.class);
-            for (Object ctx : new ArrayList<Object>(contexts)) {
-                Object queue = get.invoke(ctx, key);
-                if (queue instanceof EventQueue) {
-                    CountDownLatch latch = new CountDownLatch(1);
-                    ((EventQueue) queue).postEvent(new InvocationEvent(new Object(),
-                            new FormsAgent(null, new StringBuilder(), latch, new String[] {marker})));
-                    latch.await(REQUEST_TIMEOUT_MS / 5, TimeUnit.MILLISECONDS);
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            // best effort: the AWT listener still records
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        runOnQueues(marker, null, REQUEST_TIMEOUT_MS / 5, false, false, null);
     }
 
     /** Runs on a Forms event thread: adds or removes the recorder as a key dispatcher of this context's focus manager. */
@@ -361,43 +483,232 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         return false;
     }
 
-    /** Runs a focus request on every AWT context's event queue until one of them finds the component. */
-    private static String onEventQueues(String[] target) {
+    /** The distinct event queues of every AWT context (Forms applets run in their own context). */
+    private static java.util.List<EventQueue> eventQueues() throws ReflectiveOperationException {
+        Class<?> appContext = Class.forName("sun.awt.AppContext");
+        Set<?> contexts = (Set<?>) appContext.getMethod("getAppContexts").invoke(null);
+        Object key = appContext.getField("EVENT_QUEUE_KEY").get(null);
+        Method get = appContext.getMethod("get", Object.class);
+        java.util.List<EventQueue> queues = new ArrayList<EventQueue>();
+        for (Object ctx : new ArrayList<Object>(contexts)) {
+            Object queue = get.invoke(ctx, key);
+            if (queue instanceof EventQueue && !queues.contains(queue)) {
+                queues.add((EventQueue) queue);
+            }
+        }
+        return queues;
+    }
+
+    /**
+     * Runs {@code op} on the event thread of every AWT context. With {@code firstHit} it returns the first answer
+     * that starts with {@code accepted} (or DISABLED); otherwise it returns all answers joined. A context that does
+     * not answer in time is skipped, except with {@code stopOnTimeout}: its task is still queued and may run later, so
+     * trying the next context could perform a click or typing twice.
+     */
+    private static String runOnQueues(String op, String[] args, int timeoutMs, boolean firstHit,
+                                      boolean stopOnTimeout, String accepted) {
+        StringBuilder out = new StringBuilder();
+        String firstError = null;
+        int timeouts = 0;
         try {
-            Class<?> appContext = Class.forName("sun.awt.AppContext");
-            Set<?> contexts = (Set<?>) appContext.getMethod("getAppContexts").invoke(null);
-            Object key = appContext.getField("EVENT_QUEUE_KEY").get(null);
-            Method get = appContext.getMethod("get", Object.class);
-            for (Object ctx : new ArrayList<Object>(contexts)) {
-                Object queue = get.invoke(ctx, key);
-                if (queue instanceof EventQueue) {
-                    StringBuilder local = new StringBuilder();
-                    CountDownLatch latch = new CountDownLatch(1);
-                    ((EventQueue) queue).postEvent(new InvocationEvent(new Object(),
-                            new FormsAgent(null, local, latch, target)));
-                    if (latch.await(REQUEST_TIMEOUT_MS / 2, TimeUnit.MILLISECONDS) && local.indexOf("OK") >= 0) {
-                        return "OK\n";
+            for (EventQueue queue : eventQueues()) {
+                StringBuilder local = new StringBuilder();
+                CountDownLatch latch = new CountDownLatch(1);
+                queue.postEvent(new InvocationEvent(new Object(), new FormsAgent(null, null, local, latch, op, args)));
+                if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                    timeouts++;
+                    if (stopOnTimeout) {
+                        return "ERROR timeout waiting for the Forms event thread\n";
                     }
+                    continue;
+                }
+                String answer = local.toString();
+                if (!firstHit) {
+                    out.append(answer);
+                } else if (answer.startsWith("ERROR")) {
+                    if (firstError == null) {
+                        firstError = answer; // another context may still have the component
+                    }
+                } else if (answer.startsWith("DISABLED") || (accepted != null && answer.startsWith(accepted))) {
+                    return answer;
                 }
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
-            return "ERROR " + sanitize(String.valueOf(e)) + "\n";
+            String error = "ERROR " + sanitize(String.valueOf(e)) + "\n";
+            return firstHit ? error : out.append(error).toString();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return firstHit ? "ERROR interrupted\n" : out.toString();
         }
-        return "NOTFOUND\n";
+        if (!firstHit) {
+            return out.toString();
+        }
+        if (firstError != null) {
+            return firstError;
+        }
+        return timeouts > 0 ? "ERROR timeout waiting for the Forms event thread\n" : "NOTFOUND\n";
+    }
+
+    /**
+     * Runs on a Forms event thread: sends one key (press, typed for a plain character, release) with modifiers to the
+     * component that has keyboard focus in this context, straight into the applet. No OS keyboard is used, so it works
+     * whatever application the desktop has in front.
+     */
+    /** Runs on a Forms event thread: turns the wheel at a point relative to the main window (shift for sideways). */
+    private void wheel() {
+        try {
+            int x = Integer.parseInt(args[0].trim());
+            int y = Integer.parseInt(args[1].trim());
+            String dir = args[2];
+            int notches = Math.max(1, Integer.parseInt(args[3].trim()));
+            Window best = null;
+            for (Window w : Window.getWindows()) {
+                if (w.isShowing() && w.getOwner() == null && (best == null || w.getWidth() * w.getHeight() > best.getWidth() * best.getHeight())) {
+                    best = w;
+                }
+            }
+            Component hit = best == null ? null : deepest(best, x, y);
+            if (hit == null) {
+                collected.append("NOTFOUND\n");
+                return;
+            }
+            // the recorded wheel events were handled by the scroll box around the grid: aim at it, not at the field
+            for (Component p = hit; p != null && p != best; p = p.getParent()) {
+                if (p.getClass().getName().toLowerCase(java.util.Locale.ROOT).contains("scrollbox")) {
+                    hit = p;
+                    break;
+                }
+            }
+            int lx = x;
+            int ly = y;
+            for (Component p = hit; p != null && p != best; p = p.getParent()) {
+                lx -= p.getX();
+                ly -= p.getY();
+            }
+            boolean sideways = "left".equals(dir) || "right".equals(dir);
+            int rot = "down".equals(dir) || "right".equals(dir) ? 1 : -1;
+            int mods = sideways ? InputEvent.SHIFT_MASK : 0;
+            for (int i = 0; i < notches; i++) {
+                hit.dispatchEvent(new java.awt.event.MouseWheelEvent(hit, java.awt.event.MouseWheelEvent.MOUSE_WHEEL,
+                        System.currentTimeMillis(), mods, lx, ly, 0, false,
+                        java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, rot));
+            }
+            collected.append("OK ").append(x).append(' ').append(y).append(" 1 1\n");
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    /** The component the agent last focused, clicked or typed into: where a key goes when Forms has no focus owner. */
+    private static volatile Component lastActed;
+
+    private void key() {
+        try {
+            String name = args[0];
+            int mods = 0;
+            for (String m : args[1].split("\\+")) {
+                switch (m.trim().toUpperCase(java.util.Locale.ROOT)) {
+                    case "CTRL": mods |= InputEvent.CTRL_MASK; break;
+                    case "SHIFT": mods |= InputEvent.SHIFT_MASK; break;
+                    case "ALT": mods |= InputEvent.ALT_MASK; break;
+                    case "CMD": mods |= InputEvent.META_MASK; break;
+                    default: break;
+                }
+            }
+            int code = keyCodeOf(name);
+            if (code == KeyEvent.VK_UNDEFINED) {
+                collected.append("ERROR unknown key ").append(sanitize(name)).append('\n');
+                return;
+            }
+            Component owner = null;
+            for (Window w : Window.getWindows()) {
+                if (w.isShowing() && w.getFocusOwner() != null && (w.isFocused() || w.isActive())) {
+                    owner = w.getFocusOwner();
+                    break;
+                }
+            }
+            if (owner == null) {
+                for (Window w : Window.getWindows()) {
+                    if (w.isShowing() && w.getFocusOwner() != null) {
+                        owner = w.getFocusOwner();
+                        break;
+                    }
+                }
+            }
+            if (owner == null) {
+                // Forms is in the background (no window reports a focus owner): use the component that last had focus,
+                // as typing already does, so a key reaches Forms without the user clicking in it first
+                for (Window w : Window.getWindows()) {
+                    Component recent = w.isShowing() ? w.getMostRecentFocusOwner() : null;
+                    if (recent != null && recent != w && recent.isShowing()) {
+                        owner = recent;
+                        break;
+                    }
+                }
+            }
+            if (owner == null) {
+                Component last = lastActed;
+                if (last != null && last.isShowing()) {
+                    owner = last;
+                }
+            }
+            if (owner == null) {
+                collected.append("NOTFOUND\n");
+                return;
+            }
+            long when = System.currentTimeMillis();
+            char ch = name.length() == 1 ? ((mods & InputEvent.SHIFT_MASK) != 0 ? Character.toUpperCase(name.charAt(0)) : name.charAt(0)) : KeyEvent.CHAR_UNDEFINED;
+            owner.dispatchEvent(new KeyEvent(owner, KeyEvent.KEY_PRESSED, when, mods, code, ch));
+            if (name.length() == 1 && (mods & (InputEvent.CTRL_MASK | InputEvent.ALT_MASK | InputEvent.META_MASK)) == 0) {
+                owner.dispatchEvent(new KeyEvent(owner, KeyEvent.KEY_TYPED, when, mods, KeyEvent.VK_UNDEFINED, ch));
+            }
+            owner.dispatchEvent(new KeyEvent(owner, KeyEvent.KEY_RELEASED, when + 20, mods, code, ch));
+            collected.append("OK\n");
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    private static int keyCodeOf(String name) {
+        switch (name.toUpperCase(java.util.Locale.ROOT)) {
+            case "TAB": return KeyEvent.VK_TAB;
+            case "ENTER": return KeyEvent.VK_ENTER;
+            case "ESC": return KeyEvent.VK_ESCAPE;
+            case "UP": return KeyEvent.VK_UP;
+            case "DOWN": return KeyEvent.VK_DOWN;
+            case "LEFT": return KeyEvent.VK_LEFT;
+            case "RIGHT": return KeyEvent.VK_RIGHT;
+            case "PAGE_UP": return KeyEvent.VK_PAGE_UP;
+            case "PAGE_DOWN": return KeyEvent.VK_PAGE_DOWN;
+            case "HOME": return KeyEvent.VK_HOME;
+            case "END": return KeyEvent.VK_END;
+            case "INSERT": return KeyEvent.VK_INSERT;
+            case "DELETE": return KeyEvent.VK_DELETE;
+            case "BACKSPACE": return KeyEvent.VK_BACK_SPACE;
+            default: break;
+        }
+        String u = name.toUpperCase(java.util.Locale.ROOT);
+        if (u.matches("F([1-9]|1[0-2])")) {
+            return KeyEvent.VK_F1 + Integer.parseInt(u.substring(1)) - 1;
+        }
+        return name.length() == 1 ? KeyEvent.getExtendedKeyCodeForChar(name.charAt(0)) : KeyEvent.VK_UNDEFINED;
     }
 
     /** Runs on a Forms event thread: focuses the n-th component with the given window and label. */
     private void focus() {
         try {
-            int wanted = Integer.parseInt(focusTarget[2].trim());
+            int wanted = Integer.parseInt(args[2].trim());
             int[] seen = {0};
             for (Window window : Window.getWindows()) {
                 if (window.isShowing()) {
-                    Component hit = findTarget(window, "", focusTarget[0], focusTarget[1], wanted, seen);
+                    Component hit = findTarget(window, "", args[0], args[1], wanted, seen);
                     if (hit != null) {
                         hit.requestFocusInWindow();
+                        lastActed = hit;
                         collected.append("OK\n");
                         return;
                     }
@@ -411,17 +722,100 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
     }
 
+    /** Runs on a Forms event thread: clicks or types into the n-th component with the given window and label. */
+    private void act() {
+        try {
+            boolean click = "CLICK".equals(args[0]);
+            int wanted = Integer.parseInt(args[3].trim());
+            int[] seen = {0};
+            for (Window window : Window.getWindows()) {
+                if (!window.isShowing()) {
+                    continue;
+                }
+                Component hit = findTarget(window, "", args[1], args[2], wanted, seen);
+                if (hit == null) {
+                    continue;
+                }
+                if (!hit.isEnabled()) {
+                    collected.append("DISABLED\n");
+                    return;
+                }
+                if (hit.getWidth() <= 0 || hit.getHeight() <= 0) {
+                    collected.append("ERROR the component has no size\n");
+                    return;
+                }
+                int[] at = originInWindow(hit);
+                lastActed = hit;
+                if (click) {
+                    int cx = hit.getWidth() / 2;
+                    int cy = hit.getHeight() / 2;
+                    long when = System.currentTimeMillis();
+                    int mask = InputEvent.BUTTON1_MASK;
+                    hit.dispatchEvent(new MouseEvent(hit, MouseEvent.MOUSE_ENTERED, when, 0, cx, cy, 0, false));
+                    hit.dispatchEvent(new MouseEvent(hit, MouseEvent.MOUSE_PRESSED, when, mask, cx, cy, 1, false,
+                            MouseEvent.BUTTON1));
+                    hit.dispatchEvent(new MouseEvent(hit, MouseEvent.MOUSE_RELEASED, when + 40, 0, cx, cy, 1, false,
+                            MouseEvent.BUTTON1));
+                    hit.dispatchEvent(new MouseEvent(hit, MouseEvent.MOUSE_CLICKED, when + 41, 0, cx, cy, 1, false,
+                            MouseEvent.BUTTON1));
+                } else {
+                    hit.requestFocusInWindow();
+                    String text = args[4];
+                    for (int i = 0; i < text.length(); i++) {
+                        typeChar(hit, text.charAt(i));
+                    }
+                }
+                collected.append("OK ").append(at[0]).append(' ').append(at[1]).append(' ')
+                        .append(hit.getWidth()).append(' ').append(hit.getHeight()).append('\n');
+                return;
+            }
+            collected.append("NOTFOUND\n");
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    /** Press, typed and release for one character, as a keyboard would send them (Forms fields differ in which they use). */
+    private static void typeChar(Component target, char ch) {
+        if (Character.isISOControl(ch)) {
+            return;
+        }
+        long when = System.currentTimeMillis();
+        int code = KeyEvent.getExtendedKeyCodeForChar(ch);
+        target.dispatchEvent(new KeyEvent(target, KeyEvent.KEY_PRESSED, when, 0, code, ch));
+        target.dispatchEvent(new KeyEvent(target, KeyEvent.KEY_TYPED, when, 0, KeyEvent.VK_UNDEFINED, ch));
+        target.dispatchEvent(new KeyEvent(target, KeyEvent.KEY_RELEASED, when, 0, code, ch));
+    }
+
+    /**
+     * Label without the text Forms adds to a field that has the cursor: "List of Values" (grid cells), and in a flexfield
+     * dialog "REQUIRED List Values: &lt;segment value description&gt;". Lets a step name just "Account" or "Account Alias".
+     */
+    private static final java.util.regex.Pattern LOV_SUFFIX =
+            java.util.regex.Pattern.compile("(\\s+REQUIRED)?\\s*(?i:List (of )?Values)(:.*)?$");
+
+    /** A button's mnemonic hint, such as "OK ALT O" or "Find alt i". */
+    private static final java.util.regex.Pattern ALT_HINT = java.util.regex.Pattern.compile("(?i)\\s+ALT\\s+\\S$");
+
+    private static String baseLabel(String label) {
+        String t = label == null ? "" : label.trim();
+        t = ALT_HINT.matcher(t).replaceFirst("");
+        return LOV_SUFFIX.matcher(t).replaceFirst("").trim();
+    }
+
     private static Component findTarget(Component c, String window, String wantWindow, String wantLabel,
                                         int wantIndex, int[] seen) {
         if (!c.isShowing()) {
             return null;
         }
         String label = accessibleName(c);
-        String kind = kindOf(c.getClass().getName());
+        String kind = kindOf(c);
         String currentWindow = "WINDOW".equals(kind) ? label : window;
         if (kind != null && !"WINDOW".equals(kind) && !"LABEL".equals(kind)
                 && currentWindow.trim().equalsIgnoreCase(wantWindow.trim())
-                && label.trim().equalsIgnoreCase(wantLabel.trim())) {
+                && baseLabel(label).equalsIgnoreCase(baseLabel(wantLabel))) {
             if (seen[0] == wantIndex) {
                 return c;
             }
@@ -444,20 +838,62 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         record(event, "listener");
     }
 
+    private static volatile String lastWheel;
+    private static volatile int[] pressAt;
+    private static volatile int[] dragFrom;
+
     private static void record(AWTEvent event, String origin) {
         try {
             String type;
             String value = "";
-            if (event instanceof MouseEvent) {
+            boolean paste = false;
+            if (event instanceof java.awt.event.MouseWheelEvent) {
+                // a scroll of a grid or canvas: direction and notches; shift + wheel scrolls sideways
+                java.awt.event.MouseWheelEvent w = (java.awt.event.MouseWheelEvent) event;
+                int rot = w.getWheelRotation();
+                if (rot == 0) {
+                    return;
+                }
+                // one wheel turn is re-dispatched through several components (glass pane, scroll box, engine): keep one copy
+                String srcName = event.getSource() == null ? "" : event.getSource().getClass().getName().toLowerCase();
+                if (srcName.contains("glass") || srcName.contains("proxy")) {
+                    return;
+                }
+                String wheelKey = w.getWhen() + ":" + rot + ":" + w.isShiftDown() + ":" + w.getX() + ":" + w.getY();
+                if (wheelKey.equals(lastWheel)) {
+                    return;
+                }
+                lastWheel = wheelKey;
+                String dir = w.isShiftDown() ? (rot > 0 ? "right" : "left") : (rot > 0 ? "down" : "up");
+                type = "SCROLL";
+                value = dir + ":" + Math.abs(rot);
+            } else if (event instanceof MouseEvent) {
                 if (event.getID() == MouseEvent.MOUSE_MOVED || event.getID() == MouseEvent.MOUSE_ENTERED
                         || event.getID() == MouseEvent.MOUSE_DRAGGED) {
                     trackMenuHover((MouseEvent) event);
                     return;
                 }
-                if (event.getID() != MouseEvent.MOUSE_PRESSED) {
+                MouseEvent me = (MouseEvent) event;
+                if (event.getID() == MouseEvent.MOUSE_RELEASED) {
+                    // a press that moved a good way before release is a drag (scrollbar thumb, splitter, drag and drop)
+                    int[] from = pressAt;
+                    dragFrom = from;
+                    pressAt = null;
+                    if (from == null || Math.hypot(me.getXOnScreen() - from[0], me.getYOnScreen() - from[1]) < 8) {
+                        return;
+                    }
+                    type = "DRAG";
+                } else if (event.getID() != MouseEvent.MOUSE_PRESSED) {
                     return;
+                } else {
+                    pressAt = new int[] {me.getXOnScreen(), me.getYOnScreen()};
+                    type = "CLICK";
+                    if (me.getButton() == MouseEvent.BUTTON3 || me.isPopupTrigger()) {
+                        value = "right";
+                    } else if (me.getClickCount() >= 2) {
+                        value = "double";
+                    }
                 }
-                type = "CLICK";
             } else if (event instanceof KeyEvent) {
                 KeyEvent k = (KeyEvent) event;
                 if (k.getID() == KeyEvent.KEY_TYPED) {
@@ -467,6 +903,15 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     }
                     type = "CHAR";
                     value = String.valueOf(ch);
+                } else if (k.getID() == KeyEvent.KEY_PRESSED && isPasteKey(k)) {
+                    // a paste produces no typed characters: record the clipboard text as if it had been typed
+                    String pasted = clipboardText();
+                    if (pasted.isEmpty()) {
+                        return;
+                    }
+                    type = "CHAR";
+                    value = pasted;
+                    paste = true;
                 } else if (k.getID() == KeyEvent.KEY_PRESSED && isCommandKey(k)) {
                     type = "KEY";
                     value = keyName(k);
@@ -482,15 +927,39 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             }
             Component c = (Component) source;
             String label = accessibleName(c);
+            String kind = kindOf(c);
             int[] at = {-1, -1};
             if (event instanceof MouseEvent) {
                 Window root = rootWindowOf(c);
                 if (root != null && root.isShowing()) {
                     java.awt.Point p = root.getLocationOnScreen();
-                    at = new int[] {((MouseEvent) event).getXOnScreen() - p.x, ((MouseEvent) event).getYOnScreen() - p.y};
+                    MouseEvent me = (MouseEvent) event;
+                    int sx = me.getXOnScreen();
+                    int sy = me.getYOnScreen();
+                    if (me instanceof java.awt.event.MouseWheelEvent && sx == 0 && sy == 0 && c.isShowing()) {
+                        // trackpad wheel events carry no screen position: use the pointer position inside the component
+                        java.awt.Point cp = c.getLocationOnScreen();
+                        sx = cp.x + me.getX();
+                        sy = cp.y + me.getY();
+                    }
+                    at = new int[] {sx - p.x, sy - p.y};
+                    if ("DRAG".equals(type)) {
+                        // the drag is recorded where it started; the value is where it ended
+                        value = at[0] + "," + at[1];
+                        int[] from = dragFrom;
+                        at = new int[] {from[0] - p.x, from[1] - p.y};
+                    }
                 }
                 if (label.isEmpty()) {
                     label = hintOf(c);
+                }
+                if ("CLICK".equals(type) && (label.isEmpty() || isGlass(c))) {
+                    // clicks arrive through a glass pane with no name: find the real control under the pointer
+                    String[] real = realTarget((MouseEvent) event, c);
+                    if (real != null) {
+                        label = real[0];
+                        kind = real[1];
+                    }
                 }
                 String[] menu = menuUnderPointer((MouseEvent) event);
                 if (menu != null) {
@@ -500,17 +969,17 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     emitHoveredParents(menu, c);
                 }
             }
-            if ("CHAR".equals(type) && looksSecret(label)) {
+            if ("CHAR".equals(type) && (looksSecret(label) || isPasswordField(c))) {
                 value = "*";
             }
             String window = windowTitleOf(c);
             long now = System.currentTimeMillis();
             String line = now + "\t" + type + "\t" + sanitize(window) + "\t"
-                    + (kindOf(c.getClass().getName()) == null ? "" : kindOf(c.getClass().getName())) + "\t"
+                    + (kind == null ? "" : kind) + "\t"
                     + sanitize(label) + "\t" + sanitize(value) + "\t" + c.getClass().getName()
                     + "\t" + at[0] + "\t" + at[1] + "\t" + origin;
             synchronized (RECORDED) {
-                if ("KEY".equals(type)) {
+                if ("KEY".equals(type) || paste) {
                     // the listener and the dispatcher can both see one key press: keep the first
                     String id = type + value + window;
                     if (id.equals(lastKeyId) && now - lastKeyAt < 60) {
@@ -519,20 +988,98 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     lastKeyId = id;
                     lastKeyAt = now;
                 }
-                if (RECORDED.size() < MAX_RECORDED) {
-                    RECORDED.add(line);
-                }
+                addRecorded(line);
             }
         } catch (RuntimeException ignored) {
             // recording is best effort and must never disturb Forms
         }
     }
 
+
+    /**
+     * The control under a mouse press, found by hit-testing the front-most component at the screen point (the event
+     * itself came through a glass pane). Returns {label, kind} where kind is SCROLLBAR, TAB or a known kind; scroll
+     * bars get no label (replayed by position), tabs are named by the accessible child under the pointer.
+     */
+    private static String[] realTarget(MouseEvent e, Component from) {
+        try {
+            Window root = rootWindowOf(from);
+            if (root == null || !root.isShowing()) {
+                return null;
+            }
+            java.awt.Point o = root.getLocationOnScreen();
+            int lx = e.getXOnScreen() - o.x;
+            int ly = e.getYOnScreen() - o.y;
+            Component hit = deepest(root, lx, ly);
+            if (hit == null) {
+                return null;
+            }
+            for (Component p = hit; p != null && !(p instanceof Window); p = p.getParent()) {
+                String type = p.getClass().getName();
+                String lower = type.toLowerCase(java.util.Locale.ROOT);
+                String role = roleOf(p).toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("scrollbar") || role.equals("scroll bar")) {
+                    return new String[] {"", "SCROLLBAR"};
+                }
+                java.awt.Point pl = p.getLocationOnScreen();
+                if ((lower.contains("tab") && !lower.contains("table")) || role.equals("page tab list") || role.equals("page tab")) {
+                    String tab = accessibleChildNameAt(p, e.getXOnScreen() - pl.x, e.getYOnScreen() - pl.y);
+                    if (!tab.isEmpty()) {
+                        return new String[] {tab, "TAB"};
+                    }
+                }
+                String kind = kindOf(type);
+                if (kind != null && !"WINDOW".equals(kind) && !"LABEL".equals(kind)) {
+                    String name = accessibleName(p);
+                    if (name.isEmpty()) {
+                        name = textOf(p, kind).trim();
+                    }
+                    if (!name.isEmpty()) {
+                        return new String[] {name, kind};
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // best effort
+        }
+        return null;
+    }
+
+    /** Name of the accessible child of {@code c} at the point (tabs of a tab bar), or empty. */
+    private static String accessibleChildNameAt(Component c, int x, int y) {
+        try {
+            AccessibleContext ac = c.getAccessibleContext();
+            javax.accessibility.AccessibleComponent acomp = ac == null ? null : ac.getAccessibleComponent();
+            if (acomp != null) {
+                Accessible a = acomp.getAccessibleAt(new java.awt.Point(x, y));
+                AccessibleContext cc = a == null ? null : a.getAccessibleContext();
+                String n = cc == null ? null : cc.getAccessibleName();
+                if (n != null && !n.trim().isEmpty()) {
+                    return n.trim();
+                }
+            }
+            if (ac != null) {
+                for (int i = 0; i < ac.getAccessibleChildrenCount(); i++) {
+                    Accessible a = ac.getAccessibleChild(i);
+                    AccessibleContext cc = a == null ? null : a.getAccessibleContext();
+                    javax.accessibility.AccessibleComponent cb = cc == null ? null : cc.getAccessibleComponent();
+                    if (cb != null && cb.getBounds().contains(x, y) && cc.getAccessibleName() != null
+                            && !cc.getAccessibleName().trim().isEmpty()) {
+                        return cc.getAccessibleName().trim();
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // best effort
+        }
+        return "";
+    }
+
     // ---- menu path tracking: Forms opens menus and submenus on hover, so only the last item is ever pressed ----
 
     /** Hovered menu entries in the order their menus opened: key = the item's parent, value = {label, x, y, emitted}. */
     private static final java.util.LinkedHashMap<Component, Object[]> TRAIL = new java.util.LinkedHashMap<Component, Object[]>();
-    private static long lastHoverAt;
+    private static volatile long lastHoverAt;
 
     private static boolean isGlass(Component c) {
         return c.getClass().getName().indexOf("Glass") >= 0;
@@ -668,10 +1215,18 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         for (Object[] v : parents) {
             String line = (ts++) + "\tCLICK\t" + sanitize(window) + "\tMENU\t" + sanitize((String) v[0]) + "\t\t"
                     + source.getClass().getName() + "\t" + v[1] + "\t" + v[2] + "\thover";
-            synchronized (RECORDED) {
-                if (RECORDED.size() < MAX_RECORDED) {
-                    RECORDED.add(line);
-                }
+            addRecorded(line);
+        }
+    }
+
+    /** Adds a recorded line; when the buffer is full, says so once (the framework logs ERROR lines) instead of dropping silently. */
+    private static void addRecorded(String line) {
+        synchronized (RECORDED) {
+            if (RECORDED.size() < MAX_RECORDED) {
+                RECORDED.add(line);
+            } else if (!overflowReported) {
+                overflowReported = true;
+                RECORDED.add("ERROR recording buffer full: later events are dropped until it is drained");
             }
         }
     }
@@ -691,6 +1246,28 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 || code == KeyEvent.VK_RIGHT || code == KeyEvent.VK_PAGE_UP || code == KeyEvent.VK_PAGE_DOWN
                 || code == KeyEvent.VK_HOME || code == KeyEvent.VK_END || code == KeyEvent.VK_INSERT
                 || code == KeyEvent.VK_DELETE || code == KeyEvent.VK_BACK_SPACE;
+    }
+
+    /** Ctrl+V, Cmd+V (macOS) or Shift+Insert: the ways a person pastes into a Forms field. */
+    private static boolean isPasteKey(KeyEvent k) {
+        int code = k.getKeyCode();
+        return (code == KeyEvent.VK_V && (k.isControlDown() || k.isMetaDown()) && !k.isAltDown())
+                || (code == KeyEvent.VK_INSERT && k.isShiftDown() && !k.isControlDown());
+    }
+
+    /** The clipboard text at the moment of a paste (one line, at most 500 characters), or empty when it is not text. */
+    private static String clipboardText() {
+        try {
+            java.awt.datatransfer.Clipboard cb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+            if (!cb.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)) {
+                return "";
+            }
+            String text = String.valueOf(cb.getData(java.awt.datatransfer.DataFlavor.stringFlavor));
+            text = text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
+            return text.length() > 500 ? text.substring(0, 500) : text;
+        } catch (Exception | LinkageError e) {
+            return "";
+        }
     }
 
     private static String keyName(KeyEvent k) {
@@ -729,14 +1306,23 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         return label.toLowerCase(java.util.Locale.ROOT).matches(".*\\b(pass\\w*|pwd|secret|token|pin|answer)\\b.*");
     }
 
+    /** A password component is recognised by its class or accessible role, not only by its label. */
+    private static boolean isPasswordField(Component c) {
+        return c.getClass().getName().toLowerCase(java.util.Locale.ROOT).contains("password")
+                || "password text".equalsIgnoreCase(roleOf(c));
+    }
+
     private static String windowTitleOf(Component c) {
         for (Component p = c; p != null; p = p.getParent()) {
-            if (kindOf(p.getClass().getName()) != null && "WINDOW".equals(kindOf(p.getClass().getName()))) {
+            if ("WINDOW".equals(kindOf(p))) {
                 return accessibleName(p);
             }
         }
         // menus, drop-downs and pop-ups live in their own top-level window: use the main window's title
         Window root = rootWindowOf(c);
+        if (root != null && isOuterFrame(root)) {
+            return OUTER_FRAME;
+        }
         if (root instanceof java.awt.Frame) {
             return String.valueOf(((java.awt.Frame) root).getTitle());
         }
@@ -772,29 +1358,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
 
     /** Collects the visible components of every AWT context (Forms runs in its own applet context). */
     private static String snapshot() {
-        StringBuilder out = new StringBuilder();
-        try {
-            Class<?> appContext = Class.forName("sun.awt.AppContext");
-            Set<?> contexts = (Set<?>) appContext.getMethod("getAppContexts").invoke(null);
-            Object key = appContext.getField("EVENT_QUEUE_KEY").get(null);
-            Method get = appContext.getMethod("get", Object.class);
-            for (Object ctx : new ArrayList<Object>(contexts)) {
-                Object queue = get.invoke(ctx, key);
-                if (queue instanceof EventQueue) {
-                    StringBuilder local = new StringBuilder();
-                    CountDownLatch latch = new CountDownLatch(1);
-                    ((EventQueue) queue).postEvent(new InvocationEvent(new Object(), new FormsAgent(null, local, latch, null)));
-                    if (latch.await(REQUEST_TIMEOUT_MS / 2, TimeUnit.MILLISECONDS)) {
-                        out.append(local);
-                    }
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            out.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        return out.toString();
+        return runOnQueues("SNAPSHOT", null, REQUEST_TIMEOUT_MS / 2, false, false, null);
     }
 
     /** Runs on a Forms event-dispatch thread, so {@link Window#getWindows()} sees Forms' own windows. */
@@ -819,7 +1383,12 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
         String label = accessibleName(c);
         String type = c.getClass().getName();
-        String kind = kindOf(type);
+        String kind = kindOf(c);
+        if (formsVersion.isEmpty() && type.startsWith("oracle.forms.")) {
+            Package pkg = c.getClass().getPackage();
+            String version = pkg == null ? null : pkg.getImplementationVersion();
+            formsVersion = version == null ? "unversioned" : version;
+        }
         String role = roleOf(c);
         if (kind == null && isInterestingRole(role)) {
             kind = "UNKNOWN";
@@ -876,8 +1445,33 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
     }
 
     /** Maps a Forms/EWT component class name to a coarse kind; {@code null} = not interesting. */
+    /** Kind of a component; an untyped top-level AWT window with a title (a DFF / KFF pop-up) counts as a window too. */
+    private static String kindOf(Component c) {
+        String k = kindOf(c.getClass().getName());
+        if (k == null && isOuterFrame(c)) {
+            return "WINDOW";
+        }
+        return k;
+    }
+
+    /** Name of the outer Forms frame. Its real title differs per instance ("Oracle Applications - EBSDB"), so it is never used. */
+    static final String OUTER_FRAME = "Forms main frame";
+
+    private static boolean isOuterFrame(Component c) {
+        return c instanceof Window && !isMenuClass(c) && kindOf(c.getClass().getName()) == null
+                && (c instanceof java.awt.Frame || c instanceof java.awt.Dialog);
+    }
+
+    private static boolean isMenuClass(Component c) {
+        String n = c.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+        return n.contains("menu") || n.contains("popup") || n.contains("glass") || n.contains("tooltip");
+    }
+
     private static String kindOf(String type) {
-        if (type.endsWith("ExtendedFrame") || type.endsWith("ExtendedDialog") || type.endsWith("FWindow")) {
+        // frames and dialogs of any Forms client generation (ExtendedFrame, AlertDialog, plain AWT or Swing dialogs)
+        boolean window = type.endsWith("ExtendedFrame") || type.endsWith("ExtendedDialog") || type.endsWith("FWindow")
+                || (broadWindows && (type.endsWith("Frame") || type.endsWith("Dialog")));
+        if (window) {
             return "WINDOW";
         }
         if (type.contains("TextField") || type.contains("TextArea")
@@ -887,7 +1481,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         if (type.contains("PopList") || type.contains("Choice") || type.contains("ComboBox")) {
             return "LIST";
         }
-        if (type.contains("Checkbox") || type.contains("CheckBox")) {
+        if (type.contains("Checkbox") || type.contains("CheckBox") || type.contains("Radio")) {
             return "CHECK";
         }
         if (type.endsWith("Button")) {
@@ -896,10 +1490,16 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         if (type.endsWith("Label")) {
             return "LABEL";
         }
+        if (type.contains("Tab") && !type.contains("Table")) {
+            return "TAB";
+        }
         return null;
     }
 
     private static String accessibleName(Component c) {
+        if (isOuterFrame(c)) {
+            return OUTER_FRAME;
+        }
         try {
             AccessibleContext ac = c.getAccessibleContext();
             if (ac != null) {
@@ -910,6 +1510,16 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 if (name != null) {
                     return name.trim();
                 }
+            }
+        } catch (RuntimeException ignored) {
+            // fall through
+        }
+        // a DFF / KFF pop-up has no accessible name: its title bar text is the AWT title
+        try {
+            String title = c instanceof java.awt.Dialog ? ((java.awt.Dialog) c).getTitle()
+                    : c instanceof java.awt.Frame ? ((java.awt.Frame) c).getTitle() : null;
+            if (title != null && !title.trim().isEmpty()) {
+                return title.trim();
             }
         } catch (RuntimeException ignored) {
             // fall through

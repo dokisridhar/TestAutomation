@@ -172,7 +172,14 @@ public final class OafRecorder {
             if (current.evaluate(asFunction(STOP_FLAG)) != null) {
                 stopRequested = true;
             }
-            return raw == null ? List.of() : parse(raw.toString());
+            List<RecordedEvent> events = raw == null ? List.<RecordedEvent>of() : parse(raw.toString());
+            for (RecordedEvent e : events) {
+                String hints = e.locator() == null ? "" : e.locator();
+                com.centroid.testautomation.core.Decisions.recordWeb("playwright page script", e.label(), hints.isBlank()
+                        ? "browser event read from the page DOM; no id, name or text hint was available, so replay falls back to the label"
+                        : "read from the page DOM, not the screen; replay tries these locators in order: " + hints);
+            }
+            return events;
         } catch (PlaywrightException e) {
             // A page that is loading or an alert in the way: events of that moment are lost, the next poll recovers.
             LOG.debug("Browser poll failed, events of this moment may be lost: {}", firstLine(e.getMessage()));

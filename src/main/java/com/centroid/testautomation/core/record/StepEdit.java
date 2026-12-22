@@ -13,7 +13,7 @@ import java.util.List;
  */
 public final class StepEdit {
 
-    public enum Op { DELETE, REPLACE_WITH_KEY, INSERT_KEY_AFTER, CAPTURE_BEFORE, CAPTURE_AFTER, LOGIC_BEFORE, LOGIC_AFTER, DYNAMIC }
+    public enum Op { DELETE, REPLACE_WITH_KEY, INSERT_KEY_AFTER, CAPTURE_BEFORE, CAPTURE_AFTER, LOGIC_BEFORE, LOGIC_AFTER, DYNAMIC, INSERT_TEXT_AFTER, REPLACE_WITH_TEXT, DUPLICATE_ABOVE, DUPLICATE_BELOW }
 
     private StepEdit() {
     }
@@ -28,7 +28,11 @@ public final class StepEdit {
             case "logic-before" -> Op.LOGIC_BEFORE;
             case "logic-after" -> Op.LOGIC_AFTER;
             case "dynamic" -> Op.DYNAMIC;
-            default -> throw new IllegalArgumentException("Unknown edit '" + name + "' (use delete, replace, insert, capture-before, capture-after, logic-before, logic-after or dynamic)");
+            case "duplicate-above" -> Op.DUPLICATE_ABOVE;
+            case "duplicate-below" -> Op.DUPLICATE_BELOW;
+            case "type-after" -> Op.INSERT_TEXT_AFTER;
+            case "type-replace" -> Op.REPLACE_WITH_TEXT;
+            default -> throw new IllegalArgumentException("Unknown edit '" + name + "' (use delete, replace, insert, capture-before, capture-after, logic-before, logic-after, dynamic, type-after, type-replace, duplicate-above or duplicate-below)");
         };
     }
 
@@ -106,6 +110,42 @@ public final class StepEdit {
                 requireForms(chosen);
                 RecordedEvent press = keyEvent(sorted.get(first), key, sorted.get(first).ts());
                 return Recording.replaceRange(sorted, first, last, List.of(press));
+            }
+            case DUPLICATE_ABOVE, DUPLICATE_BELOW -> {
+                for (int i = first; i <= last; i++) {
+                    if (sorted.get(i).isSecret()) {
+                        throw new IllegalArgumentException("A step that holds a secret cannot be duplicated; the secret is not stored in the recording");
+                    }
+                }
+                List<RecordedEvent> copy = new ArrayList<>();
+                // copies keep their spacing but start a second after the original, so two identical clicks are not read as a double click
+                long base = op == Op.DUPLICATE_BELOW ? sorted.get(last).ts() + 1000 : sorted.get(first).ts() - 1000 - (sorted.get(last).ts() - sorted.get(first).ts());
+                for (int i = first; i <= last; i++) {
+                    copy.add(sorted.get(i).withTs(base + (sorted.get(i).ts() - sorted.get(first).ts())).withShot(""));
+                }
+                List<RecordedEvent> out = new ArrayList<>();
+                if (op == Op.DUPLICATE_BELOW) {
+                    out.addAll(sorted.subList(0, last + 1));
+                    out.addAll(copy);
+                    out.addAll(sorted.subList(last + 1, sorted.size()));
+                } else {
+                    out.addAll(sorted.subList(0, first));
+                    out.addAll(copy);
+                    out.addAll(sorted.subList(first, sorted.size()));
+                }
+                return strictlyIncreasing(out);
+            }
+            case REPLACE_WITH_TEXT -> {
+                requireForms(chosen);
+                RecordedEvent typed = textEvent(sorted.get(last), chosen.get(chosen.size() - 1).action().label(), key, sorted.get(first).ts());
+                return Recording.replaceRange(sorted, first, last, List.of(typed));
+            }
+            case INSERT_TEXT_AFTER -> {
+                if (range.from() != range.to()) {
+                    throw new IllegalArgumentException("Pick one step to type after");
+                }
+                requireForms(chosen);
+                return insertAfter(sorted, last, textEvent(sorted.get(last), chosen.get(0).action().label(), key, sorted.get(last).ts() + 1));
             }
             case INSERT_KEY_AFTER -> {
                 if (range.from() != range.to()) {
@@ -264,6 +304,8 @@ public final class StepEdit {
                         ? "the user captures the Forms status bar message as \"" + name + "\""
                         : "the user captures the page message as \"" + name + "\"";
             }
+            case "status-error" -> text = "the Forms status bar should show no error";
+            case "page-error" -> text = "the page should show no error";
             case "secret" -> {
                 if (!subject.matches("[A-Za-z][A-Za-z0-9_.-]*")) {
                     throw new IllegalArgumentException("Give the name the value is captured under, for example requisition_number");
@@ -300,10 +342,53 @@ public final class StepEdit {
         return new RecordedEvent(ts, neighbour.source(), "LOGIC", "", neighbour.window(), "", text, "");
     }
 
+    /**
+     * A typed value for a Forms field: {@code spec} is {@code field label|value}. A blank label means the field of the
+     * step the edit is made on (for example the click on the Item field). The value may contain {variables} and dates.
+     * A secret field is refused: its value would be written into the recording file.
+     */
+    static RecordedEvent textEvent(RecordedEvent neighbour, String neighbourLabel, String spec, long ts) {
+        String text = spec == null ? "" : spec;
+        int bar = text.indexOf('|');
+        String label = (bar < 0 ? "" : text.substring(0, bar)).trim();
+        String value = bar < 0 ? text : text.substring(bar + 1);
+        if (label.isEmpty()) {
+            label = neighbourLabel == null ? "" : neighbourLabel.trim();
+        }
+        if (label.isEmpty()) {
+            throw new IllegalArgumentException("Give the field name as shown on screen, for example Item");
+        }
+        if (SecretLabels.looksSecret(label)) {
+            throw new IllegalArgumentException("'" + label + "' looks like a secret field. Secrets are never written into a recording; set it in the configuration");
+        }
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException("Give the value to type");
+        }
+        if (value.contains("\"") || value.contains("\\") || value.contains("\n") || value.contains("\t")) {
+            throw new IllegalArgumentException("Quotes, backslashes, tabs and line breaks cannot be used in a typed value");
+        }
+        if (value.contains("{")) {
+            checkTemplate(value);
+        }
+        return new RecordedEvent(ts, RecordedEvent.FORMS, "CHANGE", "FIELD", neighbour.window(), label, value, "");
+    }
+
     /** A KEY event that carries only the window, never a label or locator from a neighbour (which could be a secret field). */
     private static RecordedEvent keyEvent(RecordedEvent neighbour, String key, long ts) {
         KeyNames.parse(key); // fails with a clear message for a name it cannot send
         return new RecordedEvent(ts, RecordedEvent.FORMS, "KEY", "", neighbour.window(), "", key.trim(), "");
+    }
+
+    /** Keeps the order as it is and moves any event that is not later than the one before it on by a millisecond. */
+    private static List<RecordedEvent> strictlyIncreasing(List<RecordedEvent> in) {
+        List<RecordedEvent> out = new ArrayList<>();
+        long previous = Long.MIN_VALUE;
+        for (RecordedEvent e : in) {
+            RecordedEvent next = e.ts() <= previous ? e.withTs(previous + 1) : e;
+            out.add(next);
+            previous = next.ts();
+        }
+        return out;
     }
 
     /** Inserts after {@code index}; later events move on by one millisecond where needed so time order stays strict. */

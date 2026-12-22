@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /** Minimal Ollama {@code /api/chat} client on the JDK HttpClient. Any failure returns empty; it never throws. */
-public class OllamaClient {
+public class OllamaClient implements ChatJson {
 
     private final AiSettings settings;
     private final HttpClient http;
@@ -21,12 +21,19 @@ public class OllamaClient {
         this.http = HttpClient.newBuilder().connectTimeout(settings.timeout()).build();
     }
 
+    @Override
+    public String label() {
+        return "Ollama (" + settings.model() + ")";
+    }
+
     /** Sends one system + user message, asks for a JSON answer and returns the assistant content. */
+    @Override
     public Optional<String> chatJson(String system, String user) {
         return chatJson(system, user, List.of());
     }
 
     /** As {@link #chatJson(String, String)}, attaching base64 PNG pictures to the user message (vision models only). */
+    @Override
     public Optional<String> chatJson(String system, String user, List<String> imagesBase64) {
         try {
             Map<String, Object> userMessage = new java.util.LinkedHashMap<>();

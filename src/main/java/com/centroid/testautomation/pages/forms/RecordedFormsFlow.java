@@ -20,6 +20,10 @@ public interface RecordedFormsFlow {
 
     void clickAtPosition(String label, int x, int y);
 
+    void pointerAtPosition(String gesture, int x, int y, int toX, int toY);
+
+    void scrollAtPosition(String direction, int notches, int x, int y);
+
     void press(String keyName);
 
     void clearField();

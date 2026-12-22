@@ -41,7 +41,7 @@ class FailureAnalystTest {
         var analyst = new FailureAnalyst(p -> {
             prompts.add(p);
             return Optional.of("{\"category\":\"locator_drift\",\"summary\":\"Button moved.\",\"healing\":\"Use Alt+S.\"}");
-        }, "gpt-oss:20b", 5);
+        }, "ollama:gpt-oss:20b", 5);
 
         var d = analyst.analyseText("weird failure while typing S3cretPwd!");
 

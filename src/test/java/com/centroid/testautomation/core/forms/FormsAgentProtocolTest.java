@@ -76,9 +76,9 @@ public class FormsAgentProtocolTest {
     public void pingAndInfoAnswerAndInfoCarriesNoPaths() throws IOException {
         assertEquals(List.of("PONG"), ask(TOKEN, "PING"));
         AgentInfo info = AgentInfo.parse(ask(TOKEN, "INFO")).orElseThrow();
-        assertEquals(3, info.agentVersion());
+        assertEquals(11, info.agentVersion());
         assertEquals(System.getProperty("java.version"), info.javaVersion());
-        assertTrue(ask(TOKEN, "INFO").get(0).split("\t").length == 6);
+        assertTrue(ask(TOKEN, "INFO").get(0).split("\t").length == 8);
         assertTrue(!ask(TOKEN, "INFO").get(0).contains(System.getProperty("java.home")), "no file system paths in INFO");
     }
 
@@ -93,6 +93,39 @@ public class FormsAgentProtocolTest {
     public void unknownAndMalformedCommandsAreErrorsNotCrashes() throws IOException {
         assertEquals("ERROR unknown command", ask(TOKEN, "DELETE_EVERYTHING").get(0));
         assertEquals("ERROR bad focus request", ask(TOKEN, "FOCUS onlyone").get(0));
+        assertEquals(List.of("PONG"), ask(TOKEN, "PING"));
+    }
+
+    @Test
+    public void infoSaysWhetherTheAwtContextIsReachable() throws IOException {
+        String info = ask(TOKEN, "INFO").get(0);
+        assertTrue(info.contains("\tappcontext="), info);
+        assertTrue(info.contains("\tforms="), info);
+    }
+
+    @Test
+    public void actRequestsKeepTheirTextAndAreNeverCalledBadWhenWellFormed() throws IOException {
+        // trailing spaces and an empty text are valid; they must reach the event-queue stage, not "bad act request"
+        assertTrue(!ask(TOKEN, "TYPE w\tl\t0\tabc  ").get(0).startsWith("ERROR bad"));
+        assertTrue(!ask(TOKEN, "TYPE w\tl\t0\t").get(0).startsWith("ERROR bad"));
+        assertTrue(!ask(TOKEN, "CLICK w\tl\t0").get(0).startsWith("ERROR bad"));
+        assertEquals("ERROR bad act request", ask(TOKEN, "TYPE w\tl\t0").get(0));
+        assertEquals("ERROR bad act request", ask(TOKEN, "CLICK w\tl").get(0));
+    }
+
+    @Test
+    public void aSilentClientDoesNotBlockOthers() throws Exception {
+        try (Socket silent = new Socket(InetAddress.getLoopbackAddress(), port)) {
+            long start = System.currentTimeMillis();
+            assertEquals(List.of("PONG"), ask(TOKEN, "PING"));
+            assertTrue(System.currentTimeMillis() - start < 2_000, "PING waited behind a silent connection");
+        }
+    }
+
+    @Test
+    public void oversizedAndBlankRequestsAreRefused() throws IOException {
+        assertEquals("ERROR request too long", ask("x".repeat(9000), "PING").get(0));
+        assertEquals("ERROR unauthorized", ask("", "PING").get(0));
         assertEquals(List.of("PONG"), ask(TOKEN, "PING"));
     }
 

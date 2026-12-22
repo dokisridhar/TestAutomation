@@ -17,9 +17,10 @@ import java.util.Optional;
 import javax.imageio.ImageIO;
 
 /**
- * Last-resort name for a Forms control that the agent and OCR could not name: a local vision model (through Ollama) is
- * shown a small picture around the click and says what is at its centre. Opt-in ({@code ai.vision.enabled=true}); the
- * Ollama URL must be loopback, so the picture never leaves the machine. Used at record time only, never during replay.
+ * Last-resort name for a Forms control that the agent and OCR could not name: a vision model (Ollama, or GitHub Copilot when
+ * {@code ai.provider=copilot}) is shown a small picture around the click and says what is at its centre. Opt-in
+ * ({@code ai.vision.enabled=true}). With Ollama the URL must be loopback, so the picture never leaves the machine;
+ * with GitHub Copilot the picture is sent to GitHub. Used at record time only, never during replay.
  *
  * <p>The model is told not to return data values, and the answer is dropped when it still looks like one. Any failure
  * returns empty and the click is replayed by image or position as before.
@@ -36,32 +37,37 @@ public final class VisionNamer {
 
     private static VisionNamer instance;
 
-    private final OllamaClient client;
+    private final ChatJson client;
     private final String model;
     private final int maxCalls;
     private int calls;
 
-    VisionNamer(OllamaClient client, String model, int maxCalls) {
+    VisionNamer(ChatJson client, String model, int maxCalls) {
         this.client = client;
         this.model = model;
         this.maxCalls = maxCalls;
     }
 
-    /** The shared namer, or empty when {@code ai.vision.enabled} is off. @throws IllegalArgumentException for a non-loopback URL */
+    /** The shared namer, or empty when {@code ai.vision.enabled} or AI as a whole is off. @throws IllegalArgumentException for an unusable setting */
     public static synchronized Optional<VisionNamer> get() {
         ConfigManager c = ConfigManager.getInstance();
-        if (!c.getBoolean("ai.vision.enabled", false)) {
+        if (!c.getBoolean("ai.vision.enabled", false) || "off".equals(AiProviders.selected())) {
             return Optional.empty();
         }
         if (instance == null) {
-            var url = AiSettings.configuredUrl();
-            if (!AiSettings.isLoopback(url)) {
-                throw new IllegalArgumentException("ai.ollama.url must be a loopback address (localhost/127.0.0.1): " + url);
+            int maxCalls = Math.max(0, c.getInt("ai.vision.max.calls", 30));
+            if (AiProviders.copilotSelected()) {
+                CopilotChatClient cp = CopilotChatClient.vision();
+                instance = new VisionNamer(cp, cp.model(), maxCalls);
+            } else {
+                var url = AiSettings.configuredUrl();
+                if (!AiSettings.isLoopback(url)) {
+                    throw new IllegalArgumentException("ai.ollama.url must be a loopback address (localhost/127.0.0.1): " + url);
+                }
+                String model = c.get("ai.vision.model", "gemma4").strip();
+                var settings = new AiSettings(true, url, model, Duration.ofSeconds(Math.max(1, c.getInt("ai.vision.timeout.seconds", 90))), maxCalls);
+                instance = new VisionNamer(new OllamaClient(settings), model, maxCalls);
             }
-            String model = c.get("ai.vision.model", "gemma4").strip();
-            var settings = new AiSettings(true, url, model, Duration.ofSeconds(Math.max(1, c.getInt("ai.vision.timeout.seconds", 90))),
-                    Math.max(0, c.getInt("ai.vision.max.calls", 30)));
-            instance = new VisionNamer(new OllamaClient(settings), model, settings.maxCalls());
         }
         return Optional.of(instance);
     }
@@ -79,7 +85,9 @@ public final class VisionNamer {
             Optional<String> reply = client.chatJson(SYSTEM, "What control is at the centre of this picture?",
                     List.of(Base64.getEncoder().encodeToString(png.toByteArray())));
             if (reply.isEmpty()) {
-                LOG.warn("Vision model '{}' gave no answer (is Ollama running and the model pulled with vision support?)", model);
+                LOG.warn("Vision model '{}' gave no answer ({})", model, AiProviders.cloudSelected()
+                        ? "check the GitHub sign-in and that the model accepts pictures"
+                        : "is Ollama running and the model pulled with vision support?");
                 return Optional.empty();
             }
             return parse(reply.get());

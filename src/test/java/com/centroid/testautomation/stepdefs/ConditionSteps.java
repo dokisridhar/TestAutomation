@@ -51,6 +51,19 @@ public class ConditionSteps {
         CapturedValues.markSecret(name);
     }
 
+    /** Stops the scenario here when the page shows an Error box or an APP-/ORA- message (the web twin of the status bar check). */
+    @Then("the page should show no error")
+    public void pageShowsNoError() {
+        if (ItemGuard.skipping()) {
+            return;
+        }
+        Optional<PageMessage> m = PageMessage.read();
+        if (m.isPresent() && "ERROR".equals(m.get().severity())) {
+            throw new AssertionError("The page shows an error, so the steps after this one were not run: "
+                    + (m.get().code().isEmpty() ? "" : m.get().code() + " ") + m.get().text());
+        }
+    }
+
     @Then("the page should show {string}")
     public void pageShows(String expected) {
         if (ItemGuard.skipping()) {

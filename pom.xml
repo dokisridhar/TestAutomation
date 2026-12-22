@@ -24,6 +24,10 @@
         <junit.version>5.14.4</junit.version>
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.6.10</logback.version>
+        <!-- GitHub Copilot SDK for Java (the "copilot" AI provider). The runtime jar bundles the Copilot CLI for one platform;
+             the classifier is chosen by the os profiles below (override with -Dcopilot.runtime.classifier=...). -->
+        <copilot.sdk.version>2.0.16</copilot.sdk.version>
+        <copilot.runtime.classifier>darwin-arm64</copilot.runtime.classifier>
 
         <!-- Let tests fail without stopping the build so the HTML report is always produced.
              ModernHtmlReportGenerator fails the build afterwards if any scenario failed.
@@ -143,6 +147,17 @@
             <groupId>org.junit.platform</groupId>
             <artifactId>junit-platform-suite</artifactId>
             <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.microsoft</groupId>
+            <artifactId>copilot-sdk</artifactId>
+            <version>${copilot.sdk.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.microsoft</groupId>
+            <artifactId>copilot-sdk-runtime</artifactId>
+            <version>${copilot.sdk.version}</version>
+            <classifier>${copilot.runtime.classifier}</classifier>
         </dependency>
     </dependencies>
 
@@ -302,6 +317,31 @@
             <properties>
                 <skipTests>false</skipTests>
             </properties>
+        </profile>
+        <profile>
+            <id>copilot-mac-x64</id>
+            <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
+            <properties><copilot.runtime.classifier>darwin-x64</copilot.runtime.classifier></properties>
+        </profile>
+        <profile>
+            <id>copilot-win-x64</id>
+            <activation><os><family>windows</family><arch>amd64</arch></os></activation>
+            <properties><copilot.runtime.classifier>win32-x64</copilot.runtime.classifier></properties>
+        </profile>
+        <profile>
+            <id>copilot-win-arm64</id>
+            <activation><os><family>windows</family><arch>aarch64</arch></os></activation>
+            <properties><copilot.runtime.classifier>win32-arm64</copilot.runtime.classifier></properties>
+        </profile>
+        <profile>
+            <id>copilot-linux-x64</id>
+            <activation><os><family>unix</family><arch>amd64</arch><name>Linux</name></os></activation>
+            <properties><copilot.runtime.classifier>linux-x64</copilot.runtime.classifier></properties>
+        </profile>
+        <profile>
+            <id>copilot-linux-arm64</id>
+            <activation><os><family>unix</family><arch>aarch64</arch><name>Linux</name></os></activation>
+            <properties><copilot.runtime.classifier>linux-arm64</copilot.runtime.classifier></properties>
         </profile>
     </profiles>
 </project>

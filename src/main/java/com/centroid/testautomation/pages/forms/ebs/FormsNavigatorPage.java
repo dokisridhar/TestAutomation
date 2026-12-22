@@ -5,6 +5,7 @@ import com.centroid.testautomation.core.forms.FormsElementNotFoundException;
 import com.centroid.testautomation.core.forms.FormsKey;
 import com.centroid.testautomation.core.forms.JnlpLauncher;
 import com.centroid.testautomation.core.Waits;
+import com.centroid.testautomation.core.config.ConfigManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -24,7 +25,7 @@ import org.sikuli.script.Screen;
  */
 public class FormsNavigatorPage extends BaseFormsPage {
 
-    static final String FORMS_WINDOW = "forms_window_anchor.png";
+    static final String FORMS_WINDOW = ConfigManager.getInstance().get("forms.window.anchor.image", "forms_window_anchor.png");
     static final String NAVIGATOR = "navigator_tree_anchor.png";
     static final String FIND_PROFILE = "find_profile_modal.png";
     static final String STATUS_BAR = "status_bar_anchor.png";
@@ -56,6 +57,7 @@ public class FormsNavigatorPage extends BaseFormsPage {
                 int y = Math.max(screen.y, b[1]);
                 setActiveRegion(new org.sikuli.script.Region(x, y, screen.x + screen.w - x, screen.y + screen.h - y));
                 errorDetector.assertNoError(activeRegion());
+                com.centroid.testautomation.core.Decisions.replayForms("agent", "Forms window", "the applet reported its own window bounds, so the menu-bar image anchor is not needed");
                 log.info("Oracle Forms window detected via the Forms agent at [{},{} {}x{}]", b[0], b[1], b[2], b[3]);
                 return;
             }
@@ -64,6 +66,8 @@ public class FormsNavigatorPage extends BaseFormsPage {
             if (window.isPresent()) {
                 setActiveRegion(regionFromAnchorToScreenEdge(window.get()));
                 errorDetector.assertNoError(activeRegion());
+                com.centroid.testautomation.core.Decisions.replayForms("image", "Forms window", "the agent did not report the window, so the first " + config.getInt("forms.window.anchor.menu.items", 3)
+                        + " items of the menu-bar picture '" + FORMS_WINDOW + "' were matched on screen (depends on the captured picture, theme and scale)");
                 log.info("Oracle Forms window detected");
                 return;
             }
@@ -131,13 +135,106 @@ public class FormsNavigatorPage extends BaseFormsPage {
                 .orElse("");
     }
 
-    /** Graceful exit via File &gt; Exit Oracle Applications, confirming the exit prompt. Keyboard only. */
-    public void exitApplication() {
+    /**
+     * Graceful exit, never committing: F4 closes forms one by one. A "save changes?" alert is answered No (the work is
+     * discarded, nothing is committed); the final "exit Oracle Applications?" alert is answered Yes. The alerts are read
+     * through the Forms agent, or by OCR (tesseract) when the agent is off. If neither can read them the exit is skipped and
+     * the processes are terminated (never a blind ENTER, which would accept the default Yes and could commit).
+     */
+    public boolean exitApplication() {
         if (!hasActiveRegion()) {
-            return;
+            return true;
         }
-        shortcut(FormsKey.FILE_MENU);
-        sikuli.sendShortcut(activeRegion(), "x", null);
-        shortcut(FormsKey.ACCEPT);
+        var config = com.centroid.testautomation.core.config.ConfigManager.getInstance();
+        var agent = com.centroid.testautomation.core.forms.FormsAgentClient.getInstance();
+        boolean useAgent = agent.isEnabled();
+        if (!useAgent && !com.centroid.testautomation.core.forms.ReplayCapabilities.ocr()) {
+            log.warn("Graceful Forms exit needs the Forms agent or OCR (tesseract) to read the save/exit alerts safely; skipping");
+            return false;
+        }
+        int maxSteps = config.getInt("forms.exit.f4.presses", 8);
+        for (int i = 0; i < maxSteps; i++) {
+            boolean exitPrompt;
+            if (useAgent) {
+                var alert = alertWindow(agent);
+                if (alert == null) {
+                    shortcut(FormsKey.CLOSE_WINDOW);
+                    pauseMillis(700);
+                    continue;
+                }
+                exitPrompt = alert.exitPrompt();
+                log.info("Forms alert '{}' -> {}", alert.title(), exitPrompt ? "Yes (exit)" : "No (do not save)");
+                agent.click(alert.title(), exitPrompt ? alert.yes() : alert.no(), 0);
+            } else {
+                Boolean ocrExit = answerAlertByOcr();
+                if (ocrExit == null) {
+                    shortcut(FormsKey.CLOSE_WINDOW);
+                    pauseMillis(700);
+                    continue;
+                }
+                exitPrompt = ocrExit;
+            }
+            pauseMillis(700);
+            if (exitPrompt) {
+                break;
+            }
+        }
+        return com.centroid.testautomation.core.forms.JnlpLauncher.awaitFormsExit(java.time.Duration.ofSeconds(
+                config.getInt("forms.exit.wait.seconds", 20)));
+    }
+
+    /** OCR fallback: an alert is on screen when both "Yes" and "No" are read; the alert text tells exit from save. Null = no alert. */
+    private Boolean answerAlertByOcr() {
+        var area = activeRegion();
+        var yes = sikuli.findTextRegions(area, "Yes");
+        var no = sikuli.findTextRegions(area, "No");
+        if (yes.isEmpty() || no.isEmpty()) {
+            return null;
+        }
+        String text = sikuli.readText(area).toLowerCase(java.util.Locale.ROOT);
+        boolean save = text.contains("save") || text.contains("change") || text.contains("commit");
+        boolean exit = text.contains("exit") && !save;
+        log.info("Forms alert (OCR) -> {}", exit ? "Yes (exit)" : "No (do not save)");
+        sikuli.click(exit ? yes.get(0) : no.get(0), exit ? "Alert Yes" : "Alert No");
+        return exit;
+    }
+
+    private record Alert(String title, String yes, String no, boolean exitPrompt) { }
+
+    /** The open alert: a window holding both a Yes and a No button. Its text decides whether it is the exit prompt. */
+    private static Alert alertWindow(com.centroid.testautomation.core.forms.FormsAgentClient agent) {
+        var snap = agent.snapshot();
+        if (snap.isEmpty()) {
+            return null;
+        }
+        for (String window : snap.get().windows()) {
+            String yes = buttonLabel(snap.get(), window, "yes");
+            String no = buttonLabel(snap.get(), window, "no");
+            if (yes != null && no != null) {
+                String text = (window + " " + snap.get().elements().stream()
+                        .filter(e -> window.equals(e.window()) && !"BUTTON".equals(e.kind()))
+                        .map(e -> e.label() + " " + e.text()).collect(java.util.stream.Collectors.joining(" ")))
+                        .toLowerCase(java.util.Locale.ROOT);
+                boolean save = text.contains("save") || text.contains("change") || text.contains("commit");
+                return new Alert(window, yes, no, text.contains("exit") && !save);
+            }
+        }
+        return null;
+    }
+
+    private static String buttonLabel(com.centroid.testautomation.core.forms.FormsSnapshot snap, String window, String name) {
+        return snap.elements().stream()
+                .filter(e -> "BUTTON".equals(e.kind()) && window.equals(e.window()))
+                .map(e -> e.label())
+                .filter(l -> com.centroid.testautomation.core.forms.FormsSnapshot.baseLabel(l).equalsIgnoreCase(name))
+                .findFirst().orElse(null);
+    }
+
+    private static void pauseMillis(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

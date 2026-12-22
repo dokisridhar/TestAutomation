@@ -95,6 +95,17 @@ public final class JobManager {
     // ------------------------------------------------------------------ test run / probe
 
     /** @return false when another job is running */
+    private volatile boolean debugDecisions;
+
+    /** When on, recording and playback print a DECISION line per step: which layer was used and why. */
+    public void setDebugDecisions(boolean on) {
+        debugDecisions = on;
+    }
+
+    public boolean debugDecisions() {
+        return debugDecisions;
+    }
+
     public synchronized boolean startRun(Kind jobKind, RunRequest request) {
         if (busy()) {
             return false;
@@ -122,6 +133,9 @@ public final class JobManager {
                                 : summary.finalFailures().size() + " scenario(s) failed", true);
             } catch (IOException | RuntimeException e) {
                 LOG.warn("Run failed", e);
+                if (jobKind == Kind.RUN) {
+                    saveRunLog(null);
+                }
                 finish(State.FAILED, "Run could not complete: " + e.getMessage(), false);
             }
         });
@@ -193,6 +207,14 @@ public final class JobManager {
     /** Keeps this run's console log with its archived report so it can be read later (already secret-masked by JobLog). */
     private void saveRunLog(String runId) {
         if (runId == null) {
+            // No report to archive with (the run was stopped before any scenario finished): keep the log anyway.
+            try {
+                Files.createDirectories(projectDir.resolve("target/run"));
+                Files.writeString(projectDir.resolve("target/run/last-run.log"),
+                        String.join("\n", log.since(0)) + "\n", StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                LOG.warn("Could not save the run log", e);
+            }
             return;
         }
         try {
@@ -247,6 +269,11 @@ public final class JobManager {
 
     /** @param replayBefore with {@code steps}: replay the steps before them first (browser and Forms), then record */
     public synchronized boolean startRecording(String name, boolean resume, String steps, boolean replayBefore) {
+        return startRecording(name, resume, steps, replayBefore, List.of());
+    }
+
+    /** @param after recordings (slugs) replayed first, in order, so recording starts mid-session; empty = none */
+    public synchronized boolean startRecording(String name, boolean resume, String steps, boolean replayBefore, List<String> after) {
         if (busy()) {
             return false;
         }
@@ -254,13 +281,14 @@ public final class JobManager {
         String slug = NameUtil.slug(name);
         begin(Kind.RECORD, (range != null ? (replayBefore ? "Replaying, then re-recording steps " : "Re-recording steps ") + range + " of " : resume ? "Continuing " : "Recording ") + slug);
         recordingSlug = slug;
-        executor.submit(() -> runRecorder(name, slug, resume, range, replayBefore));
+        executor.submit(() -> runRecorder(name, slug, resume, range, replayBefore, after));
         return true;
     }
 
-    private void runRecorder(String name, String slug, boolean resume, String range, boolean replayBefore) {
+    private void runRecorder(String name, String slug, boolean resume, String range, boolean replayBefore, List<String> after) {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         List<String> cmd = new java.util.ArrayList<>(List.of(java, "-Dlogback.configurationFile=src/main/resources/ui/logback-ui.xml",
+                "-Ddebug.decisions=" + debugDecisions,
                 "-cp", System.getProperty("java.class.path"), "com.centroid.testautomation.core.record.RecordSession", name));
         if (range != null) {
             cmd.add("--rerecord");
@@ -270,6 +298,10 @@ public final class JobManager {
             }
         } else if (resume) {
             cmd.add("--continue");
+        }
+        if (!after.isEmpty()) { // slugs only (validated by the caller), so nothing odd reaches the command line
+            cmd.add("--after");
+            cmd.add(String.join(",", after.stream().map(NameUtil::slug).toList()));
         }
         try {
             Process p = new ProcessBuilder(cmd).directory(projectDir.toFile()).redirectErrorStream(true).start();

@@ -32,14 +32,26 @@ final class ReplayFormsFlow extends BaseFormsPage implements RecordedFormsFlow {
 
     @Override
     public void select(String window, String label) {
+        // a button is clicked through the agent: a key press needs a focused component, which Forms often lacks
+        java.util.Optional<com.centroid.testautomation.core.forms.FormsSnapshot.Element> button =
+                com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().snapshot()
+                        .flatMap(s -> s.elements().stream()
+                                .filter(e -> "BUTTON".equals(e.kind()) && e.enabled() && e.label() != null
+                                        && com.centroid.testautomation.core.forms.FormsSnapshot.sameLabel(e.label(), label))
+                                .findFirst());
+        if (button.isPresent()) {
+            var b = button.get();
+            clickByTextOrPosition(label, b.x() + b.width() / 2, b.y() + b.height() / 2);
+            return;
+        }
         focus(window, label);
-        press(" ");
+        press("Space");
     }
 
     @Override
     public void enter(String window, String label, String value) {
         focus(window, label);
-        sikuli.typeIntoFocused(value);
+        typeValue(window, label, value);
     }
 
     @Override
@@ -55,6 +67,7 @@ final class ReplayFormsFlow extends BaseFormsPage implements RecordedFormsFlow {
     public void chooseMenu(String path, String positions, String key) {
         ReplayCapabilities.logOnce();
         if (ReplayCapabilities.menuRoute(ReplayCapabilities.functionKeys(), !key.isBlank()) == ReplayCapabilities.MenuRoute.KEY) {
+            com.centroid.testautomation.core.Decisions.replayForms("key", path, "menu has a keyboard shortcut (" + key + ") and function keys work on " + Platform.os() + "; no dependence on menu positions");
             log.info("Menu '{}': using key {} ({})", path, key, Platform.os());
             press(key);
             return;
@@ -63,6 +76,7 @@ final class ReplayFormsFlow extends BaseFormsPage implements RecordedFormsFlow {
             throw new FormsElementNotFoundException("Menu '" + path + "' cannot use " + key + " on "
                     + Platform.os() + " and no click positions were recorded. Re-record it.");
         }
+        com.centroid.testautomation.core.Decisions.replayForms("menu clicks", path, key.isBlank() ? "no keyboard shortcut is known for this menu" : "function keys are off on " + Platform.os() + ", so the shortcut " + key + " cannot be used; each click goes through agent/OCR/image/position");
         String[] names = path.split(" > ");
         String[] at = positions.split(";");
         for (int i = 0; i < at.length; i++) {
@@ -90,7 +104,7 @@ final class ReplayFormsFlow extends BaseFormsPage implements RecordedFormsFlow {
     }
 
     private void focus(String window, String label) {
-        if (!FormsAgentClient.getInstance().focus(window, label, 0)) {
+        if (!FormsAgentClient.getInstance().focusWhenReady(window, label, 0)) {
             throw new FormsElementNotFoundException("Forms field '" + label + "' in window '" + window
                     + "' was not found through the Forms agent. Is forms.agent.enabled=true and the window open?");
         }

@@ -78,6 +78,7 @@ public final class AuditScreenshotManager {
     }
 
     public static void beforeWebAction(String action) {
+        com.centroid.testautomation.core.RunStopSignal.check(); // Stop pressed: no further action starts
         if (enabled("audit.before.click", true)) {
             captureWeb().ifPresent(png -> record("before " + action, png));
         }
@@ -88,6 +89,7 @@ public final class AuditScreenshotManager {
     }
 
     public static void beforeFormsAction(String action, Rectangle bounds) {
+        com.centroid.testautomation.core.RunStopSignal.check(); // Stop pressed: no further action starts
         if (enabled("audit.before.click", true)) {
             captureDesktop(bounds).ifPresent(png -> record("before " + action, png));
         }

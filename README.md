@@ -207,7 +207,10 @@ Settings are read in this order; the first one found wins:
 | `playback.indicator.position` | `top-right` | Badge corner: `top-right`, `top-left`, `bottom-right`, `bottom-left` or `off` |
 | `record.max.minutes` | `60` | A recording stops by itself after this long |
 | `ai.enabled` | `false` | (Also in the GUI: Settings → Local AI, which lists the installed Ollama models.) Ask a local Ollama model to explain failures the rule catalog is unsure about (report "Healing analysis"; suggestions only, never auto-applied) |
-| `ai.provider` | `ollama` | Only `ollama` is supported |
+| `ai.provider` | `ollama` | Where the AI runs, for the step helper, healing analysis and vision naming: `ollama` (this computer) or `copilot` (GitHub Copilot through its SDK, a cloud service: what is asked leaves this machine; secrets are masked, other values go as recorded). Needs `ai.enabled=true`. Settable on the AI page |
+| `ai.copilot.model` | `gpt-4.1` | Copilot text model (pick from the list on the AI page) |
+| `ai.copilot.vision.model` | `gpt-4.1` | Copilot model that can read pictures, for vision naming |
+| `ai.copilot.allow.plaintext` | `false` | When the Copilot CLI cannot keep the sign-in in the OS keychain, allow it to keep it in a plain file under `~/.copilot/` |
 | `ai.ollama.url` | `http://localhost:11434` | Ollama endpoint; must be loopback |
 | `ai.model` | `gpt-oss` | Ollama model tag as listed by `ollama list` (`ollama pull gpt-oss`) |
 | `ai.timeout.seconds` | `60` | Per-request timeout; on timeout the rule-based diagnosis is used |

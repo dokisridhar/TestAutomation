@@ -364,9 +364,8 @@ public final class DriverManager {
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-search-engine-choice-screen"));
-        if (acceptInsecureCerts) {
-            args.add("--ignore-certificate-errors");
-        }
+        // Certificate errors are ignored through setIgnoreHTTPSErrors below. The --ignore-certificate-errors flag
+        // does the same but makes Chrome show an "unsupported command-line flag" warning bar.
         if (!headless) {
             args.add("--start-maximized");
         }
@@ -378,7 +377,8 @@ public final class DriverManager {
                 .setIgnoreHTTPSErrors(acceptInsecureCerts)
                 // A real window size (not the 1280x720 emulation) so the page uses the whole maximized window.
                 .setViewportSize(headless ? new com.microsoft.playwright.options.ViewportSize(1920, 1080) : null)
-                .setIgnoreDefaultArgs(List.of("--enable-automation"));
+                // Playwright adds --no-sandbox by default, which makes Chrome show a warning bar over the page.
+                .setIgnoreDefaultArgs(List.of("--enable-automation", "--no-sandbox"));
         Playwright playwright = Playwright.create();
         try {
             BrowserContext context = playwright.chromium().launchPersistentContext(profile, options);

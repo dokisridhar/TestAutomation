@@ -58,6 +58,19 @@ public final class Revisions {
         }
     }
 
+    /** Working copies whose content differs from the live feature (edits saved, promotion pending). */
+    public static List<String> changed(Path root) throws IOException {
+        List<String> out = new ArrayList<>();
+        for (String n : list(root)) {
+            Path live = root.resolve(FEATURE_DIR).resolve(n).normalize();
+            Path copy = root.resolve(REVISION_DIR).resolve(n).normalize();
+            if (!Files.isRegularFile(live) || !Files.readString(live, StandardCharsets.UTF_8).equals(Files.readString(copy, StandardCharsets.UTF_8))) {
+                out.add(n);
+            }
+        }
+        return out;
+    }
+
     /** Name of the next version for a feature file: {@code a.feature} -> {@code a_v2.feature}. */
     public static String nextVersionName(Path featuresDir, String feature) throws IOException {
         Matcher m = VERSIONED.matcher(feature);
@@ -131,7 +144,7 @@ public final class Revisions {
     /**
      * Edits one step of the working copy. {@code line} is 1-based and must be a step line.
      *
-     * @param op {@code replace} (new step text, keyword included), {@code delete}, or {@code insert} (a new step
+     * @param op {@code replace} (new step text, keyword included), {@code delete}, {@code duplicate-above}, {@code duplicate-below} (a copy of the step line), or {@code insert} (a new step
      *           line after {@code line}, same indentation)
      */
     public static void editStep(Path root, String feature, int line, String op, String text) throws IOException {
@@ -145,6 +158,8 @@ public final class Revisions {
         String clean = text == null ? "" : text.strip();
         switch (op == null ? "" : op) {
             case "delete" -> all.remove(line - 1);
+            case "duplicate-above" -> all.add(line - 1, old);
+            case "duplicate-below" -> all.add(line, old);
             case "replace", "insert" -> {
                 if (!STEP.matcher(clean).matches() || clean.contains("\n") || clean.contains("\r")) {
                     throw new IOException("A step is one line starting with Given, When, Then, And or But");
@@ -158,6 +173,66 @@ public final class Revisions {
             default -> throw new IOException("Unknown edit: " + op);
         }
         Files.write(file, all, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Line-by-line comparison of the working copy against the live feature, so the user can see what a promotion
+     * would release. Each entry has {@code type} ({@code same}, {@code added}, {@code removed}, {@code changed}),
+     * {@code n} (1-based line in the working copy, 0 for removed), {@code oldN} (1-based line in the live feature,
+     * 0 for added), {@code text} (working copy) and {@code old} (live text, for removed and changed).
+     */
+    public static List<java.util.Map<String, Object>> diff(Path root, String feature) throws IOException {
+        List<String> now = Files.readAllLines(revisionFile(root, feature), StandardCharsets.UTF_8);
+        Path live = root.resolve(FEATURE_DIR).resolve(feature).normalize();
+        List<String> before = Files.isRegularFile(live) ? Files.readAllLines(live, StandardCharsets.UTF_8) : List.of();
+        return diffLines(before, now);
+    }
+
+    static List<java.util.Map<String, Object>> diffLines(List<String> before, List<String> now) {
+        int a = before.size(), b = now.size();
+        int[][] lcs = new int[a + 1][b + 1];
+        for (int i = a - 1; i >= 0; i--) {
+            for (int j = b - 1; j >= 0; j--) {
+                lcs[i][j] = before.get(i).equals(now.get(j)) ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+            }
+        }
+        List<java.util.Map<String, Object>> out = new ArrayList<>();
+        List<Integer> gone = new ArrayList<>(), added = new ArrayList<>();
+        int i = 0, j = 0;
+        while (i < a || j < b) {
+            if (i < a && j < b && before.get(i).equals(now.get(j))) {
+                flush(out, before, now, gone, added);
+                out.add(entry("same", j + 1, i + 1, now.get(j), before.get(i)));
+                i++;
+                j++;
+            } else if (j < b && (i == a || lcs[i][j + 1] >= lcs[i + 1][j])) {
+                added.add(j++);
+            } else {
+                gone.add(i++);
+            }
+        }
+        flush(out, before, now, gone, added);
+        return out;
+    }
+
+    /** Pairs removed and added lines in the same gap as "changed" (in order); the rest stay removed or added. */
+    private static void flush(List<java.util.Map<String, Object>> out, List<String> before, List<String> now, List<Integer> gone, List<Integer> added) {
+        int pairs = Math.min(gone.size(), added.size());
+        for (int k = 0; k < pairs; k++) {
+            out.add(entry("changed", added.get(k) + 1, gone.get(k) + 1, now.get(added.get(k)), before.get(gone.get(k))));
+        }
+        for (int k = pairs; k < gone.size(); k++) {
+            out.add(entry("removed", 0, gone.get(k) + 1, "", before.get(gone.get(k))));
+        }
+        for (int k = pairs; k < added.size(); k++) {
+            out.add(entry("added", added.get(k) + 1, 0, now.get(added.get(k)), ""));
+        }
+        gone.clear();
+        added.clear();
+    }
+
+    private static java.util.Map<String, Object> entry(String type, int n, int oldN, String text, String old) {
+        return java.util.Map.of("type", type, "n", n, "oldN", oldN, "text", text, "old", old);
     }
 
     private static Path revisionFile(Path root, String feature) throws IOException {

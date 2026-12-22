@@ -7,7 +7,9 @@ package com.centroid.testautomation.core.record;
  */
 public record Action(Type type, String source, String window, String label, String value, String locator, boolean secret) {
 
-    public enum Type { LOGIN, SELECT, ENTER, CHOOSE, PRESS, OPEN_FORMS, UNMATCHED, MENU, CAPTURE, LOGIC }
+    public enum Type { LOGIN, SELECT, ENTER, CHOOSE, PRESS, OPEN_FORMS, UNMATCHED, MENU, CAPTURE, LOGIC, SCROLL, POINTER }
+    // POINTER: label = double, right or drag; value = the end position "x,y" of a drag; locator = where it happened
+    // SCROLL: label = up, down, left or right; value = notches; locator = the position of the pointer
     // LOGIC: value = a complete step written as is (a condition, exit or message capture); source is not used
     // CAPTURE: label = field label (blank = the focused field), value = the name the value is kept under
 

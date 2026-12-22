@@ -23,6 +23,22 @@ public class RevisionsTest {
     }
 
     @Test
+    public void diffShowsChangedAddedAndRemovedLines() throws IOException {
+        Path root = project();
+        Revisions.start(root, "po.feature");
+        assertTrue(Revisions.diff(root, "po.feature").stream().allMatch(e -> "same".equals(e.get("type"))));
+        Revisions.editStep(root, "po.feature", 3, "replace", "When y");
+        Revisions.editStep(root, "po.feature", 3, "insert", "Then z");
+        List<java.util.Map<String, Object>> d = Revisions.diff(root, "po.feature");
+        assertEquals(List.of("same", "same", "changed", "added"), d.stream().map(e -> e.get("type")).toList());
+        assertEquals("Given x", d.get(2).get("old").toString().trim());
+        Revisions.editStep(root, "po.feature", 4, "delete", "");
+        Revisions.editStep(root, "po.feature", 3, "delete", "");
+        d = Revisions.diff(root, "po.feature");
+        assertEquals(List.of("same", "same", "removed"), d.stream().map(e -> e.get("type")).toList());
+    }
+
+    @Test
     public void editsOneStepOfTheWorkingCopy() throws IOException {
         Path root = project();
         String copy = Revisions.start(root, "po.feature");

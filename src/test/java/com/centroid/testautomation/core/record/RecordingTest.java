@@ -532,4 +532,88 @@ public class RecordingTest {
         assertEquals(new KeyNames.Parsed("ENTER", ""), KeyNames.parse("\u21A9"));
         assertEquals(new KeyNames.Parsed("TAB", "SHIFT"), KeyNames.parse("\u21E7\u21E5"));
     }
+
+    @Test
+    void poplistOpenAndPickClicksOnTheSameSpotAreBothKept() {
+        String at = "class:Proxy;x:563;y:513;via:listener";
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(1000, RecordedEvent.FORMS, "CLICK", "", "Win", "Action", "", at));
+        e.add(new RecordedEvent(3100, RecordedEvent.FORMS, "CLICK", "", "Win", "Action", "", at));
+        List<Action> a = RecordingGenerator.menuShortcuts(RecordingAnalyzer.analyze(e));
+        assertEquals(2, a.size(), "open + pick must both be replayed");
+    }
+
+    @Test
+    void poplistPickJustUnderADoubleClickWindowIsKept() {
+        String at = "class:Proxy;x:631;y:567;via:listener";
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(1000, RecordedEvent.FORMS, "CLICK", "", "Win", "Grouping", "", at));
+        e.add(new RecordedEvent(1791, RecordedEvent.FORMS, "CLICK", "", "Win", "Grouping", "", at));
+        assertEquals(2, RecordingAnalyzer.analyze(e).size());
+    }
+
+    @Test
+    void menuHoverTrailIsStillCollapsed() {
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(1000, RecordedEvent.FORMS, "CLICK", "", "Win", "Query", "", "class:Proxy;x:10;y:10;via:listener"));
+        e.add(new RecordedEvent(1005, RecordedEvent.FORMS, "CLICK", "MENU", "Win", "Query", "", "class:Proxy;x:10;y:10;via:hover"));
+        assertEquals(1, RecordingGenerator.menuShortcuts(RecordingAnalyzer.analyze(e)).size());
+    }
+
+    @Test
+    void poplistPickBecomesOneChooseStepAndDropsTheClicks() {
+        String at = "class:Proxy;x:563;y:513;via:listener";
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(500, RecordedEvent.FORMS, "KEY", "FIELD", "Win", "Find", "Tab", ""));
+        e.add(new RecordedEvent(1000, RecordedEvent.FORMS, "CLICK", "", "Win", "Action", "", at));
+        e.add(new RecordedEvent(3100, RecordedEvent.FORMS, "CLICK", "", "Win", "Document Type", "", "class:Proxy;x:613;y:539;via:listener"));
+        e.add(new RecordedEvent(3101, RecordedEvent.FORMS, "CHANGE", "LIST", "AutoCreate Documents", "Action", "Add To", ""));
+        List<Action> a = RecordingAnalyzer.analyze(e);
+        assertEquals(2, a.size(), a.toString());
+        assertEquals(Action.Type.CHOOSE, a.get(1).type());
+        assertEquals("Add To", a.get(1).value());
+        assertEquals("in Forms the user chooses \"Add To\" in the \"Action\" list of \"AutoCreate Documents\"",
+                RecordingGenerator.step(a.get(1), "x"));
+    }
+
+    @Test
+    public void wheelTurnsMergeIntoOneScrollStep() {
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(1000, RecordedEvent.FORMS, "SCROLL", "", "Orders", "", "down:1", "class:c;x:10;y:20"));
+        e.add(new RecordedEvent(1100, RecordedEvent.FORMS, "SCROLL", "", "Orders", "", "down:2", "class:c;x:10;y:20"));
+        e.add(new RecordedEvent(3000, RecordedEvent.FORMS, "SCROLL", "", "Orders", "", "right:1", "class:c;x:10;y:20"));
+        List<Action> a = RecordingAnalyzer.analyze(e);
+        assertEquals(2, a.size());
+        assertEquals("down", a.get(0).label());
+        assertEquals("3", a.get(0).value());
+        assertEquals("right", a.get(1).label());
+    }
+
+    @Test
+    public void trackpadSwipeBecomesOneCappedScrollOnTheMainAxis() {
+        List<RecordedEvent> e = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            e.add(new RecordedEvent(1000 + i * 10, RecordedEvent.FORMS, "SCROLL", "", "Orders", "", i % 20 == 0 ? "down:1" : "right:2", "class:c;x:10;y:20"));
+        }
+        e.add(new RecordedEvent(9000, RecordedEvent.FORMS, "SCROLL", "", "Orders", "", "left:1", "class:c;x:10;y:20"));
+        e.add(new RecordedEvent(9010, RecordedEvent.FORMS, "SCROLL", "", "Orders", "", "right:1", "class:c;x:10;y:20"));
+        List<Action> a = RecordingAnalyzer.analyze(e);
+        assertEquals(1, a.size());
+        assertEquals("right", a.get(0).label());
+        assertEquals(String.valueOf(RecordingAnalyzer.MAX_SCROLL_NOTCHES), a.get(0).value());
+    }
+
+    @Test
+    public void doubleClickRightClickAndDragBecomePositionSteps() {
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(1000, RecordedEvent.FORMS, "CLICK", "", "Orders", "", "", "class:c;x:10;y:20"));
+        e.add(new RecordedEvent(1200, RecordedEvent.FORMS, "CLICK", "", "Orders", "", "double", "class:c;x:10;y:20"));
+        e.add(new RecordedEvent(5000, RecordedEvent.FORMS, "CLICK", "", "Orders", "", "right", "class:c;x:30;y:40"));
+        e.add(new RecordedEvent(9000, RecordedEvent.FORMS, "DRAG", "", "Orders", "", "50,60", "class:c;x:11;y:12"));
+        List<Action> a = RecordingAnalyzer.analyze(e);
+        assertEquals(3, a.size());
+        assertEquals("in Forms the user double-clicks at position 10,20 of the Forms window", RecordingGenerator.step(a.get(0), "x"));
+        assertEquals("in Forms the user right-clicks at position 30,40 of the Forms window", RecordingGenerator.step(a.get(1), "x"));
+        assertEquals("in Forms the user drags from position 11,12 to position 50,60 of the Forms window", RecordingGenerator.step(a.get(2), "x"));
+    }
 }

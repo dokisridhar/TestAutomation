@@ -3,6 +3,7 @@ package com.centroid.testautomation.stepdefs;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.forms.ClickTrace;
 import com.centroid.testautomation.core.forms.FormsLaunchMode;
+import com.centroid.testautomation.core.forms.FormsSettle;
 import com.centroid.testautomation.core.forms.FormsStatusWarnings;
 import com.centroid.testautomation.core.forms.ItemGuard;
 import com.centroid.testautomation.core.forms.JnlpLauncher;
@@ -118,6 +119,7 @@ public class Hooks {
             return;
         }
         try {
+            FormsSettle.waitIdle();
             FormsStatusWarnings.check(stepLabel);
         } catch (RuntimeException e) {
             LOG.debug("Status bar check skipped: {}", e.getMessage());
@@ -167,6 +169,7 @@ public class Hooks {
             }
             if (scenario.isFailed() || !JnlpLauncher.reuseEnabled()) {
                 closeFormsGracefully();
+                logoutWebGracefully();
             }
         } catch (RuntimeException e) {
             LOG.warn("Error while collecting failure evidence: {}", e.getMessage());
@@ -205,7 +208,9 @@ public class Hooks {
 
     /** A failed scenario may leave dialogs or a half-open Forms form behind, so it always starts the next one clean. */
     private static void cleanupAfterScenario(boolean failed) {
-        if (failed || !JnlpLauncher.reuseEnabled()) {
+        if (formsExitFailed && ConfigManager.getInstance().getBoolean("forms.exit.leave.open.on.failure", true)) {
+            LOG.info("Graceful Forms exit did not complete - leaving Forms open (the next run cleans up orphans)");
+        } else if (failed || !JnlpLauncher.reuseEnabled()) {
             JnlpLauncher.cleanup();
             JnlpLauncher.cleanupOrphans();
         } else {
@@ -218,15 +223,35 @@ public class Hooks {
         }
     }
 
+    private static boolean formsExitFailed;
+
     private void closeFormsGracefully() {
+        formsExitFailed = false;
         if (!JnlpLauncher.hasLaunched() || !ConfigManager.getInstance().getBoolean("forms.graceful.exit", true)) {
             return;
         }
         context.formsNavigatorIfUsed().ifPresent(page -> {
             try {
-                page.exitApplication();
+                formsExitFailed = !page.exitApplication();
+                if (formsExitFailed) {
+                    LOG.warn("Forms did not exit after the retries; leaving it as it is");
+                }
             } catch (RuntimeException e) {
                 LOG.warn("Graceful Forms exit failed ({}); processes will be terminated", e.getMessage());
+            }
+        });
+    }
+
+    /** Ends the web session with the application's own Logout link before the browser is closed. */
+    private void logoutWebGracefully() {
+        if (!ConfigManager.getInstance().getBoolean("web.graceful.logout", true)) {
+            return;
+        }
+        context.loginIfUsed().ifPresent(page -> {
+            try {
+                page.logout();
+            } catch (RuntimeException e) {
+                LOG.warn("Graceful web logout failed ({}); browser will be closed", e.getMessage());
             }
         });
     }

@@ -77,6 +77,10 @@ public class TestContext {
         return Optional.ofNullable(formsNavigatorPage);
     }
 
+    public Optional<com.centroid.testautomation.pages.web.AppLoginPage> loginIfUsed() {
+        return Optional.ofNullable(appLoginPage);
+    }
+
     private boolean formsOpened;
 
     public void markFormsOpened() {

@@ -23,6 +23,11 @@ public final class RecordingGenerator {
     }
 
     public static GeneratedFiles generate(Recording recording) {
+        return generate(recording, RecordingRequires.load(RecordSession.folderFor(recording.name())));
+    }
+
+    /** @param requires recordings replayed first (the setup of this flow); each becomes one step before the recorded ones */
+    public static GeneratedFiles generate(Recording recording, List<String> requires) {
         String slug = NameUtil.slug(recording.name());
         String cls = NameUtil.className(slug);
         List<Action> actions = menuShortcuts(collapseLauncher(RecordingAnalyzer.analyze(recording.events())));
@@ -31,7 +36,7 @@ public final class RecordingGenerator {
         boolean hasForms = actions.stream().anyMatch(Action::isForms);
 
         Map<String, String> files = new LinkedHashMap<>();
-        files.put(FEATURE_DIR + "recorded_" + slug + ".feature", feature(recording.name(), slug, actions, hasForms));
+        files.put(FEATURE_DIR + "recorded_" + slug + ".feature", feature(recording.name(), slug, actions, hasForms, requires));
         if (hasWeb) {
             files.put(WEB_DIR + cls + "WebPage.java", webPage(slug, cls, actions));
         }
@@ -83,6 +88,10 @@ public final class RecordingGenerator {
 
 
     static String feature(String title, String slug, List<Action> actions, boolean hasForms) {
+        return feature(title, slug, actions, hasForms, List.of());
+    }
+
+    static String feature(String title, String slug, List<Action> actions, boolean hasForms, List<String> requires) {
         StringBuilder f = new StringBuilder();
         f.append("@recorded @wip ").append(AppProfile.current().tag()).append(" @flow:").append(slug).append("\n");
         f.append("Feature: ").append(title.replace('\n', ' ')).append("\n");
@@ -90,6 +99,10 @@ public final class RecordingGenerator {
         f.append("  where you can, then remove @wip. Secrets are read from configuration, never from this file.\n\n");
         f.append("  Scenario: ").append(title.replace('\n', ' ')).append("\n");
         String keyword = "Given";
+        for (String setup : requires) {
+            f.append("    ").append(keyword).append(" the recorded flow ").append(NameUtil.gherkin(setup)).append(" has been replayed\n");
+            keyword = "And";
+        }
         boolean loggedIn = actions.stream().anyMatch(a -> a.type() == Action.Type.LOGIN);
         if (loggedIn) {
             String app = AppProfile.current().displayName();
@@ -121,11 +134,7 @@ public final class RecordingGenerator {
         return f.toString();
     }
 
-    /** Standard Oracle Forms menu paths and their keys; {@code forms.menu.shortcuts} (path=key;path=key) adds or overrides. */
-    private static final Map<String, String> MENU_KEYS = Map.of(
-            "view>query by example>enter", "F11",
-            "view>query by example>run", "Ctrl+F11",
-            "file>save", "Ctrl+S");
+    /** Menu paths and their keys come from {@code forms.menu.shortcuts.default} and {@code forms.menu.shortcuts} (path=key;path=key). */
 
     /**
      * Keyboard first (AGENTS.md rule 5): a run of menu clicks whose path is a known menu command (for example
@@ -133,8 +142,10 @@ public final class RecordingGenerator {
      * The longest known path ending at each click wins; clicks it consumes are removed.
      */
     static List<Action> menuShortcuts(List<Action> actions) {
-        Map<String, String> keys = new java.util.HashMap<>(MENU_KEYS);
-        String extra = com.centroid.testautomation.core.config.ConfigManager.getInstance().get("forms.menu.shortcuts", "");
+        Map<String, String> keys = new java.util.HashMap<>();
+        var cfg = com.centroid.testautomation.core.config.ConfigManager.getInstance();
+        // forms.menu.shortcuts.default holds the standard Oracle paths; forms.menu.shortcuts adds or overrides
+        String extra = cfg.get("forms.menu.shortcuts.default", "") + ";" + cfg.get("forms.menu.shortcuts", "");
         for (String pair : extra.split(";")) {
             int eq = pair.lastIndexOf('=');
             if (eq > 0) {
@@ -148,7 +159,11 @@ public final class RecordingGenerator {
                     && java.util.Objects.equals(a.window(), prev.window())) {
                 // the same menu level is recorded twice (the press, then the hover trail), and a menu pick is
                 // followed by an unnamed click on the same spot: keep one entry per level.
-                if (!a.label().isBlank() && menuPath(List.of(a.label())).equals(menuPath(List.of(prev.label())))) {
+                // Two real presses on exactly the same spot are not a menu recorded twice: a poplist or list of
+                // values is opened by the first and an item is picked by the second. A menu's press and hover trail
+                // are the same level, and they differ in position (item centre against the pointer).
+                if (!a.label().isBlank() && menuPath(List.of(a.label())).equals(menuPath(List.of(prev.label())))
+                        && (isHover(a) || isHover(prev) || !java.util.Arrays.equals(position(a), position(prev)))) {
                     out.set(out.size() - 1, a);
                     continue;
                 }
@@ -207,6 +222,10 @@ public final class RecordingGenerator {
         return out;
     }
 
+    private static boolean isHover(Action a) {
+        return a.locator().contains("via:hover");
+    }
+
     private static String menuPath(List<String> labels) {
         return labels.stream().map(l -> l.replace("&", "").replace("...", "").replace("\u2026", "").trim()
                 .toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.joining(">"));
@@ -223,7 +242,19 @@ public final class RecordingGenerator {
         }
     }
 
-    private static String step(Action a, String slug) {
+    /** A Forms label without the tooltip, "List Values" and "ALT x" noise the agent adds; replay matches either form. */
+    private static Action tidy(Action a) {
+        if (!a.isForms() || a.label() == null || a.label().isBlank() || a.type() == Action.Type.SCROLL
+                || a.type() == Action.Type.POINTER || a.type() == Action.Type.MENU || a.type() == Action.Type.LOGIC) {
+            return a;
+        }
+        String clean = com.centroid.testautomation.core.forms.FormsSnapshot.baseLabel(a.label());
+        return clean.isBlank() || clean.equals(a.label()) ? a
+                : new Action(a.type(), a.source(), a.window(), clean, a.value(), a.locator(), a.secret());
+    }
+
+    static String step(Action raw, String slug) {
+        Action a = tidy(raw);
         String forms = a.isForms() ? "in Forms " : "";
         return switch (a.type()) {
             case SELECT -> a.isForms()
@@ -234,7 +265,10 @@ public final class RecordingGenerator {
                             + NameUtil.gherkin(a.label()) + " field" + (a.isForms() ? " of " + NameUtil.gherkin(a.window()) : "")
                     : forms + "the user enters " + NameUtil.gherkin(a.value()) + " in the " + NameUtil.gherkin(a.label())
                             + " field" + (a.isForms() ? " of " + NameUtil.gherkin(a.window()) : "");
-            case CHOOSE -> "the user chooses " + NameUtil.gherkin(a.value()) + " in the " + NameUtil.gherkin(a.label()) + " field";
+            case CHOOSE -> a.isForms()
+                    ? "in Forms the user chooses " + NameUtil.gherkin(a.value()) + " in the " + NameUtil.gherkin(a.label())
+                            + " list of " + NameUtil.gherkin(a.window())
+                    : "the user chooses " + NameUtil.gherkin(a.value()) + " in the " + NameUtil.gherkin(a.label()) + " field";
             case PRESS -> RecordingAnalyzer.CLEAR_FIELD_LABEL.equals(a.label())
                     ? "in Forms the user clears the field"
                     : "in Forms the user presses " + NameUtil.gherkin(a.value());
@@ -245,6 +279,19 @@ public final class RecordingGenerator {
                     + (a.isForms() ? " of " + NameUtil.gherkin(a.window()) : "") + " as " + NameUtil.gherkin(a.value());
             case MENU -> "in Forms the user chooses the menu " + NameUtil.gherkin(a.label()) + " at positions "
                     + NameUtil.gherkin(a.locator()) + " with shortcut " + NameUtil.gherkin(a.value());
+            case SCROLL -> {
+                int[] at = position(a);
+                yield "in Forms the user scrolls " + a.label() + " " + a.value() + " at position " + at[0] + "," + at[1] + " of the Forms window";
+            }
+            case POINTER -> {
+                int[] at = position(a);
+                String where = " position " + at[0] + "," + at[1];
+                yield switch (a.label()) {
+                    case "double" -> "in Forms the user double-clicks at" + where + " of the Forms window";
+                    case "right" -> "in Forms the user right-clicks at" + where + " of the Forms window";
+                    default -> "in Forms the user drags from" + where + " to position " + a.value() + " of the Forms window";
+                };
+            }
             case UNMATCHED -> {
                 int[] at = position(a);
                 yield a.label().isBlank()
@@ -436,7 +483,7 @@ public final class RecordingGenerator {
 
                     public void enter(String window, String label, String value) {
                         focus(window, label);
-                        sikuli.typeIntoFocused(value);
+                        typeValue(window, label, value);
                     }
 
                     public void enterSecret(String window, String label, String secret) {
@@ -487,7 +534,7 @@ public final class RecordingGenerator {
                     }
 
                     private void focus(String window, String label) {
-                        if (!FormsAgentClient.getInstance().focus(window, label, 0)) {
+                        if (!FormsAgentClient.getInstance().focusWhenReady(window, label, 0)) {
                             throw new FormsElementNotFoundException("Forms field '" + label + "' in window '" + window
                                     + "' was not found through the Forms agent. Is forms.agent.enabled=true and the window open?");
                         }

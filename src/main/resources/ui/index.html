@@ -83,7 +83,7 @@
   .scols { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; margin-bottom:18px; } .scols > .card { margin-bottom:0; }
   @media (min-width:1000px) { .scols { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   #sTop .sbar { display:flex; align-items:flex-start; gap:10px 14px; } #sTop .sbar b { padding-top:5px; white-space:nowrap; } #sTop #cfgNav { flex:1; min-width:0; margin-top:0; } #sTop #cfgFilter { flex:0 0 220px; width:220px; margin:0; padding:5px 12px; font-size:13px; } @media (max-width:800px) { #sTop .sbar { flex-wrap:wrap; } #sTop #cfgFilter { flex:1 1 100%; width:100%; } }
-  .cfgGroup { margin-bottom:18px; } #sAll { margin-bottom:18px; } .cfgGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:6px 22px; align-items:start; } .cfgItem { min-width:0; padding-bottom:8px; } #cfgNav a.on { background:color-mix(in srgb,var(--accent) 18%,transparent); color:var(--text); border-color:var(--accent); font-weight:600; } .cfgGroup h3 { margin:0 0 6px; font-size:13.5px; } .cfgGroup input[type=text] { width:100%; box-sizing:border-box; }
+  .cfgGroup { margin-bottom:18px; } #sAll { margin-bottom:18px; } .cfgGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:6px 22px; align-items:start; } .cfgItem { min-width:0; padding-bottom:8px; } #cfgNav a.on { background:color-mix(in srgb,var(--accent) 18%,transparent); color:var(--text); border-color:var(--accent); font-weight:600; } .aiGrid { display:grid; grid-template-columns:1fr 1fr; gap:14px 24px; align-items:start; margin:6px 0 14px; } .aiGrid label { display:block; margin-bottom:5px; font-weight:600; } .aiGrid .hint { margin-top:4px; } .aiGrid select, .aiGrid input[type=text] { width:100%; box-sizing:border-box; } .aiGrid .wide { grid-column:1 / -1; } .aiSub { margin:18px 0 4px; font-size:13.5px; } @media (max-width:900px) { .aiGrid { grid-template-columns:1fr; } } .cfgGroup h3 { margin:0 0 6px; font-size:13.5px; } .cfgGroup input[type=text] { width:100%; box-sizing:border-box; }
   section { display:none; } section.active { display:block; animation:fade .22s ease; }
   @keyframes fade { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
   #cfgList h3, #cfgList h4 { scroll-margin-top:150px; } #cfgNav { display:flex; flex-wrap:wrap; gap:6px 8px; margin-top:8px; } #cfgNav a { margin:0 !important; padding:3px 10px; border:1px solid var(--line); border-radius:999px; font-size:12.5px; text-decoration:none; color:inherit; } #cfgNav a:hover { background:var(--line); }
@@ -164,9 +164,11 @@
   #stepList tr.step:hover td { background:color-mix(in srgb,var(--accent) 7%,transparent); }
   .stepbar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:12px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); }
   .stepbar #stepSel { flex:1 1 220px; margin:0; } .stepbar .btn { flex:none; white-space:nowrap; }
-  #record.detail .listOnly { display:none !important; }
+  #record.detail .listOnly, #project.detail .listOnly { display:none !important; }
+  .pending { display:inline-block; margin-left:8px; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:650; background:color-mix(in srgb,var(--warn) 17%,transparent); color:var(--warn); }
+  .pending.open { background:var(--panel2); color:var(--muted); }
   .crumbs { display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px; padding:10px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); font-size:14px; }
-  #record.detail .crumbs { display:flex; }
+  #record.detail .crumbs, #project.detail .crumbs { display:flex; }
   .crumbs a { color:var(--accent); font-weight:600; text-decoration:none; cursor:pointer; } .crumbs a:hover { text-decoration:underline; }
   .crumbs .cur { font-weight:700; overflow-wrap:anywhere; } .crumbs .sepc { color:var(--faint); }
   .crumbs .views { margin-left:auto; display:flex; gap:6px; }
@@ -215,6 +217,7 @@
   .toast { background:var(--panel); border:1px solid var(--line2); border-left:3px solid var(--accent); border-radius:11px; padding:12px 14px; box-shadow:0 12px 32px -8px rgba(0,0,0,.55); white-space:pre-wrap; word-break:break-word; font-size:13px; animation:fade .2s ease; }
   .toast.err { border-left-color:var(--bad); } .toast.ok { border-left-color:var(--ok); }
   @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+.spinner{display:inline-block;width:10px;height:10px;border:2px solid #9aa4b2;border-top-color:#3b5bdb;border-radius:50%;animation:spin 0.8s linear infinite;vertical-align:middle}@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -237,7 +240,7 @@
   <button data-tab="project" class="active"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Project</button>
   <div class="cap">Configure</div>
   <button data-tab="connections"><svg class="i" viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 01-10 0zM12 16v5"/></svg>Connections</button>
-  <button data-tab="ai"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9 15.5h6"/></svg>Local AI</button>
+  <button data-tab="ai"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9 15.5h6"/></svg>AI</button>
   <button data-tab="cfgWeb"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18M8 21h8"/></svg>Browser</button>
   <button data-tab="cfgForms"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Oracle Forms</button>
   <button data-tab="cfgReport"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6"/></svg>Reporting &amp; audit</button>
@@ -257,14 +260,16 @@
 <main>
 
 <section id="project" class="active">
-  <div class="card"><h2>Project overview</h2><div id="projStamp" class="hint" style="margin-top:0"></div><div id="stats" class="stats">Loading...</div>
+  <div class="crumbs" id="projCrumbs"></div>
+  <div class="card listOnly"><h2>Project overview</h2><div id="projStamp" class="hint" style="margin-top:0"></div><div id="stats" class="stats">Loading...</div>
     <div class="toolbar" style="margin:12px 0"><button class="btn secondary sm" onclick="exportZip('project')">Export project</button> <button class="btn secondary sm" onclick="importZip()">Import (project, recording or test)</button> <span class="hint" style="margin:0">A zip holds recordings, tests and Forms anchors. Settings and passwords are never exported.</span></div><div class="envbar" id="projEnv"></div></div>
-  <div class="card"><h2>Features, scenarios and steps</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="projFilter" placeholder="Filter features and scenarios by name, tag, step or file"></div><span class="hint" id="projCount" style="margin:0"></span></div><div id="projFeatures">Loading...</div></div>
+  <div class="card listOnly"><h2>Features, scenarios and steps</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="projFilter" placeholder="Filter features and scenarios by name, tag, step or file"></div><span class="hint" id="projCount" style="margin:0"></span></div><div id="projFeatures">Loading...</div></div>
   <div class="card fs" id="editCard" style="display:none"><h2 id="editTitle">Edit steps</h2>
     <p class="hint">You are editing a working copy; the live feature is untouched. Change a step and press Save, delete it, or add a step after it. When you are done, promote it as a new version.</p>
+    <div id="editHelper" class="hint"></div>
     <div id="editLines"></div>
     <div class="stepbar"><span class="hint" id="editInfo"></span> <button class="btn sm" onclick="promoteRevision(editFile).then(closeEdit)">Promote as new version</button> <button class="btn secondary sm" onclick="fsToggle($('editCard'))" title="Esc to leave">&#x26F6; Full screen</button> <button class="btn secondary sm" onclick="closeEdit()">Close</button></div></div>
-  <div class="card"><h2>Code</h2><div id="projCode"></div></div>
+  <div class="card listOnly"><h2>Code</h2><div id="projCode"></div></div>
 </section>
 
 <section id="run">
@@ -274,7 +279,7 @@
       <div class="recconn"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:6px 0 0"></div></div>
       <div class="recname"><label>Tag expression</label><input type="text" id="tags" value="@Smoke"></div>
       <div class="runenv"><label>Environment</label><input type="text" id="env" placeholder="dev, uat ..."></div>
-      <div class="runact" style="flex:0"><label>&nbsp;</label><div class="runacts"><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)"><input type="checkbox" id="headless"> headless</label><button class="btn" id="runBtn" onclick="startRun()">Run</button></div></div>
+      <div class="runact" style="flex:0"><label>&nbsp;</label><div class="runacts"><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)"><input type="checkbox" id="headless"> headless</label><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)" title="Record and playback print a DECISION line for every step: which layer found the control (Playwright, agent, image, OCR, vision, key, position) and why"><input type="checkbox" id="debugWhy" onchange="post('debug', {on: this.checked})"> show why (debug)</label><button class="btn" id="runBtn" onclick="startRun()">Run</button></div></div>
     </div>
     <div class="quick"><span class="hint" style="margin:0">Quick pick:</span> <span class="tag" onclick="useTag('@Smoke')">@Smoke</span><span class="tag" onclick="useTag('@Regression')">@Regression</span><span class="tag" onclick="useTag('@selftest')">@selftest</span><span class="tag" onclick="useTag('not @wip')">not @wip</span></div>
     <p class="hint">If a run fails for a reason the framework can learn from (a new component type, a Java setting), it learns it and reruns just those scenarios by itself. Real test failures are never rerun. The report shows every attempt.</p>
@@ -310,9 +315,11 @@
     <div class="row recform">
       <div class="recconn"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:6px 0 0"></div></div>
       <div class="recname"><label>Name of the flow</label><input type="text" id="recName" placeholder="e.g. create purchase order"></div>
+      <div class="recname"><label>Start after (optional)</label><input type="text" id="recAfter" list="recAfterList" placeholder="recordings replayed first, e.g. web_login, open_menu"><datalist id="recAfterList"></datalist></div>
       <div style="flex:0"><label>&nbsp;</label><button class="btn" id="recBtn" onclick="startRecording()">Start recording</button></div>
       <div style="flex:0"><label>&nbsp;</label><button class="btn danger" id="recStopBtn" disabled onclick="post('stop')">Stop recording</button></div>
     </div>
+    <p class="hint"><b>Start after</b>: list saved recordings (comma separated, in order) to replay first, for example a web login and a menu recording. Recording then starts where they leave the browser and Forms applet, and the generated feature runs them first too. Leave it empty to record from the login page.</p>
     <p class="hint">A browser opens on the application login page. Work as normal (including in Oracle Forms when the application uses it). Press Stop recording when you are done. Passwords and secret-looking fields are never recorded.</p>
   </div>
   <div class="card listOnly"><h2>Recordings</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="recFilter" placeholder="Filter recordings by name"></div><span class="hint" id="recCount" style="margin:0"></span></div><div id="recordings">None yet.</div>
@@ -361,6 +368,8 @@
     </details>
     <div id="stepVars" class="varlist"></div>
     <div id="stepIssues"></div>
+    <div class="stepbar"><button class="btn secondary sm" onclick="reviewSteps()" title="Looks for missing steps (a value that was pasted but not recorded, no check after a list of values or Save). Nothing is changed until you preview and accept.">Review steps with the helper...</button></div>
+    <div id="advice"></div>
     <div class="stepbar viewbar"><button class="btn secondary sm" id="viewFlow" onclick="setStepView('flow')">Flow</button> <button class="btn secondary sm" id="viewList" onclick="setStepView('list')">Step list</button> <button class="btn secondary sm" onclick="fsToggle($('stepsCard'))" title="Esc to leave">&#x26F6; Full screen</button> <span class="hint">Flow shows the same steps as connected nodes. Click a node to select its steps.</span></div>
     <div id="flowBar" class="stepbar" style="display:none"><span id="flowSel" class="hint">Click a node to edit it.</span>
       <button class="btn sm flowEd" disabled onclick="flowEdit('logic-before', 'skip')" title="Insert a check before this node: if the variable matches, skip the rest of the item">Decision before: skip item...</button>
@@ -377,6 +386,10 @@
       <button class="btn secondary sm" id="clrBtn" disabled onclick="editSteps('replace', 'F5')">Replace with Clear field (F5)</button>
       <button class="btn secondary sm" id="keyBtn" disabled onclick="editSteps('replace')">Replace with key...</button>
       <button class="btn secondary sm" id="insBtn" disabled onclick="editSteps('insert')">Insert key after...</button>
+      <button class="btn secondary sm" id="dupABtn" disabled onclick="editSteps('duplicate-above')" title="Put a copy of the selected step(s) just above them">Duplicate above</button>
+      <button class="btn secondary sm" id="dupBBtn" disabled onclick="editSteps('duplicate-below')" title="Put a copy of the selected step(s) just below them">Duplicate below</button>
+      <button class="btn secondary sm" id="typeRBtn" disabled onclick="editSteps('type-replace')" title="Forms: replace the selected step (for example a click on a field) by typing a value into that field, e.g. a value you pasted while recording">Replace with typed value...</button>
+      <button class="btn secondary sm" id="typeABtn" disabled onclick="editSteps('type-after')" title="Forms: after this step, type a value into a field, e.g. an item number">Type a value after...</button>
       <button class="btn secondary sm" id="capBBtn" disabled onclick="editSteps('capture-before')" title="Browser or Forms: read a field's value before this step">Capture value before...</button>
       <button class="btn secondary sm" id="capABtn" disabled onclick="editSteps('capture-after')" title="Browser or Forms: read a field's value after this step, e.g. the number shown after Save">Capture value after...</button>
       <button class="btn secondary sm" id="dynBtn" disabled onclick="editSteps('dynamic')" title="Replace a typed value (for example a date) with a value worked out at run time, such as today+1 or {requisition_number}+1">Make value dynamic...</button>
@@ -432,16 +445,45 @@
 </section>
 
 <section id="ai">
-  <div class="page-h"><h2>Local AI</h2><p>Optional helpers that run on a local Ollama on this computer. Nothing leaves the machine.</p></div>
+  <div class="page-h"><h2>AI</h2><p>Optional helpers: the step helper, failure explanations (healing analysis) and naming of unnamed Forms controls. Choose where the AI runs. Off by default. Nothing changes until you press Save; switching provider discards unsaved edits and shows what is saved.</p></div>
   <div class="card cfgSec" id="sAi">
-    <h2>Local AI (Ollama) for healing analysis</h2>
-    <p class="hint">Optional. When on, failures the rule catalog is unsure about are explained by a local Ollama model in the report's "Healing analysis". Suggestions only; nothing is auto-applied from the model. Failure text is masked and never leaves this computer.</p>
-    <div class="cfgGrid">
-      <div class="cfgItem"><label><input type="checkbox" id="aiOn"> Use local AI</label></div>
-      <div class="cfgItem"><label>Ollama address (localhost only)</label><input type="text" id="aiUrl" placeholder="http://localhost:11434"></div>
-      <div class="cfgItem"><label>Model (text, for failure explanations)</label><div class="field"><select id="aiModel"></select><button type="button" class="btn secondary sm" onclick="loadAi(true)">Refresh models</button></div></div>
-      <div class="cfgItem"><label><input type="checkbox" id="aiVisionOn"> Name unnamed Forms controls with a vision model while recording</label></div>
-      <div class="cfgItem"><label>Vision model (must read pictures, e.g. gemma4 or qwen3.8; gpt-oss cannot)</label><select id="aiVisionModel"></select></div>
+    <h2>AI provider</h2>
+    <div class="aiGrid">
+      <div class="wide"><label for="aiProvider">Provider</label>
+        <select id="aiProvider" onchange="aiProviderChanged()" style="max-width:420px">
+          <option value="off">Off</option>
+          <option value="ollama">Local: Ollama on this computer</option>
+          <option value="copilot">Cloud: GitHub Copilot</option>
+        </select>
+        <div class="hint" id="aiProviderHint"></div></div>
+    </div>
+
+    <div id="aiOllamaBox">
+      <h3 class="aiSub">Ollama (this computer)</h3>
+      <div class="aiGrid">
+        <div><label for="aiUrl">Ollama address (localhost only)</label><input type="text" id="aiUrl" placeholder="http://localhost:11434"></div>
+        <div><label>&nbsp;</label><button type="button" class="btn secondary sm" onclick="aiRefreshModels()">Refresh models</button> <span id="aiOllamaMsg" class="hint"></span></div>
+        <div><label for="aiModel">Text model (step helper, failure explanations)</label><select id="aiModel"></select></div>
+        <div><label for="aiVisionModel">Vision model (reads pictures, e.g. gemma4 or qwen3.8; gpt-oss cannot)</label><select id="aiVisionModel"></select></div>
+      </div>
+    </div>
+
+    <div id="aiCopilotBox">
+      <h3 class="aiSub">GitHub Copilot (cloud)</h3>
+      <p class="hint"><b>What is sent:</b> the step list for the step helper (secrets hidden, other values as recorded), failure text (secrets hidden) for healing analysis and small screenshots for vision naming go to GitHub Copilot. It needs a Copilot licence. The sign-in is kept by the Copilot CLI on this computer; this tool never stores it. Copilot runs here with no tools and refuses every permission request: it only answers.</p>
+      <div class="aiGrid">
+        <div><label>Sign-in</label><button type="button" class="btn secondary sm" onclick="copilotSignIn()">Sign in with GitHub</button> <button type="button" class="btn secondary sm" onclick="copilotSignOut()">Sign out</button>
+          <div class="hint" id="cpState"></div><div class="hint" id="cpBox"></div></div>
+        <div><label>&nbsp;</label><button type="button" class="btn secondary sm" onclick="aiRefreshModels()">Refresh models</button> <span id="cpModelsMsg" class="hint"></span></div>
+        <div><label for="cpModel">Text model (step helper, failure explanations)</label><select id="cpModel"></select></div>
+        <div><label for="cpVisionModel">Vision model (reads pictures)</label><select id="cpVisionModel"></select></div>
+      </div>
+    </div>
+
+
+    <div id="aiVisionBox">
+      <h3 class="aiSub">Recording</h3>
+      <div class="aiGrid"><div class="wide"><label><input type="checkbox" id="aiVisionOn"> Name unnamed Forms controls with the vision model while recording</label></div></div>
     </div>
     <p><button class="btn" onclick="saveAi()">Save</button> <span id="aiMsg" class="hint"></span></p>
   </div>
@@ -464,7 +506,7 @@
 </section>
 
 <section id="settings">
-  <div class="page-h"><h2>Advanced settings</h2><p>Everything else from config.properties. Connections, Local AI, browser, Forms and reporting settings have their own menu items. Every setting from config.properties is listed below; change a value and press Save in its panel. The change is stored as an override in config.local.properties (git-ignored), and "Reset" goes back to the default. Passwords are not listed here.</p></div>
+  <div class="page-h"><h2>Advanced settings</h2><p>Everything else from config.properties. Connections, AI, browser, Forms and reporting settings have their own menu items. Every setting from config.properties is listed below; change a value and press Save in its panel. The change is stored as an override in config.local.properties (git-ignored), and "Reset" goes back to the default. Passwords are not listed here.</p></div>
   <div class="card" id="sTop" style="padding:10px 18px;position:sticky;top:68px;z-index:15;margin-bottom:14px"><div class="sbar"><b>Jump to:</b><div id="cfgNav"></div><input type="text" id="cfgFilter" placeholder="Filter settings..." oninput="renderConfig()"></div></div>
   <div id="cfgList">Loading...</div>
 
@@ -531,6 +573,7 @@ document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.onclick = () 
   document.querySelectorAll('#tabs button,section').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); $(b.dataset.tab).classList.add('active'); syncLogPanel();
   if (b.dataset.tab === 'project') loadProject();
+  if (b.dataset.tab === 'run') loadFeatures();
   if (b.dataset.tab === 'learned' || b.dataset.tab === 'discover') loadLearned();
   if (b.dataset.tab === 'record') { loadRecordings(); loadRevisions(); }
   if (b.dataset.tab === 'connections') loadConnections();
@@ -568,7 +611,14 @@ function startRun() {
 function startRecording() {
   const name = $('recName').value.trim();
   if (!name) { toast('Give the recording a name', 'err'); $('recName').focus(); return; }
-  post('record/start', {name});
+  post('record/start', {name, after: $('recAfter').value.trim()});
+}
+async function setupRec(slug) {
+  const r = recList.find(x => x.slug === slug);
+  const v = prompt('Recordings replayed before "' + slug + '" (comma separated, in order; empty = none).\n\nThey run first in the browser/Forms session, both when re-recording with "replay before" and when the feature runs.', (r && r.requires || []).join(', '));
+  if (v === null) return;
+  await post('record/requires', {slug, requires: v});
+  loadRecordings();
 }
 
 let serverDown = false;
@@ -692,10 +742,37 @@ function importZip() {
   };
   inp.click();
 }
+let revState = {revisions: [], changed: []}, recSlugs = [];
+async function loadRevState() {
+  try { revState = await api('revisions'); } catch (e) { /* keep the last state */ }
+  try { recSlugs = (await api('recordings')).recordings.map(r => r.slug); } catch (e) { /* keep the last list */ }
+}
+// recorded_<slug>[_vN].feature -> <slug>; '' for features that were not recorded here
+function slugOfFeature(file) { const m = /^recorded_(.+?)(?:_v\d+)?\.feature$/.exec(file || ''); return m ? m[1] : ''; }
+function goTab(tab) { document.querySelector('#tabs button[data-tab="' + tab + '"]').click(); window.scrollTo({top: 0}); }
+async function gotoRun(term) { goTab('run'); $('featFilter').value = term; await loadFeatures(); }
+async function gotoProject(file) {
+  goTab('project'); $('projFilter').value = file; await loadProject();
+  document.querySelectorAll('#projFeatures > details').forEach(d => { const h = d.querySelector('summary .hint'); if (h && h.textContent === file) d.open = true; });
+}
+function gotoRunRec(slug) { gotoRun('recorded_' + slug); }
+function gotoProjectRec(slug) { gotoProject('recorded_' + slug); }
+function gotoRecord(slug) { goTab('record'); showSteps(slug); }
+function navLinks(file, skip) {
+  const slug = slugOfFeature(file), a = (label, fn, arg, tip) => '<button class="btn secondary sm" title="' + tip + '" data-a="' + esc(arg) + '" onclick="event.preventDefault();event.stopPropagation();' + fn + '(this.dataset.a)">' + label + '</button>';
+  return (skip === 'run' ? '' : a('Run tests', 'gotoRun', file, 'Open this feature in Run tests'))
+    + (skip === 'project' ? '' : a('Project', 'gotoProject', file, 'Open this feature in the Project tab'))
+    + (slug && recSlugs.includes(slug) ? a('Recording', 'gotoRecord', slug, 'Open the recording this feature was made from') : '');
+}
+function pendingBadge(file, where) {
+  if (revState.changed.includes(file)) return '<span class="pending" title="Edited steps are saved in a working copy but not promoted, so ' + (where === 'run' ? 'this run uses the old steps' : 'Run tests still uses the old steps') + '">Edited: promote pending</span>';
+  if (revState.revisions.includes(file)) return '<span class="pending open" title="A working copy is open with no changes">Revision open, no changes</span>';
+  return '';
+}
 async function loadFeatures() {
-  const j = await api('features');
+  const [j] = await Promise.all([api('features'), loadRevState()]);
   $('features').innerHTML = j.features.map(f =>
-    '<div class="group fgroup"><b><span class="fname">' + esc(f.name) + ' <span style="font:11px var(--mono)">' + esc(f.file) + '</span></span><span class="facts">' +
+    '<div class="group fgroup"><b><span class="fname">' + esc(f.name) + ' <span style="font:11px var(--mono)">' + esc(f.file) + '</span>' + pendingBadge(f.file, 'run') + '</span><span class="facts">' + navLinks(f.file, 'run') +
     '<button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button>' +
     '<button class="btn sm runone" data-file="' + esc(f.file) + '" onclick="runOne(this)">Run all</button>' +
     '<button class="btn secondary sm" onclick="exportZip(\'feature\', \'' + esc(f.file) + '\')">Export</button>' +
@@ -713,7 +790,7 @@ function runOne(btn) {
   post('run', {feature: btn.dataset.file, line: Number(btn.dataset.line || 0), env: $('env').value, headless: $('headless').checked});
 }
 async function loadProject() {
-  const [p, j] = await Promise.all([api('project'), api('features')]);
+  const [p, j] = await Promise.all([api('project'), api('features'), loadRevState()]);
   // Forms-only parts are hidden for applications that have no Forms tier
   document.querySelector('[data-tab="discover"]').style.display = p.formsTier ? '' : 'none';
   $('tabCount').textContent = Math.min(9, [...document.querySelectorAll('#tabs button[data-tab]')].filter(x => x.style.display !== 'none').length);
@@ -727,7 +804,7 @@ async function loadProject() {
   $('projEnv').innerHTML = env(p.appName + ' host', '<span class="v">' + esc(p.appHost || 'Not set') + '</span>') +
     (p.formsTier ? env('Forms agent', '<span class="status ' + (p.formsAgent ? 'on' : 'off') + '">' + (p.formsAgent ? 'Enabled' : 'Disabled') + '</span>') : '') +
     env('Project folder', '<span class="v">' + esc(p.folder) + '</span>');
-  $('projFeatures').innerHTML = j.features.map(f => '<details><summary><span class="name">' + esc(f.name) + '<span class="hint">' + esc(f.file) + '</span></span><span class="count">' + f.scenarios.length + (f.scenarios.length === 1 ? ' scenario' : ' scenarios') + '</span><span class="feat-acts"><button class="btn sm" data-file="' + esc(f.file) + '" onclick="editFeatureSteps(event, this)">Edit steps</button><button class="btn secondary sm" data-file="' + esc(f.file) + '" onclick="startRevision(event, this)">Revise</button><button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button></span></summary><div class="body">' +
+  $('projFeatures').innerHTML = j.features.map(f => '<details><summary><span class="name">' + esc(f.name) + '<span class="hint">' + esc(f.file) + '</span>' + pendingBadge(f.file, 'project') + '</span><span class="count">' + f.scenarios.length + (f.scenarios.length === 1 ? ' scenario' : ' scenarios') + '</span><span class="feat-acts">' + (revState.changed.includes(f.file) ? '<button class="btn sm" title="Make the saved edits the live version that Run tests uses" data-file="' + esc(f.file) + '" onclick="event.preventDefault();event.stopPropagation();promoteRevision(this.dataset.file)">Promote as new version</button>' : '') + '<button class="btn sm" data-file="' + esc(f.file) + '" onclick="editFeatureSteps(event, this)">Edit steps</button>' + navLinks(f.file, 'project') + '<button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button></span></summary><div class="body">' +
     f.scenarios.map(s => '<div class="scn"><b>' + esc(s.name) + '</b> ' + s.tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('') +
       paneTabs(Object.assign({file: f.file}, s), [{name: 'Steps', html: s.steps.map(x => '<div class="steps">' + esc(x) + '</div>').join('')}]) + '</div>').join('') + '</div></details>').join('') || '<div class="empty">No features found.</div>';
   applyProjFilter();
@@ -742,19 +819,74 @@ async function editFeatureSteps(ev, btn) {
     const have = (await api('revisions')).revisions.includes(f);
     if (!have) await api('revision/start', {method: 'POST', body: JSON.stringify({file: f})});
     editFile = f; await loadEditLines();
+    loadEditHelper(f);
     loadRevisions();
     $('editCard').style.display = '';
-    $('editCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+    $('project').classList.add('detail');
+    $('projCrumbs').innerHTML = '<a onclick="closeEdit()">Project</a><span class="sepc">&rsaquo;</span><a onclick="closeEdit()">Features</a><span class="sepc">&rsaquo;</span><span class="cur">' + esc(f) + '</span><span class="sepc">&rsaquo;</span><span>Edit steps</span>'
+      + '<span class="views"><button class="btn secondary sm" onclick="closeEdit()">&larr; Back to project</button></span>';
+    window.scrollTo({top: 0});
   } catch (e) { toast(e.message, 'err'); }
 }
-function closeEdit() { $('editCard').style.display = 'none'; editFile = ''; }
+// Read-only pointer to the helper's suggestions for the recording behind this feature. Applying stays in Record.
+async function loadEditHelper(f) {
+  const box = $('editHelper'), slug = slugOfFeature(f);
+  box.innerHTML = '';
+  if (!slug || !recSlugs.includes(slug)) return;
+  try {
+    const q = 'record/advice?slug=' + encodeURIComponent(slug) + '&part=';
+    const [r, m] = await Promise.all([api(q + 'rules'), api(q + 'cached')]);
+    if (editFile !== f) return;
+    const all = r.suggestions.concat(m.cached ? m.suggestions : []), ign = ignoredAdvice();
+    const off = all.filter(a => ign.has(slug + '|' + a.id)).length, n = all.length - off;
+    if (!n) return;
+    box.innerHTML = '<b>Helper:</b> ' + n + ' suggestion' + (n === 1 ? '' : 's') + ' for the recording ' + esc(slug) + (off ? ' (' + off + ' ignored)' : '')
+      + (m.cached ? '' : ' (rules only; the model has not been asked yet)') + '. They are applied in Record, not here. '
+      + '<a href="#" onclick="gotoRecord(\'' + esc(slug) + '\');return false">Open in Record</a>'
+      + (revState.changed.includes(f) ? '<br><b>Note:</b> this feature has saved edits. Promote or discard them first, so a suggestion applied in Record does not clash with them.' : '');
+  } catch (e) { /* the pointer is optional */ }
+}
+function closeEdit() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  $('editCard').style.display = 'none'; editFile = '';
+  $('project').classList.remove('detail');
+  window.scrollTo({top: 0});
+  loadProject(); loadFeatures();
+}
 async function loadEditLines() {
   const j = await api('revision/lines?file=' + encodeURIComponent(editFile));
+  let diff = [];
+  try { diff = (await api('revision/diff?file=' + encodeURIComponent(editFile))).diff; } catch (e) { /* show the lines without highlights */ }
   $('editTitle').textContent = 'Edit steps: ' + editFile;
-  $('editLines').innerHTML = j.lines.map(l => l.step
-    ? '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0"><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' +
-      '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar is checked\')">Add status bar check</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>'
-    : '<div class="hint" style="font:12px var(--mono);white-space:pre-wrap">' + esc(l.text) + '</div>').join('');
+  const byN = {}; j.lines.forEach(l => byN[l.n] = l);
+  const rows = diff.length ? diff : j.lines.map(l => ({type: 'same', n: l.n, text: l.text, old: l.text}));
+  const mark = {added: ['Added', 'var(--ok)'], changed: ['Changed', 'var(--warn)']};
+  const badge = (t, old) => mark[t] ? '<span class="pending" style="margin:0;background:color-mix(in srgb,' + mark[t][1] + ' 17%,transparent);color:' + mark[t][1] + '" title="' + (t === 'changed' ? 'Live version: ' + esc(old.trim()) : 'Not in the live version') + '">' + mark[t][0] + '</span>' : '';
+  let stepNo = 0;
+  const html = rows.map(r => {
+    if (r.type === 'removed') {
+      return '<div style="margin:3px 0;padding:2px 6px;border-left:3px solid var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent);font:12px var(--mono);white-space:pre-wrap"><span class="pending" style="margin:0 8px 0 0;background:color-mix(in srgb,var(--bad) 17%,transparent);color:var(--bad)">Deleted</span><s>' + esc(r.old.trim()) + '</s> <span class="hint" style="margin:0">(live line ' + r.oldN + '; removed on release)</span></div>';
+    }
+    const l = byN[r.n];
+    const tint = mark[r.type] ? 'border-left:3px solid ' + mark[r.type][1] + ';background:color-mix(in srgb,' + mark[r.type][1] + ' 9%,transparent);padding-left:4px;' : '';
+    if (!l.step) {
+      if (/^\s*(Scenario|Scenario Outline|Background)\b/.test(l.text)) stepNo = 0;
+      return '<div class="hint" style="' + tint + 'font:12px var(--mono);white-space:pre-wrap">' + esc(l.text) + (mark[r.type] ? ' ' + badge(r.type, r.old) : '') + '</div>';
+    }
+    return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)" title="Step number in this scenario (feature line ' + l.n + ')">' + (++stepNo) + '.</span><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' + badge(r.type, r.old) +
+      '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Copy this step above it" onclick="saveStep(' + l.n + ',\'duplicate-above\')">Duplicate above</button><button class="btn secondary sm" title="Copy this step below it" onclick="saveStep(' + l.n + ',\'duplicate-below\')">Duplicate below</button><button class="btn secondary sm" title="Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar is checked\')">Add status bar check</button><button class="btn secondary sm" title="Adds a step that fails here, so the later steps do not run, when the status bar shows an error or no records" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar should show no error\')">Add stop-on-error check</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
+  }).join('');
+  $('editLines').innerHTML = '<div class="hint" style="margin:0 0 8px">' + esc(diffSummary(diff)) + ' Highlighted rows differ from the live version.</div>' + html;
+}
+function diffSummary(diff) {
+  const c = {added: 0, changed: 0, removed: 0};
+  diff.forEach(r => { if (c[r.type] !== undefined) c[r.type]++; });
+  return (c.added + c.changed + c.removed) ? 'Changes since the live version: ' + c.changed + ' changed, ' + c.added + ' added, ' + c.removed + ' deleted.' : 'No changes since the live version.';
+}
+function diffLines(diff) {
+  const out = diff.filter(r => r.type !== 'same').map(r => r.type === 'added' ? '+ line ' + r.n + ': ' + r.text.trim()
+    : r.type === 'removed' ? '- deleted (was line ' + r.oldN + '): ' + r.old.trim() : '~ line ' + r.n + ': ' + r.old.trim() + '  ->  ' + r.text.trim());
+  return out.length > 15 ? out.slice(0, 15).join('\n') + '\n... and ' + (out.length - 15) + ' more (see Edit steps)' : out.join('\n');
 }
 async function saveStep(n, op, text) {
   if (op === 'delete' && !confirm('Delete this step from the working copy?')) return;
@@ -768,19 +900,11 @@ function addStep(n) {
   const t = prompt('New step (start with Given, When, Then, And or But):', 'And ');
   if (t && t.trim()) saveStep(n, 'insert', t);
 }
-async function startRevision(ev, btn) {
-  ev.preventDefault(); ev.stopPropagation();
-  try {
-    const j = await api('revision/start', {method: 'POST', body: JSON.stringify({file: btn.dataset.file})});
-    toast('Working copy created:\n' + j.path + '\n\nEdit it (fix steps, or re-record the broken part in the Record tab and paste the new steps in). The live feature is untouched until you promote it in the Record tab.', 'ok');
-  } catch (e) { toast(e.message, 'err'); }
-  loadRevisions();
-}
 async function loadRevisions() {
   const j = await api('revisions');
   $('revisions').innerHTML = j.revisions.length
-    ? '<table>' + j.revisions.map(r => '<tr><td>' + esc(r) + '</td><td class="actions"><button class="btn" data-f="' + esc(r) + '" onclick="promoteRevision(this.dataset.f)">Promote as new version</button><button class="btn secondary" data-f="' + esc(r) + '" onclick="openParameterize(this.dataset.f)">Parameterize</button><button class="btn secondary" data-f="' + esc(r) + '" onclick="openBlockChecks(this.dataset.f)">Add status bar check to item blocks</button><button class="btn danger" data-f="' + esc(r) + '" onclick="discardRevision(this.dataset.f)">Discard</button></td></tr>').join('') + '</table>'
-    : 'No revisions in progress. Use Revise on a feature in the Project tab.';
+    ? '<table>' + j.revisions.map(r => '<tr><td>' + esc(r) + '</td><td class="actions"><button class="btn secondary" data-a="' + esc(r) + '" onclick="gotoProject(this.dataset.a)">Project</button><button class="btn secondary" data-a="' + esc(r) + '" onclick="gotoRun(this.dataset.a)">Run tests</button><button class="btn" data-f="' + esc(r) + '" onclick="promoteRevision(this.dataset.f)">Promote as new version</button><button class="btn secondary" data-f="' + esc(r) + '" onclick="openParameterize(this.dataset.f)">Parameterize</button><button class="btn secondary" data-f="' + esc(r) + '" onclick="openBlockChecks(this.dataset.f)">Add status bar check to item blocks</button><button class="btn danger" data-f="' + esc(r) + '" onclick="discardRevision(this.dataset.f)">Discard</button></td></tr>').join('') + '</table>'
+    : 'No revisions in progress. Use Edit steps on a feature in the Project tab.';
   applyListFilter('revFilter', 'revCount', '#revisions tr', 'revisions');
 }
 let paramFile = '', paramScenarios = [];
@@ -862,7 +986,9 @@ async function applyParameterize() {
   } catch (e) { toast(e.message, 'err'); }
 }
 async function promoteRevision(f) {
-  const retire = confirm('Promote ' + f + ' as the next version (e.g. _v2)?\n\nOK = also retire the old version to .ta-profile/trash/ (recommended, so the scenarios do not run twice).\nCancel = keep both versions.');
+  let summary = '';
+  try { const d = (await api('revision/diff?file=' + encodeURIComponent(f))).diff; summary = diffSummary(d) + '\n' + diffLines(d) + '\n\n'; } catch (e) { /* confirm without the summary */ }
+  const retire = confirm(summary + 'Promote ' + f + ' as the next version (e.g. _v2)?\n\nOK = also retire the old version to .ta-profile/trash/ (recommended, so the scenarios do not run twice).\nCancel = keep both versions.');
   try {
     const j = await api('revision/promote', {method: 'POST', body: JSON.stringify({file: f, retire})});
     toast('New version: ' + j.written + (j.retired ? '\nRetired old version to: ' + j.retired : ''), 'ok');
@@ -905,13 +1031,16 @@ async function loadLearned() {
 }
 async function forget(btn) { await post('learned/forget', {category: btn.dataset.c, key: btn.dataset.k}); loadLearned(); }
 
+let recList = [];
 async function loadRecordings() {
   const j = await api('recordings');
+  recList = j.recordings;
+  $('recAfterList').innerHTML = j.recordings.map(r => '<option value="' + esc(r.slug) + '">').join('');
   const b = (cls, fn, slug, label) => '<button class="btn ' + cls + '" data-s="' + esc(slug) + '" onclick="' + fn + '(this.dataset.s)">' + label + '</button>';
   $('recordings').innerHTML = j.recordings.length
-    ? '<div class="reclist">' + j.recordings.map(r => '<div class="recrow"><div class="rname"><a href="#" title="Open this recording" data-s="' + esc(r.slug) + '" onclick="showSteps(this.dataset.s);return false">' + esc(r.slug) + '</a>' + (stampText(r) ? '<div class="hint" style="margin:2px 0 0;font-weight:400">' + esc(stampText(r)) + '</div>' : '') + '</div><div class="actions">'
+    ? '<div class="reclist">' + j.recordings.map(r => '<div class="recrow"><div class="rname"><a href="#" title="Open this recording" data-s="' + esc(r.slug) + '" onclick="showSteps(this.dataset.s);return false">' + esc(r.slug) + '</a>' + (r.requires && r.requires.length ? '<div class="hint" style="margin:2px 0 0;font-weight:400">starts after: ' + esc(r.requires.join(', ')) + '</div>' : '') + (stampText(r) ? '<div class="hint" style="margin:2px 0 0;font-weight:400">' + esc(stampText(r)) + '</div>' : '') + '</div><div class="actions">'
         + b('sm', 'showDraft', r.slug, 'Review draft &amp; test') + b('secondary sm', 'showSteps', r.slug, 'Steps')
-        + '<span class="sep"></span>' + b('secondary sm runone', 'continueRec', r.slug, 'Continue') + b('secondary sm', 'exportRec', r.slug, 'Export') + b('secondary sm', 'renameRec', r.slug, 'Rename') + b('danger sm', 'removeRec', r.slug, 'Remove')
+        + '<span class="sep"></span>' + b('secondary sm', 'gotoRunRec', r.slug, 'Run tests') + b('secondary sm', 'gotoProjectRec', r.slug, 'Project') + b('secondary sm', 'setupRec', r.slug, 'Setup') + b('secondary sm runone', 'continueRec', r.slug, 'Continue') + b('secondary sm', 'exportRec', r.slug, 'Export') + b('secondary sm', 'renameRec', r.slug, 'Rename') + b('danger sm', 'removeRec', r.slug, 'Remove')
         + '</div></div>').join('') + '</div>'
     : 'None yet.';
   applyListFilter('recFilter', 'recCount', '#recordings .recrow', 'recordings');
@@ -1026,6 +1155,7 @@ async function showSteps(slug) {
   paintSteps();
   loadBackups(slug);
   loadIssues(slug);
+  loadCachedAdvice(slug);
   setRecView(slug, 'steps');
   window.scrollTo({top: 0});
 }
@@ -1115,7 +1245,192 @@ function paintSteps() {
   $('rerecBtn').disabled = !stepFrom;
   ['delBtn', 'clrBtn', 'keyBtn'].forEach(id => $(id).disabled = !stepFrom);
   $('insBtn').disabled = !stepFrom || !!stepTo;
+  $('typeRBtn').disabled = !stepFrom;
+  ['dupABtn', 'dupBBtn'].forEach(id => $(id).disabled = !stepFrom);
+  $('typeABtn').disabled = !stepFrom || !!stepTo;
   ['capBBtn', 'capABtn', 'dynBtn', 'setBtn', 'ifBtn', 'exitBtn', 'msgBtn', 'pmsgBtn', 'secBtn'].forEach(id => $(id).disabled = !stepFrom || !!stepTo);
+}
+const FORMS_KEYS_HELP = 'Oracle Forms keys (type one, with + between parts):\n'
+  + 'Tab / Shift+Tab  next / previous field      Enter  accept or next\n'
+  + 'Ctrl+S  save      F4  close form     F5  clear field      Ctrl+F6  clear record\n'
+  + 'F7  enter query   Ctrl+F11  run query   F8  run query (in query mode)\n'
+  + 'F9  list of values   F6  clear block   F10  menu / commit   Ctrl+Up / Ctrl+Down  previous / next record\n'
+  + 'Up / Down  previous / next record   Page Down / Page Up  next / previous block page\n'
+  + 'Ctrl+E  edit field   Ctrl+K  key help   Escape  cancel   Delete / Backspace  erase\n'
+  + 'Ctrl+V or Cmd+V  paste: recorded as the pasted text.\n'
+  + 'Keys differ by Forms version and keyboard mapping: Ctrl+K in Forms lists the exact ones.';
+let adviceList = [];
+// Opens the GitHub page in a new tab. The tab is opened on the click itself (before the
+// request) so the browser's pop-up blocker allows it, then pointed at GitHub once the code is known.
+function ghOpenTab() { try { return window.open('about:blank', '_blank'); } catch (e) { return null; } }
+function ghGoTab(tab, j) {
+  try { navigator.clipboard.writeText(j.userCode); } catch (e) { /* copying is a convenience only */ }
+  if (tab && !tab.closed) { tab.location.href = j.url; return true; }
+  return false;
+}
+let advWhere = {cloud: false, where: 'Ollama'};
+function advHint() {
+  return advWhere.cloud
+    ? '<p class="hint"><b>Cloud:</b> rules run here; the extra suggestions come from ' + esc(advWhere.where) + '. The step list (secrets hidden, other values as recorded) is sent to GitHub.</p>'
+    : '<p class="hint">Rules always run here; Ollama, when on, only runs on this machine and sees the steps with secrets hidden.</p>';
+}
+function advKey(a) { return stepsSlug + '|' + a.id; }
+function ignoredAdvice() { try { return new Set(JSON.parse(localStorage.getItem('ignoredAdvice') || '[]')); } catch (e) { return new Set(); } }
+function toggleAdvIgnore(k) {
+  const set = ignoredAdvice(), key = advKey(adviceList[k]);
+  if (set.has(key)) set.delete(key); else set.add(key);
+  localStorage.setItem('ignoredAdvice', JSON.stringify([...set]));
+  const kept = adviceKeep();
+  adviceRender(advStatusText); adviceRestore(kept);
+}
+function adviceKeep() { const kept = {}; adviceList.forEach((a, k) => { if ($('adv' + k)) kept[a.id] = {on: $('adv' + k).checked, val: $('advIn' + k) ? $('advIn' + k).value : ''}; }); return kept; }
+function adviceRestore(kept) { adviceList.forEach((a, k) => { const o = kept[a.id]; if (o && $('adv' + k)) { $('adv' + k).checked = o.on; if ($('advIn' + k)) $('advIn' + k).value = o.val; } }); }
+let advStatusText = '', showAdvIgnored = false, advCached = false, advDeleted = 0;
+async function deleteAdvice(k) {
+  const a = k === null ? null : adviceList[k];
+  const n = adviceList.length;
+  if (!confirm(a ? 'Delete this suggestion?\n\nIt is removed on the server for good and does not change the recording.' : 'Delete all ' + n + ' suggestions shown?\n\nThey are removed on the server for good and the recording is not changed. "Restore deleted" brings the rule ones back; the model ones come back with "Ask the model again".')) return;
+  try { await api('record/advice/delete', {method: 'POST', body: JSON.stringify({slug: stepsSlug, id: a ? a.id : null})}); } catch (e) { toast(e.message, 'err'); return; }
+  const kept = adviceKeep();
+  adviceList = a ? adviceList.filter(x => x.id !== a.id) : [];
+  advDeleted += a ? (a.source === 'rule' ? 1 : 0) : n;
+  adviceRender(advStatusText); adviceRestore(kept);
+}
+async function restoreDeleted() {
+  try { await api('record/advice/restore-deleted', {method: 'POST', body: JSON.stringify({slug: stepsSlug})}); } catch (e) { toast(e.message, 'err'); return; }
+  const r = await api('record/advice?slug=' + encodeURIComponent(stepsSlug) + '&part=rules');
+  const have = new Set(adviceList.map(x => x.id));
+  adviceList = adviceList.concat(r.suggestions.filter(x => !have.has(x.id))).sort((x, y) => x.step - y.step);
+  advDeleted = 0;
+  adviceRender(advStatusText);
+}
+function adviceTable(list, offset) {
+  const ign = ignoredAdvice();
+  return list.map((a, i) => { const k = i + offset, off = ign.has(advKey(a)); if (off && !showAdvIgnored) return ''; return '<tr' + (off ? ' style="opacity:.5"' : '') + '><td style="width:24px">' + (off ? '' : '<input type="checkbox" id="adv' + k + '">') + '</td><td><b>' + esc(a.title) + '</b>'
+    + (a.source === 'ai' ? ' <span class="hint">(from the model)</span>' : '') + '<br><span class="hint">Scope: ' + (a.op === 'delete' ? 'removes step ' + a.step : 'adds one step after step ' + a.step) + '. No other step is touched.</span><br>'
+    + esc(a.reason) + (a.prompt && !off ? '<br><input id="advIn' + k + '" placeholder="' + esc(a.prompt) + '" style="width:60%">' : '') + '</td><td style="white-space:nowrap;vertical-align:top"><button class="iconbtn" style="display:inline-grid" title="' + (off ? 'Restore: show this suggestion again' : 'Ignore: this is fine, stop suggesting it') + '" aria-label="' + (off ? 'Restore' : 'Ignore') + '" onclick="toggleAdvIgnore(' + k + ')"><svg class="i" viewBox="0 0 24 24">' + (off ? ISS_UNDO : ISS_HIDE) + '</svg></button>'
+    + ' <button class="btn secondary sm" title="Delete this suggestion on the server. It does not change the recording." onclick="deleteAdvice(' + k + ')">Delete</button>' + '</td></tr>'; }).join('');
+}
+function adviceRender(status) {
+  advStatusText = status;
+  const ign = ignoredAdvice(), hidden = adviceList.filter(a => ign.has(advKey(a))).length, n = adviceList.length - hidden;
+  $('advice').innerHTML = '<details open class="stepsview"><summary><b>Helper: ' + n + ' suggestion' + (n === 1 ? '' : 's') + '</b></summary>' + advHint()
+    + '<p class="hint" id="advStatus">' + status + '</p>'
+    + (hidden ? '<button class="btn secondary sm" onclick="showAdvIgnored=!showAdvIgnored;const k=adviceKeep();adviceRender(advStatusText);adviceRestore(k)">' + (showAdvIgnored ? 'Hide' : 'Show') + ' ignored (' + hidden + ')</button>' : '')
+    + (adviceList.length ? '<table>' + adviceTable(adviceList, 0) + '</table>' : '<p class="hint">Nothing to add so far.</p>')
+    + '<div class="stepbar"><button class="btn secondary sm" onclick="adviceStep(\'preview\')">Preview selected</button> <button class="btn sm" onclick="adviceStep(\'apply\')">Apply selected</button> ' + (adviceList.length ? '<button class="btn secondary sm" title="Delete every suggestion shown, on the server. The recording is not changed." onclick="deleteAdvice(null)">Delete all</button> ' : '') + (advDeleted ? '<button class="btn secondary sm" title="Bring back the deleted rule suggestions" onclick="restoreDeleted()">Restore deleted (' + advDeleted + ')</button> ' : '') + '<button class="btn secondary sm" title="Ask the model again (the last answer is kept until the steps change)" onclick="reviewSteps(true)">Ask the model again</button> <span id="advMsg" class="hint"></span></div>'
+    + '<div id="advPreview"></div></details>';
+}
+// Same arithmetic as the server (StepAdvisor.mapStep): steps added before a step push it down, a deleted step pulls it up.
+function mapStep(step, changes) {
+  let n = step;
+  for (const c of changes) {
+    if (c.op === 'delete') { if (c.step === step) return -1; if (c.step < step) n--; }
+    else if (c.step <= step) n++;
+  }
+  return n;
+}
+// Ignored suggestions are remembered by id (op:step), so they follow their step after changes are applied.
+function shiftIgnored(slug, changes) {
+  const set = ignoredAdvice(), out = new Set();
+  set.forEach(key => {
+    const m = /^(.*)\|([a-z-]+):(\d+)$/.exec(key);
+    if (!m || m[1] !== slug) { out.add(key); return; }
+    if (changes.some(c => c.op === m[2] && c.step === +m[3])) return; // applied: nothing left to ignore
+    const now = mapStep(+m[3], changes);
+    if (now > 0) out.add(slug + '|' + m[2] + ':' + now);
+  });
+  localStorage.setItem('ignoredAdvice', JSON.stringify([...out]));
+}
+let adviceRun = 0;
+// On opening a recording, show the saved helper answer (if the steps are unchanged) so the model is not asked twice.
+async function loadCachedAdvice(slug) {
+  $('advice').innerHTML = ''; adviceList = []; advCached = false;
+  try {
+    const q = 'record/advice?slug=' + encodeURIComponent(slug) + '&part=';
+    const m = await api(q + 'cached');
+    if (slug !== stepsSlug || !m.cached) return;
+    const r = await api(q + 'rules');
+    if (slug !== stepsSlug) return;
+    advDeleted = r.deleted || 0;
+    adviceList = r.suggestions.concat(m.suggestions).sort((x, y) => x.step - y.step);
+    advWhere = {cloud: !!m.cloud, where: m.where}; advCached = true;
+    adviceRender(esc(m.where || 'Model') + ': ' + esc(m.ai) + '. Saved answer from ' + esc((m.savedAt || '').replace('T', ' ').slice(0, 16)) + ' (same steps; press "Ask the model again" for a new one).');
+  } catch (e) { /* no saved answer: the button still works */ }
+}
+async function reviewSteps(fresh) {
+  if (fresh !== true) fresh = false;
+  if (fresh) {
+    if (!confirm('Ask the model again?\n\nEvery saved model suggestion for this recording (Ollama and GitHub Copilot) is discarded, together with your ticks, typed names and Ignore marks on them. Rule suggestions and their Ignore marks stay. The recording is not changed.')) return;
+    const set = ignoredAdvice();
+    adviceList.filter(a => a.source === 'ai').forEach(a => set.delete(advKey(a)));
+    localStorage.setItem('ignoredAdvice', JSON.stringify([...set]));
+    adviceList = adviceList.filter(a => a.source !== 'ai'); advCached = false;
+  }
+  const run = ++adviceRun;
+  const btn = document.querySelector('button[onclick="reviewSteps()"]');
+  const label = btn.textContent;
+  btn.disabled = true;
+  const t0 = Date.now();
+  let phase = 'Checking the steps with the rules...';
+  const tick = setInterval(() => { btn.textContent = 'Working... ' + Math.round((Date.now() - t0) / 1000) + 's';
+    const st = $('advStatus'); if (st && phase.startsWith('Asking')) st.innerHTML = '<span class="spinner"></span> ' + phase + ' ' + Math.round((Date.now() - t0) / 1000) + 's'; }, 500);
+  $('advice').innerHTML = '<p class="hint">' + phase + '</p>';
+  try {
+    const q = 'record/advice?slug=' + encodeURIComponent(stepsSlug) + '&part=';
+    const r = await api(q + 'rules');
+    if (run !== adviceRun) return;
+    adviceList = r.suggestions; advCached = false; advDeleted = r.deleted || 0;
+    advWhere = {cloud: !!r.cloud, where: r.where};
+    if (r.ai === 'on') {
+      phase = 'Asking the ' + (advWhere.where || 'model') + ': first it summarises the flow, then it suggests (this can take a while; the rule suggestions below can be used now)...';
+      adviceRender('<span class="spinner"></span> ' + phase);
+      const m = await api(q + 'model' + (fresh ? '&fresh=1' : ''));
+      if (run !== adviceRun) return;
+      const kept = {};
+      Object.assign(kept, adviceKeep());
+      advCached = String(m.ai).startsWith('on'); // the server saves every model answer
+      adviceList = adviceList.concat(m.suggestions).sort((x, y) => x.step - y.step);
+      adviceRender(esc(m.where || 'Model') + ': ' + esc(m.ai) + (m.cached ? '. Saved answer from ' + esc((m.savedAt || '').replace('T', ' ').slice(0, 16)) + ' (same steps; press "Ask the model again" for a new one).' : '. Done in ' + Math.round((Date.now() - t0) / 1000) + 's.')
+        + (m.summary ? '<details><summary>How the model understood the flow</summary><pre style="white-space:pre-wrap">' + esc(m.summary) + '</pre></details>' : ''));
+      adviceRestore(kept);
+    } else {
+      adviceRender('Rules done. ' + esc(r.where || 'Model') + ': ' + esc(r.ai) + '.');
+    }
+  } catch (e) {
+    $('advice').innerHTML = '';
+    toast(e.message, 'err');
+    try {
+      const g = await api('copilot/state');
+      if (g.selected && !g.signedIn) {
+        $('advice').innerHTML = '<p class="hint">GitHub Copilot is the chosen provider but you are not signed in. Open the AI page and use "Sign in with GitHub".</p>';
+      }
+    } catch (e2) { /* state not available */ }
+  }
+  finally { clearInterval(tick); btn.disabled = false; btn.textContent = label; }
+}
+function adviceChanges() {
+  const out = [];
+  adviceList.forEach((a, k) => { if ($('adv' + k) && $('adv' + k).checked) out.push({step: a.step, op: a.op, input: a.prompt ? ($('advIn' + k).value || '').trim() : ''}); });
+  return out;
+}
+async function adviceStep(what) {
+  const changes = adviceChanges();
+  if (!changes.length) { toast('Tick at least one suggestion.', 'err'); return; }
+  const missing = changes.find(c => c.op === 'type-after' && !c.input);
+  if (missing) { toast('Type the value for the suggestion after step ' + missing.step + ', or untick it.', 'err'); return; }
+  if (what === 'apply' && !confirm('Apply ' + changes.length + ' change' + (changes.length === 1 ? '' : 's') + ' to ' + stepsSlug + '?\n\nThe previous version is kept; use "Restore this version" to undo.')) return;
+  try {
+    const j = await api('record/advice/' + what, {method: 'POST', body: JSON.stringify({slug: stepsSlug, changes})});
+    if (what === 'preview') {
+      $('advPreview').innerHTML = '<pre style="font:12px var(--mono)">' + j.lines.map(l => '<span style="display:block;' + (l.kind === 'add' ? 'background:rgba(60,180,90,.18)' : l.kind === 'del' ? 'background:rgba(220,70,70,.18)' : 'opacity:.6') + '">' + (l.kind === 'add' ? '+ ' : l.kind === 'del' ? '- ' : '  ') + esc(l.text) + '</span>').join('') + '</pre>';
+    } else {
+      toast('Applied ' + j.applied + ' change(s). The draft is rebuilt; the old version is under "Earlier versions".', 'ok');
+      shiftIgnored(stepsSlug, j.changes);
+      $('advice').innerHTML = '';
+      showSteps(stepsSlug);
+    }
+  } catch (e) { toast(e.message, 'err'); }
 }
 async function editSteps(op, key) {
   const to = stepTo || stepFrom, label = stepFrom === to ? 'step ' + stepFrom : 'steps ' + stepFrom + '-' + to;
@@ -1158,8 +1473,14 @@ async function editSteps(op, key) {
       if (!/^is (not )?empty$/.test(o.trim())) { val = prompt('Compare with (a value or another {variable}):'); if (!val) return; }
       key = kind + '|' + v.trim() + '|' + o.trim() + '|' + val.trim();
     }
-  } else if (op !== 'delete' && !key) {
-    key = prompt((op === 'insert' ? 'Key to press after ' : 'Key that replaces ') + label + ' (Forms only), e.g. F5, F6, F11, Ctrl+S, Tab:');
+  } else if (op === 'type-after' || op === 'type-replace') {
+    const field = prompt('Field to type into, as shown on screen, e.g. Item.\n\nLeave it empty to use the field of the selected step (' + label + ').', '');
+    if (field === null) return;
+    const v = prompt('Value to type. It can also be a date or a variable: today+1, {requisition_number}.\n\nSecret fields are refused: set those in the configuration.');
+    if (!v) return;
+    key = field.trim() + '|' + v;
+  } else if (op !== 'delete' && op !== 'duplicate-above' && op !== 'duplicate-below' && !key) {
+    key = prompt(FORMS_KEYS_HELP + '\n\n' + (op === 'insert' ? 'Key to press after ' : 'Key that replaces ') + label + ' (Forms only), e.g. F5, F6, F11, Ctrl+S, Tab:');
     if (!key) return;
   }
   if (op === 'delete' && !confirm('Delete ' + label + ' from ' + stepsSlug + '?\n\nThe previous version is kept; use "Restore this version" to undo.')) return;
@@ -1295,26 +1616,100 @@ async function removeConnection(id) {
   catch (e) { toast(e.message, 'err'); }
 }
 
-async function loadAi(userRefresh) {
+let aiSaved = null, aiLists = {ollama: null, copilot: null};
+function aiFillSelect(id, names, current) {
+  const list = names.slice();
+  if (current && !list.includes(current)) list.unshift(current);
+  $(id).innerHTML = list.map(n => `<option${n === current ? ' selected' : ''}>${esc(n)}</option>`).join('');
+}
+/** Shows the saved values in every field, for the provider now chosen: unsaved edits are dropped. */
+function aiShow(provider) {
+  const a = aiSaved;
+  $('aiProvider').value = provider;
+  $('aiOllamaBox').style.display = provider === 'ollama' ? '' : 'none';
+  $('aiCopilotBox').style.display = provider === 'copilot' ? '' : 'none';
+  $('aiVisionBox').style.display = provider === 'off' ? 'none' : '';
+  $('aiProviderHint').textContent = provider === 'off' ? 'No AI is used. The rule-based helper and diagnosis still work.'
+    : provider === 'ollama' ? 'Runs on this computer. Nothing leaves it.' : 'Runs on GitHub. What is asked leaves this computer.';
+  $('aiUrl').value = a.url;
+  $('aiVisionOn').checked = !!a.visionEnabled;
+  const o = aiLists.ollama || {models: [], visionModels: []};
+  aiFillSelect('aiModel', o.models, a.model);
+  aiFillSelect('aiVisionModel', o.visionModels.length ? o.visionModels : o.models, a.visionModel);
+  const cp = aiLists.copilot || {models: [], visionModels: []};
+  aiFillSelect('cpModel', cp.models, a.copilotModel);
+  aiFillSelect('cpVisionModel', cp.visionModels.length ? cp.visionModels : cp.models, a.copilotVisionModel);
+  $('cpModelsMsg').textContent = cp.message || '';
+  $('aiOllamaMsg').textContent = o.message || '';
+  $('aiMsg').textContent = '';
+}
+async function aiProviderChanged() {
+  const provider = $('aiProvider').value;
+  aiShow(provider);
+  if (provider === 'copilot') { copilotRefresh(); if (!aiLists.copilot) await aiRefreshModels(); }
+}
+async function aiRefreshModels() {
+  const provider = $('aiProvider').value;
   try {
-    const a = await api('ai/models');
-    $('aiOn').checked = a.enabled; if (!userRefresh || !$('aiUrl').value) $('aiUrl').value = a.url;
-    const names = a.models.slice();
-    if (a.model && !names.includes(a.model)) names.unshift(a.model);
-    $('aiModel').innerHTML = names.map(n => `<option${n === a.model ? ' selected' : ''}>${esc(n)}</option>`).join('');
-    $('aiVisionOn').checked = !!a.visionEnabled;
-    const vnames = (a.visionModels && a.visionModels.length ? a.visionModels : a.models).slice();
-    if (a.visionModel && !vnames.includes(a.visionModel)) vnames.unshift(a.visionModel);
-    $('aiVisionModel').innerHTML = vnames.map(n => `<option${n === a.visionModel ? ' selected' : ''}>${esc(n)}</option>`).join('');
-    $('aiMsg').textContent = a.message;
+    if (provider === 'ollama') {
+      if ($('aiUrl').value.trim() !== aiSaved.url) { toast('Save the address first; the models come from the saved Ollama address.', 'err'); return; }
+      aiLists.ollama = await api('ai/models');
+    } else if (provider === 'copilot') {
+      aiLists.copilot = await api('ai/copilot/models');
+    }
+    aiShow(provider);
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function loadAi() {
+  try {
+    aiSaved = await api('ai/models');
+    aiLists.ollama = aiSaved;
+    aiLists.copilot = null;
+    aiShow(['ollama', 'copilot'].includes(aiSaved.provider) ? aiSaved.provider : 'off');
+    if (aiSaved.provider === 'copilot') { copilotRefresh(); aiRefreshModels(); }
   } catch (e) { $('aiMsg').textContent = e.message; }
 }
-async function saveAi() {
-  const values = {'ai.enabled': String($('aiOn').checked), 'ai.ollama.url': $('aiUrl').value.trim(), 'ai.model': $('aiModel').value,
-    'ai.vision.enabled': String($('aiVisionOn').checked), 'ai.vision.model': $('aiVisionModel').value};
+async function copilotRefresh() {
+  try {
+    const g = await api('copilot/state');
+    $('cpState').textContent = g.signedIn ? 'Signed in to GitHub Copilot' + (g.login ? ' as ' + g.login : '') + '.' : (g.message || 'Not signed in to GitHub Copilot.');
+  } catch (e) { $('cpState').textContent = e.message; }
+}
+async function copilotSignIn() {
+  const tab = ghOpenTab(); // opened on the click so the pop-up blocker allows it
+  const box = $('cpBox');
+  box.textContent = 'Starting Copilot...';
+  try {
+    const j = await api('copilot/login', {method: 'POST', body: '{}'});
+    const opened = ghGoTab(tab, j);
+    box.innerHTML = (opened ? 'GitHub opened in a new tab; the code is copied. ' : 'Your browser blocked the new tab. ') + 'Open <a href="' + esc(j.url) + '" target="_blank" rel="noopener">' + esc(j.url) + '</a> and enter the code <b style="font-size:1.2em">' + esc(j.userCode) + '</b>. <span class="spinner"></span> waiting...';
+    const stop = Date.now() + j.expiresIn * 1000;
+    while (Date.now() < stop) {
+      await new Promise(r => setTimeout(r, 3000));
+      const p = await api('copilot/login/poll');
+      if (p.state === 'done') { box.textContent = 'Signed in.'; copilotRefresh(); aiLists.copilot = null; aiRefreshModels(); return; }
+      if (p.state !== 'pending') { box.textContent = p.message || 'The sign-in stopped.'; return; }
+    }
+    box.textContent = 'The code expired. Start again.';
+  } catch (e) { if (tab && !tab.closed) tab.close(); box.textContent = e.message; toast(e.message, 'err'); }
+}
+async function copilotSignOut() {
+  try { await api('copilot/logout', {method: 'POST', body: '{}'}); } catch (e) { toast(e.message, 'err'); }
+  $('cpBox').textContent = ''; aiLists.copilot = null; copilotRefresh(); aiRefreshModels();
+}
+async function saveAi(quiet) {
+  const p = $('aiProvider').value;
+  const values = {'ai.enabled': String(p !== 'off'), 'ai.vision.enabled': String($('aiVisionOn').checked)};
+  if (p === 'ollama') {
+    Object.assign(values, {'ai.provider': 'ollama', 'ai.ollama.url': $('aiUrl').value.trim(), 'ai.model': $('aiModel').value, 'ai.vision.model': $('aiVisionModel').value});
+  } else if (p === 'copilot') {
+    Object.assign(values, {'ai.provider': 'copilot', 'ai.copilot.model': $('cpModel').value, 'ai.copilot.vision.model': $('cpVisionModel').value});
+  }
   try {
     await api('config', {method: 'POST', body: JSON.stringify({values})});
-    toast('Local AI settings saved', 'ok'); loadAi(); loadConfig();
+    if (!quiet) toast('AI settings saved', 'ok');
+    loadConfig();
+    await loadAi();
   } catch (e) { $('aiMsg').textContent = e.message; toast(e.message, 'err'); }
 }
 
@@ -1341,7 +1736,7 @@ function renderConfig() {
   const f = ($('cfgFilter').value || '').toLowerCase();
   const roots = {general: $('cfgList'), web: $('cfgWebList'), forms: $('cfgFormsList'), report: $('cfgReportList'), ai: $('cfgAiList')};
   Object.values(roots).forEach(r => r.textContent = '');
-  const root = roots.general, onCard = ['ai.enabled', 'ai.ollama.url', 'ai.model', 'ai.vision.enabled', 'ai.vision.model'];
+  const root = roots.general, onCard = ['ai.enabled', 'ai.ollama.url', 'ai.model', 'ai.vision.enabled', 'ai.vision.model', 'ai.provider', 'ai.copilot.model', 'ai.copilot.vision.model'];
   const catOf = g => /browser/i.test(g) ? 'web' : /healing|vision model/i.test(g) ? 'ai' : /forms|sikuli|navigation|reuse|organizations/i.test(g) ? 'forms' : /audit|reporting/i.test(g) ? 'report' : 'general';
   let group = null, gi = 0, grid = null;
   const nav = $('cfgNav'); nav.textContent = '';
@@ -1349,7 +1744,7 @@ function renderConfig() {
   const addLink = (label, id, full) => { const a = document.createElement('a'); a.href = '#'; a.textContent = label; if (full) a.title = full; a.dataset.target = id; nav.appendChild(a); };
   let box = null;
   for (const it of cfgItems) {
-    if (it.key.startsWith('app.') || onCard.includes(it.key)) continue; // managed on the Connections and Local AI pages
+    if (it.key.startsWith('app.') || onCard.includes(it.key)) continue; // managed on the Connections and AI pages
     if (f && !(it.key + ' ' + it.description + ' ' + it.group).toLowerCase().includes(f)) continue;
     if (it.group !== group) { group = it.group; box = document.createElement('div'); box.className = 'card cfgGroup'; box.id = 'cfgGroup' + (gi++); const h = document.createElement('h2'); h.textContent = group; box.appendChild(h); grid = document.createElement('div'); grid.className = 'cfgGrid'; box.appendChild(grid); roots[catOf(group)].appendChild(box); const bar = document.createElement('p'), sb = document.createElement('button'), msg = document.createElement('span'); sb.type = 'button'; sb.className = 'btn'; sb.textContent = 'Save'; msg.className = 'hint'; msg.style.marginLeft = '10px'; const myKeys = []; sb.onclick = () => saveConfig(myKeys, msg); bar.append(sb, msg); box.appendChild(bar); box.keys = myKeys; if (catOf(group) === 'general') addLink(shortName(group), box.id, group); }
     const cur = it.key in cfgEdits ? cfgEdits[it.key] : (it.overridden ? it.override : it.default);
@@ -1433,7 +1828,7 @@ function applyProjFilter() {
   $('projCount').textContent = total ? (q ? shown + ' of ' + total + ' features' : total + ' features') : '';
 }
 $('projFilter').addEventListener('input', applyProjFilter);
-const LOG_TABS = ['run', 'record', 'discover'];
+const LOG_TABS = ['run', 'record', 'discover', 'report'];
 function syncLogPanel() { const s = document.querySelector('section.active'); document.body.classList.toggle('no-log', !(s && LOG_TABS.includes(s.id))); }
 const LAYOUT_KEY = 'ta-layout';
 function applyLayout(l) {
@@ -1548,7 +1943,7 @@ $('copyLog').addEventListener('click', async () => {
     swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>'
   };
   const RULES = [[/^quit/, 'power'], [/^stop/, 'stop'], [/^(start recording)/, 'rec'], [/^start discovery/, 'search'], [/^(run|start)/, 'play'],
-    [/^(remove|delete|discard|forget)/, 'trash'], [/^open in/, 'ext'], [/^(copied|add status bar|add the check)/, 'check'], [/^copy/, 'copy'],
+    [/^(remove|delete|discard|forget)/, 'trash'], [/^open in/, 'ext'], [/^(copied|add status bar|add the check)/, 'check'], [/^(copy|duplicate)/, 'copy'],
     [/^expand/, 'expand'], [/^shrink/, 'shrink'], [/^wrap/, 'wrap'], [/^key events/, 'list'], [/^full log/, 'file'],
     [/^(save|apply)/, 'save'], [/^close/, 'close'], [/^edit/, 'edit'], [/^(revise|refresh|reset|re-record)/, 'redo'],
     [/^restore/, 'undo'], [/^parameterize/, 'sliders'], [/^(promote)/, 'up'], [/^(add|insert)/, 'plus'], [/^replace/, 'swap'],

@@ -84,4 +84,16 @@ public class FormsSnapshotTest {
         assertFalse(FormsSnapshot.rowHasCode(lov.rows("Organizations").get(2), "D1")); // D10 is not D1
         assertFalse(lov.selectedRow("Nope").isPresent());
     }
+
+    @Test
+    public void elementAtIgnoresFieldsOfWindowsHiddenBehindTheFrontOne() {
+        String[] front = {"WINDOW", "Shipments", "Shipments", "", "30", "100", "800", "450", "true", "false", "x", ""};
+        String[] back = {"WINDOW", "Orders", "Orders", "", "0", "80", "1100", "680", "true", "false", "x", ""};
+        String[] hidden = {"FIELD", "Orders", "Category Required", "", "500", "520", "200", "40", "true", "false", "x", ""};
+        String[] button = {"BUTTON", "Shipments", "Receiving Controls", "", "300", "500", "200", "30", "true", "false", "x", ""};
+        FormsSnapshot snap = FormsSnapshot.parse(List.of(String.join("\t", front), String.join("\t", back),
+                String.join("\t", hidden), String.join("\t", button)));
+        assertEquals("Receiving Controls", snap.elementAt(400, 510).orElseThrow().label());
+        assertTrue(snap.elementAt(510, 530).isEmpty()); // inside Shipments, on no control: not the hidden field
+    }
 }

@@ -123,6 +123,7 @@ final class ClickNamer {
             }
             ClickTrace.record("agent", label);
             ClickTrace.recorded(rel[0], rel[1], "agent");
+            com.centroid.testautomation.core.Decisions.recordForms("agent", label, "the Forms agent reports a named control under the click at (" + rel[0] + "," + rel[1] + ")");
             LOG.info("Forms click at ({},{}) named '{}' by the Forms agent ({} in '{}')", rel[0], rel[1], label,
                     el.kind().toLowerCase(java.util.Locale.ROOT), el.window());
             return new RecordedEvent(click.ts(), click.source(), click.type(), click.kind(), click.window(), label,
@@ -151,7 +152,7 @@ final class ClickNamer {
     }
 
     /**
-     * Asks the local vision model (when {@code ai.vision.enabled}) what is at the click. The picture is a wide crop so
+     * Asks the vision model (Ollama or GitHub Copilot) (when {@code ai.vision.enabled}) what is at the click. The picture is a wide crop so
      * the model sees the neighbouring tabs, prompts and window frame; its answer is checked like an OCR label.
      */
     static RecordedEvent nameByVision(RecordedEvent click, BufferedImage img, int[] window, double scale) {
@@ -177,7 +178,8 @@ final class ClickNamer {
         }
         ClickTrace.record("vision", label);
             ClickTrace.recorded(rel[0], rel[1], "vision");
-            LOG.info("Forms click at ({},{}) named '{}' by the local vision model", rel[0], rel[1], label);
+            com.centroid.testautomation.core.Decisions.recordForms("vision", "click at (" + rel[0] + "," + rel[1] + ")", "no agent control or OCR text under the click; the vision model named it");
+            LOG.info("Forms click at ({},{}) named '{}' by the {} vision model", rel[0], rel[1], label, com.centroid.testautomation.core.ai.AiProviders.displayName());
         return new RecordedEvent(click.ts(), click.source(), click.type(), click.kind(), click.window(), label,
                 click.value(), click.locator(), click.shot());
     }
@@ -222,7 +224,7 @@ final class ClickNamer {
     /** True for a Forms click the agent could not name and that carries a position. */
     static boolean needsName(RecordedEvent e) {
         return RecordedEvent.FORMS.equals(e.source()) && "CLICK".equals(e.type()) && e.label().isBlank()
-                && !e.isSecret() && position(e.locator()) != null;
+                && e.value().isBlank() && !"SCROLLBAR".equals(e.kind()) && !e.isSecret() && position(e.locator()) != null;
     }
 
     /** {@code {x, y}} recorded relative to the main Forms window, or null. */
@@ -299,6 +301,7 @@ final class ClickNamer {
             }
             ClickTrace.record("OCR", label);
             ClickTrace.recorded(rel[0], rel[1], "OCR");
+            com.centroid.testautomation.core.Decisions.recordForms("ocr", "click at (" + rel[0] + "," + rel[1] + ")", "the agent has no accessible name here (menus, tabs and icons); OCR read the word under the pointer in the frame taken before the click");
             LOG.info("Forms click at ({},{}) named '{}' by OCR", rel[0], rel[1], label);
             return new RecordedEvent(click.ts(), click.source(), click.type(), click.kind(), click.window(), label,
                     click.value(), click.locator(), click.shot());

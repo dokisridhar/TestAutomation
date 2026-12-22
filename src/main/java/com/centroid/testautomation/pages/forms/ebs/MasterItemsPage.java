@@ -39,16 +39,16 @@ public class MasterItemsPage extends BaseFormsPage {
 
     /** Picks the organization in the Organizations window, using the recorded clicks around the typed value. */
     public void selectOrganization(String organization) {
-        recorded.clickAtPosition(59, 246);
+        recorded.clickAtPosition(config.getInt("master.items.org.first.x", 59), config.getInt("master.items.org.first.y", 246));
         recorded.enter(ORGANIZATIONS_WINDOW, ORGANIZATION_FIELD, organization);
-        recorded.clickAtPosition(142, 451);
+        recorded.clickAtPosition(config.getInt("master.items.org.ok.x", 142), config.getInt("master.items.org.ok.y", 451));
     }
 
     /** Enter Query mode, type the item and run the query (F11 / Ctrl+F11 or the recorded menu clicks). */
     public void queryItem(String item) {
-        recorded.chooseMenu("View > Query By Example > Enter", "91,43;147,162;241,162", "F11");
+        recorded.chooseMenu("View > Query By Example > Enter", config.get("master.items.menu.enter.positions", ""), "F11");
         recorded.enter(ITEM_WINDOW, ITEM_FIELD, item);
-        recorded.chooseMenu("View > Query By Example > Run", "91,43;147,162;240,188", "Ctrl+F11");
+        recorded.chooseMenu("View > Query By Example > Run", config.get("master.items.menu.run.positions", ""), "Ctrl+F11");
     }
 
     /**

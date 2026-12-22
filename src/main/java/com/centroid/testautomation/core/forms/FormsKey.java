@@ -33,11 +33,20 @@ public enum FormsKey {
         this.modifier = modifier;
     }
 
+    /** Key for this action. {@code forms.key.<name>} (for example {@code forms.key.save=Ctrl+S}) overrides the Oracle default. */
     public String key() {
-        return key;
+        var o = override();
+        return o != null ? o.key() : key;
     }
 
     public String modifier() {
-        return modifier;
+        var o = override();
+        return o != null ? (o.modifier().isEmpty() ? null : o.modifier()) : modifier;
+    }
+
+    private KeyNames.Parsed override() {
+        String v = com.centroid.testautomation.core.config.ConfigManager.getInstance()
+                .get("forms.key." + name().toLowerCase(java.util.Locale.ROOT), "");
+        return v.isBlank() ? null : KeyNames.parse(v);
     }
 }

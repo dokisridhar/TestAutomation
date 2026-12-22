@@ -112,6 +112,61 @@ public final class RecordingOverlay implements AutoCloseable {
         return answer[0];
     }
 
+    /** Lets the person pick one of {@code options} in an always-on-top dialog; returns its index, or -1 when cancelled. */
+    public int askChoice(String message, java.util.List<String> options) {
+        if (GraphicsEnvironment.isHeadless() || window == null || options.isEmpty()) {
+            return -1;
+        }
+        int[] picked = {-1};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JComboBox<String> box = new javax.swing.JComboBox<>(options.toArray(new String[0]));
+                javax.swing.JOptionPane pane = new javax.swing.JOptionPane(new Object[] {message, box},
+                        javax.swing.JOptionPane.QUESTION_MESSAGE, javax.swing.JOptionPane.OK_CANCEL_OPTION);
+                javax.swing.JDialog dialog = pane.createDialog(null, "Capture value");
+                dialog.setAlwaysOnTop(true);
+                dialog.setVisible(true);
+                if (pane.getValue() instanceof Integer i && i == javax.swing.JOptionPane.OK_OPTION) {
+                    picked[0] = box.getSelectedIndex();
+                }
+            });
+        } catch (Exception e) {
+            LOG.debug("Choice prompt failed: {}", e.toString());
+        }
+        return picked[0];
+    }
+
+    /**
+     * Asks whether the field shown is the one to capture. Returns 0 for yes, 1 for "choose another field" (only offered
+     * when {@code canChoose}) and -1 when cancelled. Without a display the answer is yes.
+     */
+    public int confirmField(String message, boolean canChoose) {
+        if (GraphicsEnvironment.isHeadless() || window == null) {
+            return 0;
+        }
+        int[] result = {-1};
+        String[] buttons = canChoose ? new String[] {"Yes, capture this", "Choose another field...", "Cancel"}
+                : new String[] {"Yes, capture this", "Cancel"};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JOptionPane pane = new javax.swing.JOptionPane(message, javax.swing.JOptionPane.QUESTION_MESSAGE,
+                        javax.swing.JOptionPane.DEFAULT_OPTION, null, buttons, buttons[0]);
+                javax.swing.JDialog dialog = pane.createDialog(null, "Capture value");
+                dialog.setAlwaysOnTop(true);
+                dialog.setVisible(true);
+                Object v = pane.getValue();
+                if (buttons[0].equals(v)) {
+                    result[0] = 0;
+                } else if (canChoose && buttons[1].equals(v)) {
+                    result[0] = 1;
+                }
+            });
+        } catch (Exception e) {
+            LOG.debug("Confirm prompt failed: {}", e.toString());
+        }
+        return result[0];
+    }
+
     /** Tells the person something in an always-on-top dialog (used when a capture finds nothing to read). */
     public void tell(String message) {
         if (GraphicsEnvironment.isHeadless() || window == null) {

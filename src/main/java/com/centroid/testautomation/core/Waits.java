@@ -25,11 +25,14 @@ public final class Waits {
         long pollMillis = Math.max(1, pollInterval.toMillis());
         Throwable last = null;
         while (true) {
+            RunStopSignal.check(); // Stop pressed on the badge: leave the wait now, do not poll until the timeout
             try {
                 T value = condition.get();
                 if (value != null && !Boolean.FALSE.equals(value)) {
                     return value;
                 }
+            } catch (RunStopSignal.StoppedByUserException e) {
+                throw e;
             } catch (RuntimeException e) {
                 last = e;
             }

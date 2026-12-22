@@ -18,7 +18,7 @@ import java.util.function.Function;
 
 /**
  * Healing analysis: rule-based first, then, only if {@code ai.enabled=true} and the rules are not confident, a local
- * LLM explanation. LLM output is a suggestion: it is never auto-healable and never changes an assertion. If Ollama is
+ * LLM explanation. LLM output is a suggestion: it is never auto-healable and never changes an assertion. If the AI provider is
  * off, unreachable or answers nonsense, the rule-based diagnosis is returned unchanged.
  */
 public final class FailureAnalyst {
@@ -60,19 +60,20 @@ public final class FailureAnalyst {
     }
 
     private static FailureAnalyst create() {
-        AiSettings s;
         try {
-            s = AiSettings.fromConfig();
+            Optional<ChatJson> chosen = AiProviders.text();
+            if (chosen.isEmpty()) {
+                return new FailureAnalyst(null, "", 0);
+            }
+            ChatJson client = chosen.get();
+            LOG.info("Healing analysis may use {}", client.label());
+            String source = client instanceof CopilotChatClient cp ? "copilot:" + cp.model() : "ollama:" + AiSettings.fromConfig().model();
+            return new FailureAnalyst(p -> client.chatJson(SYSTEM_PROMPT, p), source,
+                    Math.max(0, com.centroid.testautomation.core.config.ConfigManager.getInstance().getInt("ai.max.calls", 10)));
         } catch (RuntimeException e) {
-            LOG.warn("Local LLM disabled: {}", e.getMessage());
-            s = AiSettings.disabled();
-        }
-        if (!s.enabled()) {
+            LOG.warn("AI disabled for healing analysis: {}", e.getMessage());
             return new FailureAnalyst(null, "", 0);
         }
-        OllamaClient client = new OllamaClient(s);
-        LOG.info("Healing analysis may use local LLM {} at {}", s.model(), s.url());
-        return new FailureAnalyst(p -> client.chatJson(SYSTEM_PROMPT, p), s.model(), s.maxCalls());
     }
 
     Diagnosis analyseText(String errorText) {
@@ -86,7 +87,7 @@ public final class FailureAnalyst {
             }
             Optional<Diagnosis> answer = llm.apply(p).flatMap(a -> parse(a, base));
             if (answer.isEmpty()) {
-                LOG.debug("Local LLM gave no usable answer; using rule-based diagnosis");
+                LOG.debug("{} gave no usable answer; using rule-based diagnosis", AiProviders.displayName());
             }
             return answer.orElse(base);
         });
@@ -109,7 +110,7 @@ public final class FailureAnalyst {
                 return Optional.empty();
             }
             return Optional.of(new Diagnosis(category, base.code(), summary, healing, false, Confidence.LOW,
-                    "ollama:" + model));
+                    model));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

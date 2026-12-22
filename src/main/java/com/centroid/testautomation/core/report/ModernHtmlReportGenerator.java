@@ -139,7 +139,10 @@ public final class ModernHtmlReportGenerator {
             m.put("formsAgent", c.getBoolean("forms.agent.enabled", true));
             m.put("ocrClick", c.getBoolean("forms.ocr.click", true));
             m.put("ai", c.getBoolean("ai.enabled", false));
-            m.put("aiModel", c.get("ai.model", ""));
+            boolean copilot = com.centroid.testautomation.core.ai.AiProviders.copilotSelected();
+            m.put("aiModel", copilot
+                    ? "GitHub Copilot: " + com.centroid.testautomation.core.ai.CopilotService.textModel()
+                    : c.get("ai.model", ""));
             m.put("vision", c.getBoolean("ai.vision.enabled", false));
             m.put("visionReplay", c.getBoolean("ai.vision.replay.enabled", false));
             m.put("headless", c.getBoolean("browser.headless", false));

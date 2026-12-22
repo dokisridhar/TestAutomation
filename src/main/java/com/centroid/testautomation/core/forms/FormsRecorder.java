@@ -56,7 +56,7 @@ public final class FormsRecorder {
      * relative to the window. It is kept so an unnamed click can be traced; it never holds typed text.
      */
     static String diagnostics(String[] c) {
-        if (!"CLICK".equals(c[1]) && !"KEY".equals(c[1])) {
+        if (!"CLICK".equals(c[1]) && !"KEY".equals(c[1]) && !"SCROLL".equals(c[1]) && !"DRAG".equals(c[1])) {
             return "";
         }
         StringBuilder s = new StringBuilder("class:").append(c[6].replace(';', ','));
@@ -109,6 +109,63 @@ public final class FormsRecorder {
                 .filter(e -> !SecretLabels.looksSecret(e.label() == null ? "" : e.label()))
                 .map(e -> new RecordedEvent(System.currentTimeMillis(), RecordedEvent.FORMS, "CAPTUREREQ", "FIELD", e.window(),
                         e.label() == null ? "" : e.label().trim(), e.text() == null ? "" : e.text().trim(), ""));
+    }
+
+    /**
+     * A Forms field found by its label (exact first, then a label that starts with it, since the agent often appends
+     * "List of Values"), preferring the given window, as a {@code CAPTUREREQ} event. Used when no field reports focus,
+     * for example right after a click on a field. Empty when Forms is not attached or no such field has a value.
+     */
+    public java.util.Optional<RecordedEvent> fieldNamed(String window, String label) {
+        if (!started || label == null || label.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        String want = label.trim().toLowerCase();
+        return client.snapshot().flatMap(snap -> snap.elements().stream()
+                .filter(e -> ("FIELD".equals(e.kind()) || "LIST".equals(e.kind())) && e.label() != null)
+                .filter(e -> e.text() != null && !e.text().isBlank())
+                .filter(e -> !SecretLabels.looksSecret(e.label()))
+                .filter(e -> e.label().trim().toLowerCase().equals(want) || e.label().trim().toLowerCase().startsWith(want))
+                .min(java.util.Comparator
+                        .comparingInt((FormsSnapshot.Element e) -> e.label().trim().equalsIgnoreCase(label.trim()) ? 0 : 1)
+                        .thenComparingInt(e -> window != null && window.equalsIgnoreCase(e.window()) ? 0 : 1)
+                        .thenComparingInt(FormsSnapshot.Element::y)))
+                .map(e -> new RecordedEvent(System.currentTimeMillis(), RecordedEvent.FORMS, "CAPTUREREQ", "FIELD", e.window(),
+                        e.label().trim(), e.text().trim(), ""));
+    }
+
+    /**
+     * The Forms poplist named {@code label} (exact name, else a name that starts with it) with the value it shows now, as
+     * a {@code CHANGE} event of kind LIST in the list's own window. Empty when Forms is not attached or no such list exists.
+     * The value may be empty (a list nothing is chosen in yet).
+     */
+    public java.util.Optional<RecordedEvent> listNamed(String label) {
+        if (!started || label == null || label.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        String want = label.trim().toLowerCase();
+        return client.snapshot().flatMap(snap -> snap.elements().stream()
+                .filter(e -> "LIST".equals(e.kind()) && e.label() != null && !e.label().isBlank())
+                .filter(e -> !SecretLabels.looksSecret(e.label()))
+                .filter(e -> e.label().trim().toLowerCase().equals(want))
+                .findFirst())
+                .map(e -> new RecordedEvent(System.currentTimeMillis(), RecordedEvent.FORMS, "CHANGE", "LIST", e.window(),
+                        e.label().trim(), e.text() == null ? "" : e.text().trim(), ""));
+    }
+
+    /** Every Forms field or list the agent sees that currently shows a value, top to bottom, as {@code CAPTUREREQ} events. */
+    public java.util.List<RecordedEvent> fieldsWithValues() {
+        if (!started) {
+            return java.util.List.of();
+        }
+        return client.snapshot().map(snap -> snap.elements().stream()
+                .filter(e -> ("FIELD".equals(e.kind()) || "LIST".equals(e.kind())) && e.label() != null && !e.label().isBlank())
+                .filter(e -> e.text() != null && !e.text().isBlank())
+                .filter(e -> !SecretLabels.looksSecret(e.label()))
+                .sorted(java.util.Comparator.comparingInt(FormsSnapshot.Element::y).thenComparingInt(FormsSnapshot.Element::x))
+                .map(e -> new RecordedEvent(System.currentTimeMillis(), RecordedEvent.FORMS, "CAPTUREREQ", "FIELD", e.window(),
+                        e.label().trim(), e.text().trim(), ""))
+                .toList()).orElse(java.util.List.of());
     }
 
     /** Screen bounds of the main Forms window (x, y, w, h), or empty; used to turn a recorded position into a screen point. */

@@ -77,8 +77,16 @@ public final class FormsSnapshot {
      * row under a click. Windows and plain labels are ignored (a click on text next to a field is not a click on it).
      */
     public Optional<Element> elementAt(int x, int y) {
+        // Windows are listed front to back. Only the front-most window under the point can have been clicked: a
+        // field of a window hidden behind it must not give the click its name.
+        String front = elements.stream()
+                .filter(e -> "WINDOW".equals(e.kind()) && e.width() > 0 && e.height() > 0
+                        && x >= e.x() && x < e.x() + e.width() && y >= e.y() && y < e.y() + e.height())
+                .map(Element::label)
+                .findFirst().orElse(null);
         return elements.stream()
                 .filter(e -> !"WINDOW".equals(e.kind()) && !"LABEL".equals(e.kind()))
+                .filter(e -> front == null || front.equals(e.window()))
                 .filter(e -> e.label() != null && !e.label().isBlank() && e.width() > 0 && e.height() > 0)
                 .filter(e -> x >= e.x() && x < e.x() + e.width() && y >= e.y() && y < e.y() + e.height())
                 .min(Comparator.comparingLong(e -> (long) e.width() * e.height()));
@@ -96,11 +104,29 @@ public final class FormsSnapshot {
         return windows().stream().anyMatch(w -> same(w, title));
     }
 
+    private static final java.util.regex.Pattern ALT_HINT = java.util.regex.Pattern.compile("(?i)\\s+ALT\\s+\\S$");
+    private static final java.util.regex.Pattern LOV_SUFFIX =
+            java.util.regex.Pattern.compile("(\\s+REQUIRED)?\\s*(?i:List (of )?Values)(:.*)?$");
+
+    /**
+     * A label without what Forms adds: a button's "ALT x" hint and, on a field, "List of Values" or (flexfield) "REQUIRED List
+     * Values: description". Must match the agent's own rule, so a step can name just "Department" or "OK".
+     */
+    public static String baseLabel(String label) {
+        String t = label == null ? "" : label.trim();
+        t = ALT_HINT.matcher(t).replaceFirst("");
+        return LOV_SUFFIX.matcher(t).replaceFirst("").trim();
+    }
+
+    public static boolean sameLabel(String a, String b) {
+        return a != null && b != null && baseLabel(a).equalsIgnoreCase(baseLabel(b));
+    }
+
     /** Fields of one label inside one window, top to bottom (one entry per visible grid row). */
     public List<Element> fields(String window, String label) {
         return elements.stream()
                 .filter(e -> "FIELD".equals(e.kind()) || "LIST".equals(e.kind()))
-                .filter(e -> same(e.window(), window) && same(e.label(), label))
+                .filter(e -> same(e.window(), window) && sameLabel(e.label(), label))
                 .sorted(Comparator.comparingInt(Element::y).thenComparingInt(Element::x))
                 .toList();
     }

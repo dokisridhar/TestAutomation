@@ -56,10 +56,40 @@ public final class PrefixReplayer {
             LOG.info("Re-record starts at step 1: nothing to replay first.");
             return 0;
         }
-        RecordedWebFlow web = new ReplayWebFlow(actions);
-        RecordedFormsFlow forms = actions.stream().anyMatch(Action::isForms) ? new ReplayFormsFlow() : null;
         LOG.info("REPLAYING {} step(s) before step {} so the application is where the new recording starts.", actions.size(),
                 range.from());
+        int n = play(slug, actions, login);
+        LOG.info("REPLAY finished: the application is ready for step {}.", range.from());
+        return n;
+    }
+
+    /**
+     * Replays a whole saved recording (its setup is not included: expand it first with {@link RecordingRequires}).
+     * Used to set up a session before recording or running a flow that starts in the middle of one.
+     *
+     * @return how many actions were replayed
+     */
+    public static int replayFlow(String slug, List<RecordedEvent> events, OafLoginPage login) {
+        List<Action> actions = RecordingGenerator.menuShortcuts(RecordingGenerator.collapseLauncher(RecordingAnalyzer.analyze(events)));
+        String blocked = firstUnreplayable(actions);
+        if (blocked != null) {
+            throw new IllegalStateException("The recording '" + slug + "' contains a step that cannot be replayed ('" + blocked
+                    + "'), so it cannot be used as a setup.");
+        }
+        LOG.info("REPLAYING recording '{}' ({} step(s)) as setup.", slug, actions.size());
+        int n = play(slug, actions, login);
+        LOG.info("REPLAY of '{}' finished.", slug);
+        return n;
+    }
+
+    /** Checks the whole recording can be replayed (no LOGIC step); null when it can, else the step text. */
+    public static String firstUnreplayable(String slug, List<RecordedEvent> events) {
+        return firstUnreplayable(RecordingGenerator.menuShortcuts(RecordingGenerator.collapseLauncher(RecordingAnalyzer.analyze(events))));
+    }
+
+    private static int play(String slug, List<Action> actions, OafLoginPage login) {
+        RecordedWebFlow web = new ReplayWebFlow(actions);
+        RecordedFormsFlow forms = actions.stream().anyMatch(Action::isForms) ? new ReplayFormsFlow() : null;
         int n = 0;
         for (Action a : actions) {
             n++;
@@ -72,7 +102,6 @@ public final class PrefixReplayer {
                         + "replaying first and navigate by hand.", e);
             }
         }
-        LOG.info("REPLAY finished: the application is ready for step {}.", range.from());
         return n;
     }
 
@@ -108,7 +137,13 @@ public final class PrefixReplayer {
                     web.enter(a.label(), CapturedValues.resolve(a.value()));
                 }
             }
-            case CHOOSE -> web.choose(a.label(), CapturedValues.resolve(a.value()));
+            case CHOOSE -> {
+                if (f) {
+                    com.centroid.testautomation.core.forms.PopListChooser.choose(a.window(), a.label(), CapturedValues.resolve(a.value()));
+                } else {
+                    web.choose(a.label(), CapturedValues.resolve(a.value()));
+                }
+            }
             case PRESS -> {
                 if (RecordingAnalyzer.CLEAR_FIELD_LABEL.equals(a.label())) {
                     ((com.centroid.testautomation.core.forms.BaseFormsPage) forms).clearField();

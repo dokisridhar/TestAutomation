@@ -15,6 +15,7 @@ import com.centroid.testautomation.core.record.RecordedEvent;
 import com.centroid.testautomation.core.record.Recording;
 import com.centroid.testautomation.core.record.RecordingCleanup;
 import com.centroid.testautomation.core.record.RecordingAnalyzer;
+import com.centroid.testautomation.core.record.RecordingRequires;
 import com.centroid.testautomation.core.record.Rerecord;
 import com.centroid.testautomation.core.record.StepEdit;
 import com.centroid.testautomation.core.record.RecordingGenerator;
@@ -215,9 +216,14 @@ public final class UiServer {
                 } else {
                     tags = "(" + tags + ") and " + AppProfile.current().tag(); // only the selected application's tests
                 }
+                extra.add("-Ddebug.decisions=" + jobs.debugDecisions());
                 boolean started = jobs.startRun(JobManager.Kind.RUN, new RunRequest(tags, str(b, "env"),
                         Boolean.TRUE.equals(b.get("headless")), extra));
                 sendJson(ex, started ? 200 : 409, Map.of("started", started, "message", started ? "Started" : "Another job is running"));
+            }
+            case "POST debug" -> {
+                jobs.setDebugDecisions(Boolean.TRUE.equals(body(ex).get("on")));
+                sendJson(ex, 200, Map.of("on", jobs.debugDecisions()));
             }
             case "GET run/captured" -> sendJson(ex, 200, capturedJson());
             case "GET run/failures" -> {
@@ -365,6 +371,7 @@ public final class UiServer {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("slug", r.slug());
                     m.put("hasDraft", r.hasDraft());
+                    m.put("requires", RecordingRequires.load(projectDir.resolve("recordings").resolve(r.slug())));
                     m.putAll(stampJson(meta.of(ProjectMeta.recordingKey(r.slug()),
                             projectDir.resolve("recordings").resolve(r.slug()).resolve("recording.tsv"))));
                     list.add(m);
@@ -402,12 +409,28 @@ public final class UiServer {
                 if (!steps.isBlank()) { // fail here, with a clear message, rather than in the recorder process
                     Rerecord.eventSpan(loadRecordingEvents(recordingName), Rerecord.parse(steps));
                 }
+                List<String> after = RecordingRequires.parse(str(startBody, "after"));
+                if (!after.isEmpty()) { // fail here, with a clear message, rather than in the recorder process
+                    RecordingRequires.expand(projectDir.resolve("recordings"), recordingName, after);
+                }
                 boolean started = jobs.startRecording(recordingName, Boolean.parseBoolean(str(startBody, "resume")),
-                        str(startBody, "steps"), Boolean.parseBoolean(str(startBody, "replayBefore")));
+                        str(startBody, "steps"), Boolean.parseBoolean(str(startBody, "replayBefore")), after);
                 if (started) {
                     meta.touch(ProjectMeta.recordingKey(NameUtil.slug(recordingName)));
                 }
                 sendJson(ex, started ? 200 : 409, Map.of("started", started, "message", started ? "Started" : "Another job is running"));
+            }
+            case "POST record/requires" -> {
+                if (jobs.busy()) {
+                    throw new IllegalArgumentException("Wait until the running job has finished");
+                }
+                Map<String, Object> b = body(ex);
+                String slug = NameUtil.slug(str(b, "slug"));
+                List<String> direct = RecordingRequires.parse(str(b, "requires"));
+                RecordingRequires.expand(projectDir.resolve("recordings"), slug, direct);
+                RecordingRequires.save(projectDir.resolve("recordings").resolve(slug), direct);
+                meta.touch(ProjectMeta.recordingKey(slug));
+                sendJson(ex, 200, Map.of("slug", slug, "requires", direct));
             }
             case "POST record/rename" -> {
                 if (jobs.busy()) {
@@ -429,6 +452,70 @@ public final class UiServer {
             }
             case "GET record/steps" -> sendJson(ex, 200, stepsJson(query(ex, "slug")));
             case "GET record/issues" -> sendJson(ex, 200, Map.of("issues", issuesJson(query(ex, "slug"))));
+            case "GET ai/copilot/models" -> sendJson(ex, 200, copilotModelsJson());
+            case "GET copilot/state" -> sendJson(ex, 200, copilotState());
+            case "POST copilot/login" -> sendJson(ex, 200, copilotLoginStart());
+            case "GET copilot/login/poll" -> {
+                var in = com.centroid.testautomation.core.ai.CopilotService.get().signInState();
+                sendJson(ex, 200, Map.of("state", in.state(), "message", in.message()));
+            }
+            case "POST copilot/logout" -> {
+                try {
+                    com.centroid.testautomation.core.ai.CopilotService.get().signOut();
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("Copilot sign-out failed: " + e.getMessage());
+                }
+                sendJson(ex, 200, copilotState());
+            }
+            case "GET record/advice" -> sendJson(ex, 200, adviceJson(query(ex, "slug"), query(ex, "part"), "1".equals(query(ex, "fresh"))));
+            case "POST record/advice/preview" -> {
+                Map<String, Object> b = body(ex);
+                List<RecordedEvent> events = loadEvents(str(b, "slug"));
+                List<Map<String, String>> lines = new ArrayList<>();
+                for (var l : com.centroid.testautomation.core.record.StepAdvisor.preview(events, changesOf(b, events))) {
+                    lines.add(Map.of("kind", l.kind(), "text", l.text()));
+                }
+                sendJson(ex, 200, Map.of("lines", lines));
+            }
+            case "POST record/advice/apply" -> {
+                idleOrFail();
+                Map<String, Object> b = body(ex);
+                String slug = NameUtil.slug(str(b, "slug"));
+                Path folder = projectDir.resolve("recordings").resolve(slug);
+                Path file = folder.resolve("recording.tsv");
+                List<RecordedEvent> events = loadEvents(slug);
+                var applied = changesOf(b, events);
+                List<RecordedEvent> edited = com.centroid.testautomation.core.record.StepAdvisor.apply(events, applied);
+                Map<String, String> oldKeys = new LinkedHashMap<>();
+                for (String prov : List.of("ollama", "copilot")) {
+                    oldKeys.put(prov, adviceKey(slug, prov));
+                }
+                int stepsBefore = com.centroid.testautomation.core.record.RecordingAnalyzer.steps(
+                        com.centroid.testautomation.core.record.Recording.sorted(events)).size();
+                Rerecord.save(slug, file, edited); // the previous version is kept as a backup
+                boolean shiftOk = com.centroid.testautomation.core.record.RecordingAnalyzer.steps(
+                        com.centroid.testautomation.core.record.Recording.sorted(edited)).size()
+                        == com.centroid.testautomation.core.record.StepAdvisor.expectedSteps(stepsBefore, applied);
+                shiftAdviceCaches(slug, oldKeys, applied, shiftOk);
+                shiftDeleted(slug, applied, shiftOk);
+                GeneratedFiles generated = generate(slug);
+                for (Map.Entry<String, String> draft : generated.files().entrySet()) {
+                    Path out = folder.resolve("draft").resolve(draft.getKey());
+                    Files.createDirectories(out.getParent());
+                    Files.writeString(out, draft.getValue());
+                }
+                meta.touch(ProjectMeta.recordingKey(slug));
+                List<Map<String, Object>> shifts = new ArrayList<>();
+                for (var c : applied) {
+                    shifts.add(Map.of("step", c.step(), "op", c.op()));
+                }
+                sendJson(ex, 200, Map.of("applied", applied.size(), "changes", shifts));
+            }
+            case "POST record/advice/delete" -> {
+                Map<String, Object> b = body(ex);
+                sendJson(ex, 200, deleteAdvice(str(b, "slug"), b.get("id") == null ? null : String.valueOf(b.get("id"))));
+            }
+            case "POST record/advice/restore-deleted" -> sendJson(ex, 200, restoreDeletedAdvice(str(body(ex), "slug")));
             case "GET record/backups" -> sendJson(ex, 200, Map.of("backups",
                     Rerecord.listBackups(projectDir.resolve("recordings").resolve(NameUtil.slug(query(ex, "slug"))))));
             case "POST record/restore" -> {
@@ -485,7 +572,7 @@ public final class UiServer {
                 meta.remove(ProjectMeta.featureKey(file));
                 sendJson(ex, 200, Map.of("movedTo", moved));
             }
-            case "GET revisions" -> sendJson(ex, 200, Map.of("revisions", Revisions.list(projectDir)));
+            case "GET revisions" -> sendJson(ex, 200, Map.of("revisions", Revisions.list(projectDir), "changed", Revisions.changed(projectDir)));
             case "GET revision/scenarios" -> sendJson(ex, 200, revisionScenariosJson(query(ex, "file")));
             case "GET revision/item-blocks" -> sendJson(ex, 200, Map.of("blocks", revision(() -> Parameterizer.itemBlocks(
                     projectDir, query(ex, "file"), Integer.parseInt(query(ex, "line")))).stream()
@@ -518,6 +605,7 @@ public final class UiServer {
                 sendJson(ex, 200, Map.of("items", items.size(), "mode", mode));
             }
             case "GET revision/lines" -> sendJson(ex, 200, Map.of("lines", revision(() -> Revisions.lines(projectDir, query(ex, "file")))));
+            case "GET revision/diff" -> sendJson(ex, 200, Map.of("diff", revision(() -> Revisions.diff(projectDir, query(ex, "file")))));
             case "POST revision/edit-step" -> {
                 idleOrFail();
                 Map<String, Object> b = body(ex);
@@ -844,6 +932,362 @@ public final class UiServer {
     }
 
     /** The recording as numbered steps (what "re-record steps N-M" refers to), each with its screenshot if there is one. */
+    private List<RecordedEvent> loadEvents(String slug) throws IOException {
+        String clean = NameUtil.slug(slug);
+        Path file = projectDir.resolve("recordings").resolve(clean).resolve("recording.tsv");
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalArgumentException("No such recording: " + clean);
+        }
+        return Recording.load(clean, file).events();
+    }
+
+    /** The changes the user accepted. Only the known operations are allowed and the step must exist: nothing else is trusted. */
+    private static List<com.centroid.testautomation.core.record.StepAdvisor.Change> changesOf(Map<String, Object> b, List<RecordedEvent> events) {
+        if (!(b.get("changes") instanceof List<?> list) || list.isEmpty()) {
+            throw new IllegalArgumentException("Pick at least one suggestion");
+        }
+        List<com.centroid.testautomation.core.record.StepAdvisor.Change> out = new ArrayList<>();
+        for (Object o : list) {
+            if (!(o instanceof Map<?, ?> m) || !(m.get("step") instanceof Number step)) {
+                throw new IllegalArgumentException("A suggestion has no step number");
+            }
+            String op = String.valueOf(m.get("op"));
+            if (!com.centroid.testautomation.core.record.StepAdvisor.OPS.contains(op)
+                    || !com.centroid.testautomation.core.record.StepAdvisor.validStep(events, step.intValue())) {
+                throw new IllegalArgumentException("Not a valid suggestion: " + op + " after step " + step);
+            }
+            out.add(new com.centroid.testautomation.core.record.StepAdvisor.Change(step.intValue(), op,
+                    m.get("input") == null ? "" : m.get("input").toString()));
+        }
+        return out;
+    }
+
+    /** The chat models of the signed-in Copilot account, for the AI page when Copilot is chosen. */
+    private static Map<String, Object> copilotModelsJson() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        try {
+            var models = com.centroid.testautomation.core.ai.CopilotService.get().models();
+            out.put("models", models.stream().map(m -> m.id()).toList());
+            out.put("visionModels", models.stream().filter(m -> m.vision()).map(m -> m.id()).toList());
+            out.put("message", models.size() + " model(s) available to your Copilot account");
+        } catch (IllegalArgumentException e) {
+            out.put("models", List.of());
+            out.put("visionModels", List.of());
+            out.put("message", e.getMessage());
+        }
+        return out;
+    }
+
+    private static Map<String, Object> copilotState() {
+        var st = com.centroid.testautomation.core.ai.CopilotService.get().status();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("signedIn", st.signedIn());
+        m.put("login", st.login());
+        m.put("message", st.message());
+        m.put("selected", com.centroid.testautomation.core.ai.AiProviders.copilotSelected());
+        return m;
+    }
+
+    /** Starts the Copilot device sign-in; the page gets the short code and the address to type it at. */
+    private static Map<String, Object> copilotLoginStart() {
+        try {
+            var code = com.centroid.testautomation.core.ai.CopilotService.get().startSignIn();
+            return Map.of("userCode", code.userCode(), "url", code.verificationUri(), "interval", 3, "expiresIn", code.expiresInSeconds());
+        } catch (Exception e) {
+            throw new IllegalArgumentException(e.getMessage() == null ? "Could not start the Copilot sign-in" : e.getMessage());
+        }
+    }
+
+    /**
+     * @param part {@code rules} (fast, always on this machine), {@code model} (only the local model's extras, slow) or
+     *             empty for both. The page asks for the two separately so it can show the model's progress.
+     */
+    private Map<String, Object> adviceJson(String slug, String part, boolean fresh) throws IOException {
+        List<RecordedEvent> events = loadEvents(slug);
+        String provider = com.centroid.testautomation.core.ai.AiProviders.selected();
+        Path cacheFile = projectDir.resolve("recordings").resolve(NameUtil.slug(slug)).resolve("advice-model-" + provider + ".json");
+        String cacheKey = adviceKey(slug, provider);
+        if (fresh && "model".equals(part)) {
+            // A fresh list means a fresh list: no saved answer of any provider (Ollama or Copilot) is kept.
+            try (var saved = Files.list(cacheFile.getParent())) {
+                for (Path f : saved.filter(x -> x.getFileName().toString().startsWith("advice-model-")).toList()) {
+                    Files.deleteIfExists(f);
+                }
+            }
+        }
+        if ("cached".equals(part) || ("model".equals(part) && !fresh)) {
+            Map<String, Object> hit = readAdviceCache(cacheFile, cacheKey);
+            if (hit != null) {
+                return hit;
+            }
+            if ("cached".equals(part)) {
+                return Map.of("suggestions", List.of(), "ai", "none", "summary", "", "where", "", "cloud", false, "cached", false);
+            }
+        }
+        var rules = new ArrayList<>(com.centroid.testautomation.core.record.StepAdvisor.advise(events));
+        boolean wantRules = !"model".equals(part);
+        boolean wantModel = !"rules".equals(part);
+        var found = new ArrayList<com.centroid.testautomation.core.record.StepAdvisor.Suggestion>();
+        if (wantRules) {
+            found.addAll(rules);
+        }
+        String ai = "off";
+        String summary = "";
+        boolean github = com.centroid.testautomation.core.ai.AiProviders.cloudSelected();
+        String where = com.centroid.testautomation.core.ai.AiProviders.displayName();
+        boolean aiOn = !"off".equals(com.centroid.testautomation.core.ai.AiProviders.selected());
+        if (aiOn && !wantModel) {
+            ai = "on";
+        } else if (aiOn) {
+            try {
+                var advisor = com.centroid.testautomation.core.ai.AiStepAdvisor.fromConfig();
+                if (advisor.isPresent()) {
+                    var result = advisor.get().adviseWithSummary(RecordingAnalyzer.analyze(events), rules);
+                    var extra = result.suggestions();
+                    summary = result.summary();
+                    found.addAll(extra);
+                    where = advisor.get().label();
+                    ai = "on: " + extra.size() + " extra suggestion" + (extra.size() == 1 ? "" : "s");
+                }
+            } catch (IllegalArgumentException e) {
+                ai = "not used: " + e.getMessage();
+            }
+        }
+        found.sort(java.util.Comparator.comparingInt(com.centroid.testautomation.core.record.StepAdvisor.Suggestion::step));
+        java.util.Set<String> deletedIds = readDeleted(slug);
+        int deletedNow = (int) rules.stream().filter(r -> deletedIds.contains(r.id())).count();
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (var f : found) {
+            if ("rule".equals(f.source()) && deletedIds.contains(f.id())) {
+                continue;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", f.id());
+            m.put("source", f.source());
+            m.put("step", f.step());
+            m.put("op", f.op());
+            m.put("title", f.title());
+            m.put("reason", f.reason());
+            m.put("prompt", f.prompt());
+            list.add(m);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("suggestions", list);
+        out.put("ai", ai);
+        out.put("summary", summary);
+        out.put("where", where);
+        out.put("cloud", github);
+        out.put("cached", false);
+        out.put("deleted", deletedNow);
+        if (wantModel && aiOn && ai.startsWith("on")) {
+            writeAdviceCache(cacheFile, cacheKey, out);
+        }
+        return out;
+    }
+
+    /**
+     * After changes were applied, the saved model suggestions that were not used stay: their step numbers are moved to
+     * where those steps are now, and the answer is saved again for the new steps. A suggestion that was applied, or whose
+     * step was deleted, goes. If the step count is not what the changes predict, the saved answer is dropped (ask again)
+     * rather than risk a suggestion pointing at the wrong step.
+     */
+    private void shiftAdviceCaches(String slug, Map<String, String> oldKeys, List<com.centroid.testautomation.core.record.StepAdvisor.Change> applied, boolean shiftOk) {
+        for (var e : oldKeys.entrySet()) {
+            Path cacheFile = projectDir.resolve("recordings").resolve(NameUtil.slug(slug)).resolve("advice-model-" + e.getKey() + ".json");
+            try {
+                Map<String, Object> hit = readAdviceCache(cacheFile, e.getValue());
+                if (hit == null) {
+                    continue;
+                }
+                if (!shiftOk) {
+                    Files.deleteIfExists(cacheFile);
+                    continue;
+                }
+                List<Map<String, Object>> kept = new ArrayList<>();
+                for (Object o : (List<?>) hit.get("suggestions")) {
+                    @SuppressWarnings("unchecked") Map<String, Object> m = new LinkedHashMap<>((Map<String, Object>) o);
+                    String op = String.valueOf(m.get("op"));
+                    int step = ((Number) m.get("step")).intValue();
+                    boolean used = applied.stream().anyMatch(c -> c.step() == step && c.op().equals(op));
+                    int now = com.centroid.testautomation.core.record.StepAdvisor.mapStep(step, applied);
+                    if (used || now < 1) {
+                        continue;
+                    }
+                    m.put("step", now);
+                    m.put("id", op + ":" + now);
+                    m.put("title", com.centroid.testautomation.core.ai.AiStepAdvisor.titleFor(op, now));
+                    m.put("prompt", com.centroid.testautomation.core.ai.AiStepAdvisor.askFor(op, now));
+                    kept.add(m);
+                }
+                hit.put("suggestions", kept);
+                hit.remove("cached");
+                writeAdviceCache(cacheFile, adviceKey(slug, e.getKey()), hit);
+            } catch (IOException | RuntimeException ex) {
+                LOG.warn("Could not move the helper cache to the new steps: {}", ex.getMessage());
+                try {
+                    Files.deleteIfExists(cacheFile);
+                } catch (IOException ignored) {
+                    // a stale file is ignored by its key anyway
+                }
+            }
+        }
+    }
+
+    // ---- Deleted suggestions: kept on the server, per recording, so they stay gone on every browser and after a restart ----
+
+    private Path deletedFile(String slug) {
+        return projectDir.resolve("recordings").resolve(NameUtil.slug(slug)).resolve("advice-deleted.json");
+    }
+
+    /** Ids (op:step) of rule suggestions the user deleted. The model's deleted ones are removed from its saved answer instead. */
+    private java.util.Set<String> readDeleted(String slug) {
+        try {
+            Path f = deletedFile(slug);
+            if (Files.isRegularFile(f)) {
+                @SuppressWarnings("unchecked") Map<String, Object> m = new Json().toType(Files.readString(f, StandardCharsets.UTF_8), Map.class);
+                java.util.Set<String> out = new java.util.LinkedHashSet<>();
+                if (m.get("rule") instanceof List<?> l) {
+                    l.forEach(x -> out.add(String.valueOf(x)));
+                }
+                return out;
+            }
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Could not read the deleted helper suggestions: {}", e.getMessage());
+        }
+        return new java.util.LinkedHashSet<>();
+    }
+
+    private void writeDeleted(String slug, java.util.Set<String> ids) throws IOException {
+        Path f = deletedFile(slug);
+        if (ids.isEmpty()) {
+            Files.deleteIfExists(f);
+        } else {
+            Files.writeString(f, new Json().toJson(Map.of("rule", new ArrayList<>(ids))), StandardCharsets.UTF_8);
+        }
+    }
+
+    /**
+     * Deletes one suggestion ({@code id}) or every suggestion shown ({@code id} null), for good, on the server.
+     * A rule suggestion is remembered as deleted (it would be worked out again otherwise). A model suggestion is removed
+     * from its saved answer. The recording is never changed. What was applied is no longer offered, so it cannot be deleted
+     * here; a model answer that no longer matches the steps is stale and is not edited.
+     */
+    private Map<String, Object> deleteAdvice(String slug, String id) throws IOException {
+        List<RecordedEvent> events = loadEvents(slug);
+        java.util.Set<String> deleted = readDeleted(slug);
+        java.util.Set<String> ruleIds = new java.util.LinkedHashSet<>();
+        for (var r : com.centroid.testautomation.core.record.StepAdvisor.advise(events)) {
+            ruleIds.add(r.id());
+        }
+        int removed = 0;
+        boolean found = false;
+        for (String provider : List.of("ollama", "copilot")) {
+            Path cacheFile = projectDir.resolve("recordings").resolve(NameUtil.slug(slug)).resolve("advice-model-" + provider + ".json");
+            Map<String, Object> hit = readAdviceCache(cacheFile, adviceKey(slug, provider));
+            if (hit == null) {
+                continue;
+            }
+            List<Map<String, Object>> all = new ArrayList<>();
+            for (Object o : (List<?>) hit.get("suggestions")) {
+                @SuppressWarnings("unchecked") Map<String, Object> m = (Map<String, Object>) o;
+                all.add(m);
+            }
+            int before = all.size();
+            all.removeIf(m -> "ai".equals(m.get("source")) && (id == null || id.equals(m.get("id"))));
+            if (all.size() != before) {
+                found = true;
+                removed += before - all.size();
+                hit.put("suggestions", all);
+                hit.remove("cached");
+                writeAdviceCache(cacheFile, adviceKey(slug, provider), hit);
+            }
+        }
+        if (id == null) {
+            deleted.addAll(ruleIds);
+        } else if (ruleIds.contains(id)) {
+            deleted.add(id);
+            found = true;
+            removed++;
+        }
+        if (id != null && !found) {
+            throw new IllegalArgumentException("That suggestion is no longer there (the steps may have changed).");
+        }
+        writeDeleted(slug, deleted);
+        return Map.of("deleted", removed);
+    }
+
+    /** Brings back the rule suggestions that were deleted (the model's deleted ones come back with "Ask the model again"). */
+    private Map<String, Object> restoreDeletedAdvice(String slug) throws IOException {
+        loadEvents(slug);
+        writeDeleted(slug, new java.util.LinkedHashSet<>());
+        return Map.of("restored", true);
+    }
+
+    /** The deleted ids follow their step when changes are applied; an applied or removed one is forgotten. */
+    private void shiftDeleted(String slug, List<com.centroid.testautomation.core.record.StepAdvisor.Change> applied, boolean shiftOk) throws IOException {
+        java.util.Set<String> now = new java.util.LinkedHashSet<>();
+        if (shiftOk) {
+            for (String id : readDeleted(slug)) {
+                int colon = id.lastIndexOf(':');
+                try {
+                    String op = id.substring(0, colon);
+                    int step = Integer.parseInt(id.substring(colon + 1));
+                    int to = com.centroid.testautomation.core.record.StepAdvisor.mapStep(step, applied);
+                    if (to > 0 && applied.stream().noneMatch(c -> c.step() == step && c.op().equals(op))) {
+                        now.add(op + ":" + to);
+                    }
+                } catch (RuntimeException e) {
+                    // an id of an unknown shape is dropped
+                }
+            }
+        }
+        writeDeleted(slug, now);
+    }
+
+    /** Key of a saved model answer: the recording's steps and the provider. A changed recording or a changed model makes it stale. */
+    private String adviceKey(String slug, String provider) throws IOException {
+        Path file = projectDir.resolve("recordings").resolve(NameUtil.slug(slug)).resolve("recording.tsv");
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            md.update(Files.readAllBytes(file));
+            md.update(("|" + com.centroid.testautomation.core.ai.AiStepAdvisor.promptVersion() + "|" + provider + "|" + com.centroid.testautomation.core.config.ConfigManager.getInstance().get("ai.model", "")
+                    + "|" + com.centroid.testautomation.core.config.ConfigManager.getInstance().get("ai.copilot.model", "")).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(md.digest());
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> readAdviceCache(Path file, String key) {
+        try {
+            if (!Files.isRegularFile(file)) {
+                return null;
+            }
+            Map<String, Object> m = new Json().toType(Files.readString(file, StandardCharsets.UTF_8), Map.class);
+            if (!key.equals(m.get("key"))) {
+                return null;
+            }
+            Map<String, Object> out = new LinkedHashMap<>(m);
+            out.remove("key");
+            out.put("cached", true);
+            return out;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static void writeAdviceCache(Path file, String key, Map<String, Object> answer) {
+        try {
+            Map<String, Object> m = new LinkedHashMap<>(answer);
+            m.put("key", key);
+            m.putIfAbsent("savedAt", java.time.Instant.now().toString());
+            Files.writeString(file, new Json().toJson(m), StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Could not save the helper cache: {}", e.getMessage());
+        }
+    }
+
     private List<Map<String, Object>> issuesJson(String slug) throws IOException {
         Path file = projectDir.resolve("recordings").resolve(NameUtil.slug(slug)).resolve("recording.tsv");
         if (!Files.isRegularFile(file)) {
@@ -961,7 +1405,7 @@ public final class UiServer {
         if (!Files.isRegularFile(file)) {
             throw new IllegalArgumentException("No such recording: " + safe);
         }
-        return RecordingGenerator.generate(Recording.load(safe, file));
+        return RecordingGenerator.generate(Recording.load(safe, file), RecordingRequires.load(file.getParent()));
     }
 
     /** Renames a recording. The draft is generated from the recording on demand, so the old copy is dropped. */
@@ -1218,12 +1662,15 @@ public final class UiServer {
         }
     }
 
-    /** Lists the models of the configured local Ollama (loopback only), for the Local AI settings card. */
+    /** Lists the models of the configured local Ollama (loopback only), for the AI settings card. */
     private static Map<String, Object> aiModelsJson() {
         ConfigManager c = ConfigManager.getInstance();
         java.net.URI url = com.centroid.testautomation.core.ai.AiSettings.configuredUrl();
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("enabled", c.getBoolean("ai.enabled", false));
+        out.put("provider", com.centroid.testautomation.core.ai.AiProviders.selected());
+        out.put("copilotModel", com.centroid.testautomation.core.ai.CopilotService.textModel());
+        out.put("copilotVisionModel", com.centroid.testautomation.core.ai.CopilotService.visionModel());
         out.put("url", url.toString());
         out.put("model", c.get("ai.model", com.centroid.testautomation.core.ai.AiSettings.DEFAULT_MODEL));
         out.put("visionEnabled", c.getBoolean("ai.vision.enabled", false));

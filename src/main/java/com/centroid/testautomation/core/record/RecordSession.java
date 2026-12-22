@@ -59,7 +59,16 @@ public final class RecordSession {
         }
     }
 
-    private static void run(String[] args) throws IOException {
+    private static void run(String[] rawArgs) throws IOException {
+        // "--after a,b" (anywhere after the name): replay these recordings first, so this one starts mid-session
+        String after = null;
+        List<String> rest = new ArrayList<>(List.of(rawArgs));
+        int at = rest.indexOf("--after");
+        if (at >= 0) {
+            after = at + 1 < rest.size() ? rest.get(at + 1) : "";
+            rest.subList(at, Math.min(rest.size(), at + 2)).clear();
+        }
+        String[] args = rest.toArray(String[]::new);
         if (args.length < 1 || args[0].isBlank()) {
             throw new IllegalArgumentException("Usage: RecordSession <name> [--continue | --rerecord N[-M] [--replay-before]]");
         }
@@ -71,7 +80,21 @@ public final class RecordSession {
         Rerecord.Range range = args.length > 2 && "--rerecord".equals(args[1]) ? Rerecord.parse(args[2]) : null;
         boolean replayBefore = range != null && args.length > 3 && "--replay-before".equals(args[3]);
         Path folder = folderFor(name);
+        Path recordingsDir = folder.toAbsolutePath().getParent();
+        // setup recordings: the ones asked for now, else (when replaying before a re-record) the ones saved with the recording
+        List<String> direct = after != null ? RecordingRequires.parse(after)
+                : replayBefore ? RecordingRequires.load(folder) : List.<String>of();
+        List<String> setup = RecordingRequires.expand(recordingsDir, recordingPrefix, direct); // fails before a browser opens
+        for (String s : setup) {
+            String blocked = PrefixReplayer.firstUnreplayable(s, Recording.load(s, recordingsDir.resolve(s).resolve("recording.tsv")).events());
+            if (blocked != null) {
+                throw new IllegalArgumentException("The setup recording '" + s + "' contains a step that cannot be replayed ('" + blocked + "').");
+            }
+        }
         Files.createDirectories(folder);
+        if (after != null) {
+            RecordingRequires.save(folder, direct);
+        }
         Path stop = folder.resolve("STOP");
         Files.deleteIfExists(stop);
         Path file = folder.resolve("recording.tsv");
@@ -118,6 +141,12 @@ public final class RecordSession {
             DriverManager.getPage();
             OafLoginPage loginPage = new OafLoginPage();
             loginPage.openLoginPage();
+            for (String s : setup) {
+                PrefixReplayer.replayFlow(s, Recording.load(s, recordingsDir.resolve(s).resolve("recording.tsv")).events(), loginPage);
+            }
+            if (!setup.isEmpty()) {
+                LOG.info("SETUP done ({}): recording starts from here.", String.join(", ", setup));
+            }
             if (replayBefore) {
                 PrefixReplayer.replay(recordingPrefix, original, range, loginPage); // recording has not started yet
             }
@@ -182,6 +211,7 @@ public final class RecordSession {
         boolean formsActive = false;
         PromptFrames frames = new PromptFrames();
         ClickNamer namer = new ClickNamer();
+        PopListWatcher popLists = new PopListWatcher();
         while (!Files.exists(stop) && !oaf.stopRequested() && Instant.now().isBefore(deadline)) {
             try {
                 if (!DriverManager.hasOpenPage()) {
@@ -206,7 +236,9 @@ public final class RecordSession {
                         namer.capture(AuditScreenshotManager::captureDesktop);
                         namer.captureUi(FormsAgentClient.getInstance()::snapshot);
                     }
-                    addAll(events, nameClicks(namer, forms, forms.drain(), shots));
+                    List<RecordedEvent> got = nameClicks(namer, forms, forms.drain(), shots);
+                    addAll(events, got);
+                    addAll(events, popLists.picks(forms, got));
                 }
             }
             frames.savePromptShots(events, before, shots);
@@ -218,7 +250,9 @@ public final class RecordSession {
         LOG.debug("Stop requested (or browser closed / time limit): taking the last events");
         int before = events.size();
         addAll(events, resolveCaptures(oaf.poll(), overlay));
-        addAll(events, nameClicks(namer, forms, forms.drain(), shots));
+        List<RecordedEvent> last = nameClicks(namer, forms, forms.drain(), shots);
+        addAll(events, last);
+        addAll(events, popLists.picks(forms, last));
         frames.savePromptShots(events, before, shots);
         takeShot(events, before, shots);
         persist(file, events, saved);
@@ -239,8 +273,48 @@ public final class RecordSession {
         }
         boolean formsFirst = RecordedEvent.FORMS.equals(lastSource);
         java.util.Optional<RecordedEvent> field = formsFirst ? forms.focusedField() : oaf.focusedField();
-        if (field.isEmpty()) {
-            field = formsFirst ? oaf.focusedField() : forms.focusedField();
+        if (field.isEmpty() && !formsFirst) {
+            field = forms.focusedField();
+        }
+        // After a Forms step never fall back to the browser: the page behind Forms still has a focused link
+        // (for example the navigator's "Requisitions"), which would be recorded as a web capture of the wrong thing.
+        if (field.isEmpty() && formsFirst) {
+            // No field reports focus (common right after a click): use the field the person last clicked.
+            for (int i = events.size() - 1; i >= 0 && field.isEmpty(); i--) {
+                RecordedEvent e = events.get(i);
+                if (RecordedEvent.FORMS.equals(e.source()) && "CLICK".equals(e.type()) && !e.label().isBlank()) {
+                    field = forms.fieldNamed(e.window(), e.label());
+                    break;
+                }
+            }
+        }
+        // Always confirm the field before it is recorded; Forms also offers every field that shows a value.
+        boolean choose = field.isEmpty() && formsFirst;
+        if (field.isPresent()) {
+            RecordedEvent f = field.get();
+            boolean forms2 = RecordedEvent.FORMS.equals(f.source());
+            int answer = overlay.confirmField("Capture this field?\n\n" + (forms2 ? "Window: " + f.window() + "\n" : "Page: " + f.window() + "\n")
+                    + "Field: " + (f.label().isBlank() ? "(focused field)" : f.label()) + "\nValue: "
+                    + (f.value().length() > 120 ? f.value().substring(0, 120) + "..." : f.value()), forms2);
+            if (answer < 0) {
+                return List.of();
+            }
+            choose = answer == 1;
+        }
+        if (choose) {
+            List<RecordedEvent> seen = forms.fieldsWithValues();
+            if (seen.isEmpty()) {
+                overlay.tell("No Forms field with a value was found.\n\n"
+                        + "Click inside the field first, make sure it has a value (save first), then press Capture value again.");
+                return List.of();
+            }
+            int pick = overlay.askChoice("These Forms fields show a value now.\n"
+                    + "Pick the one to capture (window > field = value), or Cancel:",
+                    seen.stream().map(e -> e.window() + " > " + e.label() + " = " + (e.value().length() > 60 ? e.value().substring(0, 60) + "..." : e.value())).toList());
+            if (pick < 0) {
+                return List.of();
+            }
+            field = java.util.Optional.of(seen.get(pick));
         }
         if (field.isEmpty()) {
             overlay.tell("No highlighted field was found, so nothing was captured.\n\nClick inside the field first (in Forms), "
@@ -385,6 +459,8 @@ public final class RecordSession {
             LOG.debug("Captured #{}: {}", events.size(), e.describe());
             if (RecordedEvent.FORMS.equals(e.source()) && "CLICK".equals(e.type()) && e.label().isBlank()) {
                 LOG.info("Forms click #{} has no name ({}); it is kept in the draft as a TODO", events.size(), e.locator());
+                com.centroid.testautomation.core.Decisions.recordForms("position", "click #" + events.size(),
+                        "neither the agent, OCR nor vision could name it; it will replay from an image anchor if one was cut, else by window position");
             }
         }
     }

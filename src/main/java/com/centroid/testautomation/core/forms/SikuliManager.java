@@ -151,9 +151,10 @@ public final class SikuliManager {
      * still matches. The factor that worked is remembered per anchor and tried first afterwards.
      */
     private Match locate(Region area, Pattern pattern, double timeoutSec) {
+        com.centroid.testautomation.core.RunStopSignal.check();
         ConfigManager config = ConfigManager.getInstance();
         if (!config.getBoolean("forms.anchor.scale.fallback", true)) {
-            return area.exists(pattern, timeoutSec);
+            return existsStoppable(area, pattern, timeoutSec);
         }
         String file = pattern.getFilename();
         Double learned = LEARNED_SCALE.get(file);
@@ -163,12 +164,13 @@ public final class SikuliManager {
                 return m;
             }
         }
-        Match match = area.exists(pattern, timeoutSec);
+        Match match = existsStoppable(area, pattern, timeoutSec);
         if (match != null) {
             return match;
         }
         for (double factor : AnchorScaler.parseFactors(
                 config.get("forms.anchor.scales", "0.8,0.9,1.1,1.2,1.25,1.5,0.5,2.0"))) {
+            com.centroid.testautomation.core.RunStopSignal.check();
             if (learned != null && factor == learned) {
                 continue;
             }
@@ -184,6 +186,19 @@ public final class SikuliManager {
         return null;
     }
 
+    /** {@code area.exists} in slices of at most half a second, so the Stop button is heard during a long wait. */
+    private static Match existsStoppable(Region area, Pattern pattern, double timeoutSec) {
+        double left = timeoutSec;
+        while (true) {
+            com.centroid.testautomation.core.RunStopSignal.check();
+            double slice = Math.min(left, 0.5);
+            Match m = area.exists(pattern, slice);
+            if (m != null || (left -= slice) <= 0) {
+                return m;
+            }
+        }
+    }
+
     private Match findScaled(Region area, Pattern pattern, double factor, ConfigManager config) {
         double minimum = config.getDouble("forms.anchor.scale.min.similarity", 0.88);
         Path resized = AnchorScaler.scaled(Path.of(pattern.getFilename()), factor);
@@ -192,6 +207,7 @@ public final class SikuliManager {
     }
 
     public void click(Region target, String actionName) {
+        com.centroid.testautomation.core.RunStopSignal.check();
         if (ItemGuard.skipping()) {
             LOG.info("Skipped (rest of item skipped): click");
             return;
@@ -201,8 +217,55 @@ public final class SikuliManager {
         target.click();
     }
 
+    /** Moves the pointer to {@code target} and turns the wheel; left and right hold Shift (Forms scrolls sideways). */
+    public void scroll(Region target, String direction, int notches, String actionName) {
+        com.centroid.testautomation.core.RunStopSignal.check();
+        if (ItemGuard.skipping()) {
+            LOG.info("Skipped (rest of item skipped): scroll");
+            return;
+        }
+        AuditScreenshotManager.beforeFormsAction("scroll " + actionName, boundsOf(target));
+        LOG.info("Forms scroll: {} {} at {}", direction, notches, actionName);
+        boolean sideways = "left".equals(direction) || "right".equals(direction);
+        boolean forward = "down".equals(direction) || "right".equals(direction);
+        target.hover();
+        if (sideways) {
+            target.keyDown(org.sikuli.script.Key.SHIFT);
+        }
+        try {
+            target.wheel(forward ? org.sikuli.script.Button.WHEEL_DOWN : org.sikuli.script.Button.WHEEL_UP, notches);
+        } finally {
+            if (sideways) {
+                target.keyUp(org.sikuli.script.Key.SHIFT);
+            }
+        }
+    }
+
+    /** A right-click, a double-click or a drag from {@code from} to {@code to} (scrollbar thumbs, splitters). */
+    public void pointer(String gesture, Region from, Region to, String actionName) {
+        com.centroid.testautomation.core.RunStopSignal.check();
+        if (ItemGuard.skipping()) {
+            LOG.info("Skipped (rest of item skipped): {}", gesture);
+            return;
+        }
+        AuditScreenshotManager.beforeFormsAction(gesture + " " + actionName, boundsOf(from));
+        LOG.info("Forms {}: {}", gesture, actionName);
+        switch (gesture) {
+            case "double" -> from.doubleClick();
+            case "right" -> from.rightClick();
+            default -> {
+                try {
+                    from.dragDrop(from, to);
+                } catch (org.sikuli.script.FindFailed e) {
+                    throw new IllegalStateException("Drag " + actionName + " failed: " + e.getMessage(), e);
+                }
+            }
+        }
+    }
+
     /** Double-clicks the centre of {@code target} (e.g. a Navigator entry, which opens the function). */
     public void doubleClick(Region target, String actionName) {
+        com.centroid.testautomation.core.RunStopSignal.check();
         if (ItemGuard.skipping()) {
             LOG.info("Skipped (rest of item skipped): double-click");
             return;
@@ -214,6 +277,7 @@ public final class SikuliManager {
 
     /** Focuses {@code region} (click on its centre) and types {@code text} with a small inter-key delay. */
     public void typeSafe(Region region, String text) {
+        com.centroid.testautomation.core.RunStopSignal.check();
         if (ItemGuard.skipping()) {
             LOG.info("Skipped (rest of item skipped): type");
             return;
@@ -226,6 +290,7 @@ public final class SikuliManager {
 
     /** Types into the currently focused Forms field without clicking (keyboard-driven navigation). */
     public void typeIntoFocused(String text) {
+        com.centroid.testautomation.core.RunStopSignal.check();
         if (ItemGuard.skipping()) {
             LOG.info("Skipped (rest of item skipped): type");
             return;
@@ -240,6 +305,7 @@ public final class SikuliManager {
 
     /** Types a secret. No audit screenshot is taken and the value is never logged. */
     public void typeSecret(Region region, String secret) {
+        com.centroid.testautomation.core.RunStopSignal.check();
         if (ItemGuard.skipping()) {
             LOG.info("Skipped (rest of item skipped): type");
             return;
@@ -260,6 +326,7 @@ public final class SikuliManager {
      * @param modifier {@code null}/empty, or {@code CTRL}, {@code SHIFT}, {@code ALT}, {@code CMD}, combined with '+'
      */
     public void sendShortcut(Region region, String key, String modifier) {
+        com.centroid.testautomation.core.RunStopSignal.check();
         if (ItemGuard.skipping()) {
             LOG.info("Skipped (rest of item skipped): key");
             return;
@@ -267,6 +334,15 @@ public final class SikuliManager {
         String label = (modifier == null || modifier.isBlank() ? "" : modifier.toUpperCase(Locale.ROOT) + "+") + keyLabel(key);
         AuditScreenshotManager.beforeFormsAction("shortcut " + label);
         LOG.info("Forms shortcut: {}", label);
+        if (("ESC".equalsIgnoreCase(key) || "ESCAPE".equalsIgnoreCase(key)) && (modifier == null || modifier.isBlank())
+                && FormsPopup.cancelFront()) {
+            LOG.info("Forms shortcut {} replaced by a click on the Cancel button of the pop-up in front", label);
+            return;
+        }
+        if (FormsAgentClient.getInstance().sendKey(key, modifier)) {
+            LOG.info("Forms shortcut {} sent by the agent (no OS keyboard)", label);
+            return;
+        }
         Region target = region == null ? screen() : region;
         target.type(resolveKey(key), resolveModifiers(modifier));
     }

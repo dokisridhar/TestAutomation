@@ -3,6 +3,11 @@ package com.centroid.testautomation.stepdefs;
 import com.centroid.testautomation.core.CapturedValues;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.record.NameUtil;
+import com.centroid.testautomation.core.record.PrefixReplayer;
+import com.centroid.testautomation.core.record.Recording;
+import com.centroid.testautomation.core.record.RecordingRequires;
+
+import java.util.List;
 import com.centroid.testautomation.pages.forms.RecordedFormsFlow;
 import com.centroid.testautomation.pages.web.RecordedWebFlow;
 
@@ -22,9 +27,33 @@ public class RecordedFlowSteps {
     private static final String[] WEB_PACKAGES = {"com.centroid.testautomation.pages.web", "com.centroid.testautomation.pages.web.ebs"};
     private static final String[] FORMS_PACKAGES = {"com.centroid.testautomation.pages.forms", "com.centroid.testautomation.pages.forms.ebs"};
 
+    private final TestContext context;
+    private final java.util.Set<String> replayed = new java.util.LinkedHashSet<>();
+    private boolean loginPageOpened;
     private String flow;
     private RecordedWebFlow web;
     private RecordedFormsFlow forms;
+
+    public RecordedFlowSteps(TestContext context) {
+        this.context = context;
+    }
+
+    /**
+     * Setup for a flow that starts in the middle of a session: replays another saved recording (and the ones it needs
+     * first) in this scenario's browser and Forms session, the way the recorder did before recording. A recording is
+     * replayed once per scenario. The browser is opened on the login page first, as in a recording.
+     */
+    @io.cucumber.java.en.Given("the recorded flow {string} has been replayed")
+    public void replayRecordedFlow(String slug) throws java.io.IOException {
+        java.nio.file.Path dir = java.nio.file.Path.of(ConfigManager.getInstance().get("record.dir", "recordings")).toAbsolutePath();
+        for (String s : RecordingRequires.expand(dir, flow, List.of(slug)).stream().filter(replayed::add).toList()) {
+            if (!loginPageOpened) {
+                context.oaf().openLoginPage();
+                loginPageOpened = true;
+            }
+            PrefixReplayer.replayFlow(s, Recording.load(s, dir.resolve(s).resolve("recording.tsv")).events(), context.oaf());
+        }
+    }
 
     @Before(order = 1)
     public void bindFlow(Scenario scenario) {
@@ -122,6 +151,11 @@ public class RecordedFlowSteps {
         forms().enter(window, label, CapturedValues.resolve(value));
     }
 
+    @When("in Forms the user chooses {string} in the {string} list of {string}")
+    public void formsChooses(String value, String label, String window) {
+        com.centroid.testautomation.core.forms.PopListChooser.choose(window, label, CapturedValues.resolve(value));
+    }
+
     @When("in Forms the user enters the secret {string} in the {string} field of {string}")
     public void formsEntersSecret(String key, String label, String window) {
         forms().enterSecret(window, label, ConfigManager.getInstance().getRequired(key));
@@ -140,6 +174,26 @@ public class RecordedFlowSteps {
     @When("in Forms the user clicks the unnamed control at position {int},{int} of the Forms window")
     public void formsClicksAt(int x, int y) {
         forms().clickAtPosition(x, y);
+    }
+
+    @When("in Forms the user scrolls {word} {int} at position {int},{int} of the Forms window")
+    public void formsScrolls(String direction, int notches, int x, int y) {
+        forms().scrollAtPosition(direction, notches, x, y);
+    }
+
+    @When("in Forms the user double-clicks at position {int},{int} of the Forms window")
+    public void formsDoubleClicks(int x, int y) {
+        forms().pointerAtPosition("double", x, y, x, y);
+    }
+
+    @When("in Forms the user right-clicks at position {int},{int} of the Forms window")
+    public void formsRightClicks(int x, int y) {
+        forms().pointerAtPosition("right", x, y, x, y);
+    }
+
+    @When("in Forms the user drags from position {int},{int} to position {int},{int} of the Forms window")
+    public void formsDrags(int x, int y, int toX, int toY) {
+        forms().pointerAtPosition("drag", x, y, toX, toY);
     }
 
     @When("in Forms the user chooses the menu {string} at positions {string} with shortcut {string}")

@@ -36,7 +36,7 @@ public class ViewItemTransactionsFormsPage extends BaseFormsPage implements Reco
 
     public void enter(String window, String label, String value) {
         focus(window, label);
-        sikuli.typeIntoFocused(value);
+        typeValue(window, label, value);
     }
 
     public void enterSecret(String window, String label, String secret) {
@@ -54,6 +54,7 @@ public class ViewItemTransactionsFormsPage extends BaseFormsPage implements Reco
     public void chooseMenu(String path, String positions, String key) {
         ReplayCapabilities.logOnce();
         if (ReplayCapabilities.menuRoute(ReplayCapabilities.functionKeys(), !key.isBlank()) == ReplayCapabilities.MenuRoute.KEY) {
+            com.centroid.testautomation.core.Decisions.replayForms("key", path, "menu has a keyboard shortcut (" + key + ") and function keys work on " + Platform.os() + "; no dependence on menu positions");
             log.info("Menu '{}': using key {} ({})", path, key, Platform.os());
             press(key);
             return;
@@ -63,6 +64,7 @@ public class ViewItemTransactionsFormsPage extends BaseFormsPage implements Reco
                     + Platform.os() + " and no click positions were recorded. Re-record it.");
         }
         log.info("Menu '{}': replaying the recorded menu clicks ({}; the key {} is not used here)", path, Platform.os(), key);
+        com.centroid.testautomation.core.Decisions.replayForms("menu clicks", path, key.isBlank() ? "no keyboard shortcut is known for this menu" : "function keys are off on " + Platform.os() + ", so the shortcut " + key + " cannot be used; each click goes through agent/OCR/image/position");
         String[] names = path.split(" > ");
         String[] at = positions.split(";");
         for (int i = 0; i < at.length; i++) {
@@ -87,7 +89,7 @@ public class ViewItemTransactionsFormsPage extends BaseFormsPage implements Reco
     }
 
     private void focus(String window, String label) {
-        if (!FormsAgentClient.getInstance().focus(window, label, 0)) {
+        if (!FormsAgentClient.getInstance().focusWhenReady(window, label, 0)) {
             throw new FormsElementNotFoundException("Forms field '" + label + "' in window '" + window
                     + "' was not found through the Forms agent. Is forms.agent.enabled=true and the window open?");
         }

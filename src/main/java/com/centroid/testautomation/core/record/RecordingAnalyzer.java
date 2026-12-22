@@ -7,6 +7,8 @@ import java.util.List;
 public final class RecordingAnalyzer {
 
     private static final long DOUBLE_CLICK_MS = 800;
+    /** A real double-click is far quicker; a slower second press on the same Forms spot picks an item in an open list. */
+    private static final long FORMS_DOUBLE_CLICK_MS = 300;
 
     private RecordingAnalyzer() {
     }
@@ -20,7 +22,7 @@ public final class RecordingAnalyzer {
     }
 
     public static List<Step> steps(List<RecordedEvent> raw) {
-        List<RecordedEvent> events = Recording.sorted(raw);
+        List<RecordedEvent> events = coalesceScrolls(Recording.sorted(raw));
         List<Step> out = new ArrayList<>();
         int typingFirst = 0;
         int typingLast = 0;
@@ -51,16 +53,47 @@ public final class RecordingAnalyzer {
             }
             switch (e.type()) {
                 case "CHANGE" -> {
-                    if ("SELECT".equals(e.kind())) {
+                    if (RecordedEvent.FORMS.equals(e.source()) && "LIST".equals(e.kind())) {
+                        dropPopListClicks(out, e.label());
+                        out.add(new Step(new Action(Action.Type.CHOOSE, e.source(), e.window(), e.label(), e.value(), "", false), i, i));
+                    } else if ("SELECT".equals(e.kind())) {
                         out.add(new Step(new Action(Action.Type.CHOOSE, e.source(), e.window(), e.label(), e.value(), e.locator(), false), i, i));
                     } else if (!e.label().isBlank() || !e.locator().isBlank()) {
                         out.add(new Step(enter(e, e.value()), i, i));
                     }
                 }
+                case "SCROLL" -> {
+                    String[] dv = e.value().split(":");
+                    int notches = dv.length > 1 ? parseNotches(dv[1]) : 1;
+                    Step prev = out.isEmpty() ? null : out.get(out.size() - 1);
+                    if (prev != null && prev.action().type() == Action.Type.SCROLL && prev.action().label().equals(dv[0])
+                            && prev.action().locator().equals(e.locator())) {
+                        Action a = prev.action();
+                        out.set(out.size() - 1, new Step(new Action(Action.Type.SCROLL, a.source(), a.window(), a.label(),
+                                String.valueOf(parseNotches(a.value()) + notches), a.locator(), false), prev.first(), i));
+                    } else {
+                        out.add(new Step(new Action(Action.Type.SCROLL, e.source(), e.window(), dv[0], String.valueOf(notches), e.locator(), false), i, i));
+                    }
+                }
                 case "CAPTURE" -> out.add(new Step(new Action(Action.Type.CAPTURE, e.source(), e.window(), e.label(), e.value(), e.locator(), false), i, i));
                 case "LOGIC" -> out.add(new Step(new Action(Action.Type.LOGIC, "", e.window(), "", e.value(), "", false), i, i));
                 case "KEY" -> out.add(new Step(new Action(Action.Type.PRESS, e.source(), e.window(), "", e.value(), "", false), i, i));
+                case "DRAG" -> out.add(new Step(new Action(Action.Type.POINTER, e.source(), e.window(), "drag", e.value(), e.locator(), false), i, i));
                 case "CLICK" -> {
+                    if (RecordedEvent.FORMS.equals(e.source()) && ("double".equals(e.value()) || "right".equals(e.value()))
+                            && e.locator().contains(";x:")) {
+                        // the first press of a double click was already recorded as a single click: replace it
+                        if ("double".equals(e.value()) && !out.isEmpty() && lastClickTs != null && e.ts() - lastClickTs < 800) {
+                            Action prev = out.get(out.size() - 1).action();
+                            if (prev.type() == Action.Type.SELECT || prev.type() == Action.Type.UNMATCHED) {
+                                out.remove(out.size() - 1);
+                            }
+                        }
+                        out.add(new Step(new Action(Action.Type.POINTER, e.source(), e.window(), e.value(), "", e.locator(), false), i, i));
+                        lastClick = null;
+                        lastClickTs = null;
+                        continue;
+                    }
                     boolean positioned = RecordedEvent.FORMS.equals(e.source()) && e.locator().contains(";x:")
                             && !isFieldKind(e.kind()) && !"BUTTON".equals(e.kind()) && !"LIST".equals(e.kind())
                             && !"CHECK".equals(e.kind());
@@ -70,7 +103,7 @@ public final class RecordingAnalyzer {
                         if (!isFieldKind(e.kind())) {
                             Action lost = new Action(Action.Type.UNMATCHED, e.source(), e.window(), e.label(), "", e.locator(), false);
                             boolean same = lastClick != null && lastClick.equals(lost) && lastClickTs != null
-                                    && e.ts() - lastClickTs < DOUBLE_CLICK_MS;
+                                    && e.ts() - lastClickTs < FORMS_DOUBLE_CLICK_MS;
                             if (!same) {
                                 out.add(new Step(lost, i, i));
                             }
@@ -98,6 +131,33 @@ public final class RecordingAnalyzer {
             out.add(new Step(enter(typing, typed.toString()), typingFirst, typingLast));
         }
         return collapseClearField(out);
+    }
+
+    /**
+     * A poplist pick was recorded as a click that opened the list and a click on the item. The "chooses" step replaces
+     * them: the trailing clicks are removed, back to and including the one that opened this list.
+     */
+    private static void dropPopListClicks(List<Step> out, String listLabel) {
+        int removed = 0;
+        while (!out.isEmpty() && removed < 3) {
+            Action last = out.get(out.size() - 1).action();
+            boolean click = RecordedEvent.FORMS.equals(last.source())
+                    && (last.type() == Action.Type.UNMATCHED || last.type() == Action.Type.SELECT);
+            if (!click) {
+                return;
+            }
+            out.remove(out.size() - 1);
+            removed++;
+            if (last.label().trim().equalsIgnoreCase(listLabel.trim())) {
+                // the opening click; a second click with this name just before it is the same open/pick pair
+                while (!out.isEmpty() && out.get(out.size() - 1).action().label().trim().equalsIgnoreCase(listLabel.trim())
+                        && (out.get(out.size() - 1).action().type() == Action.Type.UNMATCHED
+                                || out.get(out.size() - 1).action().type() == Action.Type.SELECT)) {
+                    out.remove(out.size() - 1);
+                }
+                return;
+            }
+        }
     }
 
     /** The key that clears the current field in Oracle Forms (Edit > Clear > Field). */
@@ -197,5 +257,60 @@ public final class RecordingAnalyzer {
         }
         out.add(new Step(new Action(Action.Type.LOGIN, RecordedEvent.OAF, events.get(passwordIndex).window(), "", "", "", true), start, end));
         return end;
+    }
+
+    /** Largest number of notches one scroll step may hold; a trackpad swipe sends hundreds of tiny events. */
+    static final int MAX_SCROLL_NOTCHES = 30;
+
+    /**
+     * A wheel turn or trackpad swipe arrives as many SCROLL events. Events less than 700 ms apart become one event with the
+     * net movement on the main axis (the other axis is noise from a diagonal swipe). A swipe that nets to zero is dropped.
+     */
+    static List<RecordedEvent> coalesceScrolls(List<RecordedEvent> events) {
+        List<RecordedEvent> out = new ArrayList<>();
+        for (int i = 0; i < events.size(); i++) {
+            RecordedEvent e = events.get(i);
+            if (!"SCROLL".equals(e.type())) {
+                out.add(e);
+                continue;
+            }
+            int vert = 0;
+            int horiz = 0;
+            long last = e.ts();
+            int j = i;
+            for (; j < events.size(); j++) {
+                RecordedEvent n = events.get(j);
+                if (!"SCROLL".equals(n.type()) || n.ts() - last > 700) {
+                    break;
+                }
+                last = n.ts();
+                String[] dv = n.value().split(":");
+                int k = dv.length > 1 ? parseNotches(dv[1]) : 1;
+                switch (dv[0]) {
+                    case "down" -> vert += k;
+                    case "up" -> vert -= k;
+                    case "right" -> horiz += k;
+                    case "left" -> horiz -= k;
+                    default -> { }
+                }
+            }
+            i = j - 1;
+            boolean sideways = Math.abs(horiz) > Math.abs(vert);
+            int net = sideways ? horiz : vert;
+            if (net != 0) {
+                String dir = sideways ? (net > 0 ? "right" : "left") : (net > 0 ? "down" : "up");
+                out.add(new RecordedEvent(e.ts(), e.source(), e.type(), e.kind(), e.window(), e.label(),
+                        dir + ":" + Math.min(Math.abs(net), MAX_SCROLL_NOTCHES), e.locator(), e.shot()));
+            }
+        }
+        return out;
+    }
+
+    private static int parseNotches(String s) {
+        try {
+            return Math.max(1, Integer.parseInt(s.trim()));
+        } catch (NumberFormatException e) {
+            return 1;
+        }
     }
 }

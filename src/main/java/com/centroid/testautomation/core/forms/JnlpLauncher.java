@@ -117,6 +117,37 @@ public final class JnlpLauncher {
         return !LAUNCHED.isEmpty() || externalLaunchDetected;
     }
 
+    /** Waits for launched Forms processes to end on their own (after a graceful exit); returns false on timeout. */
+    public static boolean awaitFormsExit(java.time.Duration timeout) {
+        long end = System.nanoTime() + timeout.toNanos();
+        List<ProcessHandle> watched;
+        synchronized (JnlpLauncher.class) {
+            List<String> patterns = new ArrayList<>(ConfigManager.getInstance().getList("forms.cleanup.process.patterns"));
+            patterns.addAll(LAUNCHED_JNLP_NAMES);
+            ProcessHandle self = ProcessHandle.current();
+            watched = ProcessHandle.allProcesses().filter(ph -> ph.pid() != self.pid())
+                    .filter(ph -> commandLineMatches(ph, patterns)).toList();
+        }
+        for (ProcessHandle ph : watched) {
+            long left = end - System.nanoTime();
+            if (left <= 0) {
+                LOG.warn("Forms did not exit within {}s; it will be terminated", timeout.toSeconds());
+                return false;
+            }
+            try {
+                ph.onExit().get(left, TimeUnit.NANOSECONDS);
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                LOG.warn("Forms process {} still alive after graceful exit; it will be terminated", ph.pid());
+                return false;
+            }
+        }
+        LOG.info("Forms exited gracefully");
+        return true;
+    }
+
     /** Records that the browser launched Java Web Start directly (e.g. via {@code jnlps://} protocol). */
     public static synchronized void markExternalLaunch() {
         externalLaunchDetected = true;
