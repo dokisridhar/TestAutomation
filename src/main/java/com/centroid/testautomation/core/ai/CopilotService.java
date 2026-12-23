@@ -163,13 +163,20 @@ public final class CopilotService {
         throw new IllegalStateException("Copilot gave an unexpected sign-in step.");
     }
 
-    /** The second advance blocks until the user approves (or the code expires), so it waits on its own thread. */
+    /**
+     * Waits for the user's approval on its own thread. The waiting advance carries the flow id only: {@code allowPlaintext}
+     * answers a consent request, and the CLI rejects it when it has not asked. A device-code step again means not approved yet.
+     */
     private void waitInBackground(String id) {
         Thread t = new Thread(() -> {
             try {
                 var rpc = client().getRpc().account.authenticate;
-                boolean plain = ConfigManager.getInstance().getBoolean("ai.copilot.allow.plaintext", false);
-                AccountAuthenticateStep step = rpc.advance(AccountAuthenticateAdvanceParams.builder().flowId(id).allowPlaintext(plain ? Boolean.TRUE : null).build()).get(20, TimeUnit.MINUTES);
+                var waiting = AccountAuthenticateAdvanceParams.builder().flowId(id).build();
+                AccountAuthenticateStep step = rpc.advance(waiting).get(20, TimeUnit.MINUTES);
+                while (step instanceof AccountAuthenticateStepDeviceCode dc && id.equals(flowId)) {
+                    Thread.sleep(1000L * (dc.getInterval() == null ? 5 : Math.max(1, dc.getInterval().intValue())));
+                    step = rpc.advance(waiting).get(20, TimeUnit.MINUTES);
+                }
                 LOG.info("Copilot sign-in step after approval: {}", step == null ? "none" : step.getClass().getSimpleName());
                 if (step instanceof AccountAuthenticateStepPlaintextConsentRequired) {
                     // The CLI found no secure store (keychain) for the credential and asks to keep it in a plain file.

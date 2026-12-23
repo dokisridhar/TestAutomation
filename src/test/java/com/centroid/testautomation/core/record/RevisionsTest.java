@@ -88,4 +88,22 @@ public class RevisionsTest {
         Revisions.discard(root, "po.feature");
         assertTrue(Files.exists(root.resolve("src/test/resources/features/po.feature")));
     }
+
+    @Test
+    void disabledStepAndItsTableComeBackUnchanged() throws Exception {
+        Path root = java.nio.file.Files.createTempDirectory("rev");
+        Path dir = java.nio.file.Files.createDirectories(root.resolve("src/test/resources/features"));
+        String text = "Feature: f\n  Scenario: s\n    Given x\n      | a |\n    And y\n      \"\"\"\n      And not a step\n\n      \"\"\"\n    Then z\n";
+        java.nio.file.Files.writeString(dir.resolve("d.feature"), text);
+        Path copy = root.resolve(Revisions.start(root, "d.feature"));
+        Revisions.toggleSteps(root, "d.feature", java.util.List.of(3, 5), false);
+        assertTrue(java.nio.file.Files.readAllLines(copy).subList(2, 9).stream().allMatch(l -> l.trim().startsWith("# disabled:")));
+        Revisions.editStep(root, "d.feature", 3, "enable", "");
+        Revisions.editStep(root, "d.feature", 5, "enable", "");
+        org.junit.jupiter.api.Assertions.assertEquals(text, java.nio.file.Files.readString(copy).replace("\r\n", "\n"));
+        Revisions.editStep(root, "d.feature", 5, "disable", "");
+        Revisions.editStep(root, "d.feature", 5, "delete", "");
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("Feature: f", "  Scenario: s", "    Given x", "      | a |", "    Then z"),
+                java.nio.file.Files.readAllLines(copy));
+    }
 }

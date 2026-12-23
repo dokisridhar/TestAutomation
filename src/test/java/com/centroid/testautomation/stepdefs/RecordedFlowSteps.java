@@ -1,5 +1,6 @@
 package com.centroid.testautomation.stepdefs;
 
+import com.centroid.testautomation.core.forms.FormsNames;
 import com.centroid.testautomation.core.CapturedValues;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.record.NameUtil;
@@ -55,32 +56,71 @@ public class RecordedFlowSteps {
         }
     }
 
+    /** Switches the page objects used by the following steps; written around steps copied from a setup feature. */
+    @io.cucumber.java.en.Given("the steps of flow {string} follow")
+    public void useFlow(String slug) {
+        flow = slug;
+        web = null;
+        forms = null;
+    }
+
     @Before(order = 1)
     public void bindFlow(Scenario scenario) {
         flow = scenario.getSourceTagNames().stream().filter(t -> t.startsWith(FLOW_TAG))
                 .map(t -> t.substring(FLOW_TAG.length())).findFirst().orElse(null);
         web = null;
         forms = null;
+        com.centroid.testautomation.core.forms.RecordRow.clear();
     }
 
     private RecordedWebFlow web() {
         if (web == null) {
-            web = create(RecordedWebFlow.class, WEB_PACKAGES, "WebPage");
+            web = controlled(RecordedWebFlow.class, create(RecordedWebFlow.class, WEB_PACKAGES, "WebPage"));
         }
         return web;
     }
 
     private RecordedFormsFlow forms() {
         if (forms == null) {
-            forms = create(RecordedFormsFlow.class, FORMS_PACKAGES, "FormsPage");
+            forms = controlled(RecordedFormsFlow.class, create(RecordedFormsFlow.class, FORMS_PACKAGES, "FormsPage"));
         }
         return forms;
     }
 
+    /** Every action on the page object can be paused, retried or handed to the person (see {@code PlaybackControl}). */
+    private <T> T controlled(Class<T> type, T page) {
+        return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> {
+            Object[] result = {method.getReturnType() == boolean.class ? Boolean.TRUE : null};
+            com.centroid.testautomation.core.PlaybackControl.guard(() -> {
+                try {
+                    result[0] = method.invoke(page, args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    if (e.getCause() instanceof RuntimeException r) {
+                        throw r;
+                    }
+                    if (e.getCause() instanceof Error error) {
+                        throw error;
+                    }
+                    throw new IllegalStateException(e.getCause());
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(e);
+                }
+            }, RecordedFlowSteps::markManual);
+            return result[0];
+        }));
+    }
+
+    private static void markManual() {
+        com.centroid.testautomation.core.ScenarioContext.sink().ifPresent(s -> s.attach(
+                "{\"flag\":\"warning\",\"text\":\"Done by hand by the person watching the run\"}"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8), "application/x-ebs-step", "ebs-step"));
+    }
+
     private <T> T create(Class<T> type, String[] packages, String suffix) {
         if (flow == null || flow.isBlank()) {
-            throw new IllegalStateException("This step belongs to a recorded flow. Tag the feature or scenario with "
-                    + FLOW_TAG + "<name>, for example " + FLOW_TAG + "view_item_transactions.");
+            // a test written without a recording
+            return type.cast(type == RecordedWebFlow.class ? new com.centroid.testautomation.pages.web.GenericWebPage()
+                    : new com.centroid.testautomation.pages.forms.GenericFormsPage());
         }
         String simple = NameUtil.className(flow) + suffix;
         for (String pkg : packages) {
@@ -140,7 +180,8 @@ public class RecordedFlowSteps {
         if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
             return; // this loop item has no value
         }
-        forms().select(window, CapturedValues.resolve(label));
+        var t = FormsNames.resolve(window, CapturedValues.resolve(label));
+        forms().select(t.window(), t.label());
     }
 
     @When("in Forms the user enters {string} in the {string} field of {string}")
@@ -148,17 +189,80 @@ public class RecordedFlowSteps {
         if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
             return; // this loop item has no value
         }
-        forms().enter(window, label, CapturedValues.resolve(value));
+        var t = FormsNames.resolve(window, label);
+        forms().enter(t.window(), t.label(), CapturedValues.resolve(value));
     }
 
     @When("in Forms the user chooses {string} in the {string} list of {string}")
     public void formsChooses(String value, String label, String window) {
-        com.centroid.testautomation.core.forms.PopListChooser.choose(window, label, CapturedValues.resolve(value));
+        var t = FormsNames.resolve(window, label);
+        com.centroid.testautomation.core.PlaybackControl.guard(() -> com.centroid.testautomation.core.forms.PopListChooser
+                .choose(t.window(), t.label(), CapturedValues.resolve(value)), RecordedFlowSteps::markManual);
     }
 
     @When("in Forms the user enters the secret {string} in the {string} field of {string}")
     public void formsEntersSecret(String key, String label, String window) {
-        forms().enterSecret(window, label, ConfigManager.getInstance().getRequired(key));
+        var t = FormsNames.resolve(window, label);
+        forms().enterSecret(t.window(), t.label(), ConfigManager.getInstance().getRequired(key));
+    }
+
+    // ---- moving between forms, checked through the Forms agent
+
+    /** One press of the Exit key, then the window must be gone; never repeated, so it cannot exit the application. */
+    @When("in Forms the user closes the {string} window")
+    public void formsCloses(String window) {
+        com.centroid.testautomation.core.forms.FormsChecks.awaitOpen(window);
+        forms().press("F4");
+        com.centroid.testautomation.core.forms.FormsChecks.awaitClosed(window);
+    }
+
+    @When("the Forms window {string} should be open")
+    public void formsWindowOpen(String window) {
+        com.centroid.testautomation.core.forms.FormsChecks.awaitOpen(window);
+    }
+
+    @When("the {string} field of {string} should be empty")
+    public void formsFieldEmpty(String label, String window) {
+        var t = FormsNames.resolve(window, label);
+        com.centroid.testautomation.core.forms.FormsChecks.awaitEmpty(t.window(), t.label());
+    }
+
+    // ---- multi-line entry (written into the feature that a data file run generates)
+
+    @When("in Forms the user starts a new record from the {string} field of {string}")
+    public void formsNewRecord(String label, String window) {
+        var t = FormsNames.resolve(window, label);
+        com.centroid.testautomation.core.PlaybackControl.guard(() -> com.centroid.testautomation.core.forms.RecordRow
+                .next(t.window(), t.label(), () -> forms().press("Down"), () -> forms().press("Tab")),
+                RecordedFlowSteps::markManual);
+    }
+
+    @When("in Forms the user has entered the last line")
+    public void formsLastLine() {
+        com.centroid.testautomation.core.forms.RecordRow.clear();
+    }
+
+    @When("in Forms the user opens {string} from the Navigator")
+    public void opensFromNavigator(String menuPath) {
+        awaitForms();
+        context.formsNavigator().openFromNavigator(menuPath);
+    }
+
+    @When("in Forms the user switches the responsibility to {string}")
+    public void switchesResponsibilityInForms(String responsibility) {
+        awaitForms();
+        context.formsNavigator().switchResponsibility(responsibility);
+    }
+
+    @When("in Forms the user returns to the Navigator")
+    public void returnsToNavigator() {
+        awaitForms();
+        context.formsNavigator().returnToNavigator();
+    }
+
+    private void awaitForms() {
+        context.formsNavigator().waitForFormsLaunch(com.centroid.testautomation.core.config.ConfigManager
+                .getInstance().getInt("forms.timeout.seconds", 45));
     }
 
     @When("in Forms the user presses {string}")
@@ -198,7 +302,28 @@ public class RecordedFlowSteps {
 
     @When("in Forms the user chooses the menu {string} at positions {string} with shortcut {string}")
     public void formsChoosesMenu(String path, String positions, String key) {
+        // by name through the agent first: it does not depend on where the menu is drawn
+        var byName = com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().menu(path);
+        if (byName.ok()) {
+            return;
+        }
+        if (byName.why().contains("disabled")) {
+            throw new com.centroid.testautomation.core.forms.FormsElementNotFoundException(
+                    "Menu '" + path + "' is greyed out in this form.");
+        }
         forms().chooseMenu(path, positions, key);
+    }
+
+    @When("in Forms the user chooses the menu {string}")
+    public void formsChoosesMenuByName(String path) {
+        awaitForms();
+        context.formsNavigator().chooseMenu(path);
+    }
+
+    @When("in Forms the user opens the function {string}")
+    public void opensFunction(String name) {
+        awaitForms();
+        context.formsNavigator().openFunction(name);
     }
 
     @When("in Forms the user clicks {string} at position {int},{int} of the Forms window")
@@ -220,11 +345,12 @@ public class RecordedFlowSteps {
 
     @When("in Forms the user captures the {string} field of {string} as {string}")
     public void formsCaptures(String label, String window, String name) {
-        forms().capture(window, label, name);
+        var t = FormsNames.resolve(window, label);
+        forms().capture(t.window(), t.label(), name);
     }
 
     @When("in Forms the user captures the focused field of {string} as {string}")
     public void formsCapturesFocused(String window, String name) {
-        forms().capture(window, "", name);
+        forms().capture(FormsNames.resolve(window, "").window(), "", name);
     }
 }

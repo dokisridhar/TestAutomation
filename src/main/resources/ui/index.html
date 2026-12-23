@@ -234,6 +234,7 @@
   <button class="btn danger" id="quitBtn" title="Stop the GUI process started by scripts/test-ui" onclick="quitGui()">Quit GUI</button>
 </header>
 <div id="bar"></div>
+<div id="live" class="card" style="display:none;margin:8px 12px"></div>
 <div class="shell">
 <nav id="tabs">
   <div class="cap">Setup</div>
@@ -264,11 +265,31 @@
   <div class="card listOnly"><h2>Project overview</h2><div id="projStamp" class="hint" style="margin-top:0"></div><div id="stats" class="stats">Loading...</div>
     <div class="toolbar" style="margin:12px 0"><button class="btn secondary sm" onclick="exportZip('project')">Export project</button> <button class="btn secondary sm" onclick="importZip()">Import (project, recording or test)</button> <span class="hint" style="margin:0">A zip holds recordings, tests and Forms anchors. Settings and passwords are never exported.</span></div><div class="envbar" id="projEnv"></div></div>
   <div class="card listOnly"><h2>Features, scenarios and steps</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="projFilter" placeholder="Filter features and scenarios by name, tag, step or file"></div><span class="hint" id="projCount" style="margin:0"></span></div><div id="projFeatures">Loading...</div></div>
+  <div class="card listOnly"><h2>New test without recording</h2>
+    <p class="hint">Creates a feature file and opens it in Edit steps, where you add steps from a list.</p>
+    <div class="row">
+      <div><label>Name</label><input type="text" id="newName" placeholder="Return to empty requisition"></div>
+      <div><label>Start from (optional)</label><select id="newStart" onchange="$('newFlowBox').style.display = this.value.endsWith('.feature') ? 'none' : ''"></select></div>
+      <div id="newFlowBox"><label>Use the screens of (optional)</label><select id="newFlow"></select></div>
+      <div style="flex:0"><label>&nbsp;</label><button class="btn" onclick="createFeature()">Create</button></div>
+    </div></div>
   <div class="card fs" id="editCard" style="display:none"><h2 id="editTitle">Edit steps</h2>
     <p class="hint">You are editing a working copy; the live feature is untouched. Change a step and press Save, delete it, or add a step after it. When you are done, promote it as a new version.</p>
+    <div class="stepbar" style="margin-bottom:12px"><button class="btn sm" onclick="parameterizeFromEdit()">Parameterize: run for a list of items...</button> <span class="hint" style="margin:0">Replaces a typed value, such as an item code, with each value in your list.</span></div>
+    <div class="card" style="margin:0 0 12px"><label>Add a step</label>
+      <select id="stepPick" onchange="showStepBlanks()"></select>
+      <div class="row" id="stepBlanks"></div>
+      <button class="btn sm" onclick="addPickedStep()">Add step</button>
+      <label style="margin-top:8px">Or type a step</label><div class="row"><div><input type="text" id="stepText" placeholder='in Forms the user presses "Tab"' onkeydown="if(event.key==='Enter')addTypedStep()"></div><div style="flex:0"><button class="btn sm" onclick="addTypedStep()">Add typed step</button></div></div> <span class="hint" style="margin:0">It goes after the step you last clicked, or at the end.</span></div>
+    <div class="card" style="margin:0 0 12px" id="sampleCard"><label>Samples: add several steps at once</label>
+      <select id="samplePick" onchange="showSample()"></select>
+      <div class="row" id="sampleBlanks"></div>
+      <pre id="samplePreview" style="font:12px var(--mono);white-space:pre-wrap;margin:6px 0"></pre>
+      <button class="btn sm" id="sampleAdd" onclick="addSample()">Add these steps</button> <span class="hint" id="sampleWhere" style="margin:0"></span></div>
     <div id="editHelper" class="hint"></div>
     <div id="editLines"></div>
-    <div class="stepbar"><span class="hint" id="editInfo"></span> <button class="btn sm" onclick="promoteRevision(editFile).then(closeEdit)">Promote as new version</button> <button class="btn secondary sm" onclick="fsToggle($('editCard'))" title="Esc to leave">&#x26F6; Full screen</button> <button class="btn secondary sm" onclick="closeEdit()">Close</button></div></div>
+    <details class="stepsview scr" id="scrEdit" ontoggle="if(this.open)loadScreens(this)"><summary>Screen fields: form names, field names and values</summary><div></div></details>
+    <div class="stepbar"><button class="btn danger sm" id="delPicked" disabled onclick="deletePicked()">Delete selected</button> <button class="btn secondary sm" id="offPicked" disabled onclick="togglePicked(false)">Disable selected</button> <button class="btn secondary sm" id="onPicked" disabled onclick="togglePicked(true)">Enable selected</button> <span class="hint" id="pickedCount"></span> <span class="hint" id="editInfo"></span> <button class="btn sm" onclick="promoteRevision(editFile).then(closeEdit)">Promote as new version</button> <button class="btn secondary sm" onclick="fsToggle($('editCard'))" title="Esc to leave">&#x26F6; Full screen</button> <button class="btn secondary sm" onclick="closeEdit()">Close</button></div></div>
   <div class="card listOnly"><h2>Code</h2><div id="projCode"></div></div>
 </section>
 
@@ -279,7 +300,7 @@
       <div class="recconn"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:6px 0 0"></div></div>
       <div class="recname"><label>Tag expression</label><input type="text" id="tags" value="@Smoke"></div>
       <div class="runenv"><label>Environment</label><input type="text" id="env" placeholder="dev, uat ..."></div>
-      <div class="runact" style="flex:0"><label>&nbsp;</label><div class="runacts"><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)"><input type="checkbox" id="headless"> headless</label><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)" title="Record and playback print a DECISION line for every step: which layer found the control (Playwright, agent, image, OCR, vision, key, position) and why"><input type="checkbox" id="debugWhy" onchange="post('debug', {on: this.checked})"> show why (debug)</label><button class="btn" id="runBtn" onclick="startRun()">Run</button></div></div>
+      <div class="runact" style="flex:0"><label>&nbsp;</label><div class="runacts"><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)"><input type="checkbox" id="headless"> headless</label><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)" title="Run in the browser tab and Forms window already open, and leave them open afterwards"><input type="checkbox" id="useOpen"> use open windows</label><button class="btn secondary sm" type="button" style="white-space:nowrap" title="Opens a separate Chrome that runs and recordings can attach to" onclick="openChrome('useOpen')">Open Chrome</button><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;color:var(--text)" title="Record and playback print a DECISION line for every step: which layer found the control (Playwright, agent, image, OCR, vision, key, position) and why"><input type="checkbox" id="debugWhy" onchange="post('debug', {on: this.checked})"> show why (debug)</label><button class="btn" id="runBtn" onclick="startRun()">Run</button></div></div>
     </div>
     <div class="quick"><span class="hint" style="margin:0">Quick pick:</span> <span class="tag" onclick="useTag('@Smoke')">@Smoke</span><span class="tag" onclick="useTag('@Regression')">@Regression</span><span class="tag" onclick="useTag('@selftest')">@selftest</span><span class="tag" onclick="useTag('not @wip')">not @wip</span></div>
     <p class="hint">If a run fails for a reason the framework can learn from (a new component type, a Java setting), it learns it and reruns just those scenarios by itself. Real test failures are never rerun. The report shows every attempt.</p>
@@ -288,12 +309,42 @@
     <div id="capList"></div>
     <p class="hint">Values the run has captured so far (they update while it runs, and stay until the next run starts). A name with several values shows them as [1], [2], ... in the order captured; the report lists the same values per scenario.</p>
   </div>
+  <div class="card" id="rowsCard" style="display:none"><h2>Data file results</h2>
+    <div id="rowsList" style="overflow-x:auto"></div>
+    <div class="stepbar" style="margin-top:10px"><button class="btn sm" onclick="downloadRows()">Download CSV</button></div>
+    <p class="hint">Saved "Check in EBS" means Commit was pressed but not confirmed: look before running those rows again. Screenshots are in the report and in data-rows.html beside it.</p>
+  </div>
   <div class="card" id="failCard" style="display:none"><h2>Failed scenarios</h2>
     <div id="failList"></div>
     <div class="stepbar" style="margin-top:10px"><button class="btn sm" id="rerunIntBtn" onclick="rerunFailed('intermittent')">Rerun the intermittent ones</button> <button class="btn secondary sm" id="rerunAllBtn" onclick="rerunFailed('all')">Rerun all failed</button></div>
     <p class="hint"><b>Intermittent</b> (network, closed browser, slow page): rerunning as is may pass. <b>Missing value</b>: a value from an earlier scenario was not captured; rerun or fix that scenario first. <b>Element or step problem / real failure</b>: rerunning will most likely fail the same way, so fix the recording (Record tab, re-record steps) or the test first. Values captured earlier are kept for the rerun.</p>
   </div>
   <div class="card"><h2>Features</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="featFilter" placeholder="Filter scenarios by name, tag or file   ( / )"></div><span class="hint" id="featCount" style="margin:0"></span></div><div id="features">Loading...</div></div>
+</section>
+
+<section id="datarun">
+  <div class="page-h"><h2>Run with a data file</h2><p>Attach the file, check the mapping and steps, then run.</p></div>
+  <div class="stepbar" style="margin-bottom:12px"><button class="btn secondary sm" onclick="goTab('run')">&#x2190; Back to Run tests</button></div>
+  <div class="card"><h2 id="dataTitle">Data file</h2>
+    <label for="dataFile">Excel (.xlsx, .xls) or CSV file: header row first, one record per row</label>
+    <input type="file" id="dataFile" accept=".xlsx,.xls,.csv" onchange="inspectData()">
+    <div id="dataMap" style="display:none">
+      <p class="hint" id="dataLast"></p>
+      <div id="dataPreview"></div>
+      <h3>Which column goes into which field</h3>
+      <div id="dataFields"></div>
+      <h3>Steps repeated for each row</h3>
+      <div class="row"><div><label for="dataGroup">Group column (rows with the same value make one requisition)</label><select id="dataGroup"></select></div></div>
+      <div class="row"><div><label for="dataResp">Responsibility column (blank cells use the recorded one)</label><select id="dataResp"></select></div><div><label for="dataFunc">Menu function column, e.g. Menu &gt; Submenu &gt; Function</label><select id="dataFunc"></select></div></div>
+      <div class="row"><div><label for="dataFrom">From step</label><select id="dataFrom"></select></div><div><label for="dataTo">To step</label><select id="dataTo"></select></div></div>
+      <p class="hint">Each group runs the steps before these once, these steps for each of its rows with a new line (Next Record) in between, then the remaining steps (such as Commit and Approve). The first group signs in; later groups go back to the Navigator and carry on in the same session when the scenario opens Forms from a responsibility menu. If a group fails, the next one still runs. The mapping is remembered for this scenario.</p>
+      <h3>Steps added automatically</h3>
+      <p class="hint">The run adds these to your recorded steps. Keep them as they are, or change them (one step per line; empty leaves the step out). Changes are remembered for this scenario when you run. After a run passes, its settings, data file, steps and row results are also saved under recordings/data-runs. Words in {braces} are filled in for you. Menu clicks come from the responsibility and function columns. Use Show steps to see the whole result.</p>
+      <div id="dataAuto"></div>
+      <pre id="dataSteps" style="display:none;max-height:420px;overflow:auto"></pre>
+      <div class="stepbar"><button class="btn sm" onclick="runData()">Run with this file</button> <button class="btn secondary sm" onclick="previewData()">Show steps</button> </div>
+    </div>
+  </div>
 </section>
 
 <section id="discover">
@@ -315,11 +366,14 @@
     <div class="row recform">
       <div class="recconn"><label>Connection</label><select class="connSel" title="Connection to use (add them under Connections)" onchange="chooseConnection(this.value)"></select><div class="hint connNote" style="margin:6px 0 0"></div></div>
       <div class="recname"><label>Name of the flow</label><input type="text" id="recName" placeholder="e.g. create purchase order"></div>
-      <div class="recname"><label>Start after (optional)</label><input type="text" id="recAfter" list="recAfterList" placeholder="recordings replayed first, e.g. web_login, open_menu"><datalist id="recAfterList"></datalist></div>
+      <div class="recname"><label>Start after (optional)</label><input type="text" id="recAfter" list="recAfterList" placeholder="project feature (or recording) run first, e.g. login.feature@3"><datalist id="recAfterList"></datalist></div>
+      <div style="flex:0"><label>&nbsp;</label><label style="display:flex;gap:6px;align-items:center;margin:0;height:39px;white-space:nowrap;color:var(--text)" title="Record in the browser tab and Forms window that are already open"><input type="checkbox" id="recOpen"> use open windows</label></div>
+      <div style="flex:0"><label>&nbsp;</label><button class="btn secondary sm" type="button" style="white-space:nowrap" title="Opens a separate Chrome that runs and recordings can attach to" onclick="openChrome('recOpen')">Open Chrome</button></div>
       <div style="flex:0"><label>&nbsp;</label><button class="btn" id="recBtn" onclick="startRecording()">Start recording</button></div>
       <div style="flex:0"><label>&nbsp;</label><button class="btn danger" id="recStopBtn" disabled onclick="post('stop')">Stop recording</button></div>
     </div>
-    <p class="hint"><b>Start after</b>: list saved recordings (comma separated, in order) to replay first, for example a web login and a menu recording. Recording then starts where they leave the browser and Forms applet, and the generated feature runs them first too. Leave it empty to record from the login page.</p>
+    <p class="hint"><b>Start after</b>: choose a project feature (your edited steps) or a saved recording to run first; separate several with commas. Add <b>@N</b> to a feature to stop after step N. A feature needs exactly one plain scenario. Leave it empty to record from the login page.</p>
+    <p class="hint"><b>Use open windows</b> (leave Start after empty): records in the Forms window that is already open, and in the browser started with <b>Open Chrome</b>. Log in there first. It is a separate Chrome with its own profile; other programs on this computer can control it while it is open, so close it when you are done.</p>
     <p class="hint">A browser opens on the application login page. Work as normal (including in Oracle Forms when the application uses it). Press Stop recording when you are done. Passwords and secret-looking fields are never recorded.</p>
   </div>
   <div class="card listOnly"><h2>Recordings</h2><div class="toolbar" style="margin-bottom:12px"><div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" id="recFilter" placeholder="Filter recordings by name"></div><span class="hint" id="recCount" style="margin:0"></span></div><div id="recordings">None yet.</div>
@@ -368,6 +422,7 @@
     </details>
     <div id="stepVars" class="varlist"></div>
     <div id="stepIssues"></div>
+    <details class="stepsview scr" id="scrSteps" ontoggle="if(this.open)loadScreens(this)"><summary>Screen fields: form names, field names and values</summary><div></div></details>
     <div class="stepbar"><button class="btn secondary sm" onclick="reviewSteps()" title="Looks for missing steps (a value that was pasted but not recorded, no check after a list of values or Save). Nothing is changed until you preview and accept.">Review steps with the helper...</button></div>
     <div id="advice"></div>
     <div class="stepbar viewbar"><button class="btn secondary sm" id="viewFlow" onclick="setStepView('flow')">Flow</button> <button class="btn secondary sm" id="viewList" onclick="setStepView('list')">Step list</button> <button class="btn secondary sm" onclick="fsToggle($('stepsCard'))" title="Esc to leave">&#x26F6; Full screen</button> <span class="hint">Flow shows the same steps as connected nodes. Click a node to select its steps.</span></div>
@@ -382,6 +437,7 @@
     <div id="stepList"></div>
     <div id="backups"></div>
     <div class="stepbar"><span id="stepSel" class="hint">Nothing selected.</span> <button class="btn sm" id="rerecBtn" disabled onclick="rerecord()">Re-record selected steps</button>
+      <button class="btn secondary sm" onclick="post('step/start', {slug: stepsSlug})" title="Run this recording one step at a time: next, skip, back, run again, re-record from here">Step through...</button>
       <button class="btn secondary sm" id="delBtn" disabled onclick="editSteps('delete')">Delete selected</button>
       <button class="btn secondary sm" id="clrBtn" disabled onclick="editSteps('replace', 'F5')">Replace with Clear field (F5)</button>
       <button class="btn secondary sm" id="keyBtn" disabled onclick="editSteps('replace')">Replace with key...</button>
@@ -497,6 +553,7 @@
 
 <section id="cfgForms">
   <div class="page-h"><h2>Oracle Forms</h2><p>SikuliX, the Forms launcher, the Forms UI agent, navigation retry limits and window reuse. Only needed for applications that use Oracle Forms.</p></div>
+  <div class="card" id="keyDiff" style="display:none;padding:10px 18px;margin-bottom:14px"></div>
   <div id="cfgFormsList">Loading...</div>
 </section>
 
@@ -573,12 +630,13 @@ document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.onclick = () 
   document.querySelectorAll('#tabs button,section').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); $(b.dataset.tab).classList.add('active'); syncLogPanel();
   if (b.dataset.tab === 'project') loadProject();
-  if (b.dataset.tab === 'run') loadFeatures();
+  if (b.dataset.tab === 'run') { loadFeatures(); loadRows(); }
   if (b.dataset.tab === 'learned' || b.dataset.tab === 'discover') loadLearned();
   if (b.dataset.tab === 'record') { loadRecordings(); loadRevisions(); }
   if (b.dataset.tab === 'connections') loadConnections();
   if (b.dataset.tab === 'ai') { loadAi(); loadConfig(false, true); }
   if (['cfgWeb', 'cfgForms', 'cfgReport'].includes(b.dataset.tab)) loadConfig(false, true);
+  if (b.dataset.tab === 'cfgForms') loadKeyDiff();
   if (b.dataset.tab === 'settings') { loadConfig(true); }
   if (b.dataset.tab === 'report') showReport();
 });
@@ -604,14 +662,116 @@ async function loadFailures() {
     $('rerunIntBtn').disabled = !j.failures.some(f => f.retryable);
   } catch (e) { /* no run yet */ }
 }
+let rowsCsv = '';
+async function loadRows() {
+  try {
+    const j = await api('data/results');
+    $('rowsCard').style.display = j.rows.length ? '' : 'none';
+    if (!j.rows.length) return;
+    rowsCsv = j.csv;
+    const values = [...new Set(j.rows.flatMap(r => Object.keys(r.values)))];
+    const captured = [...new Set(j.rows.flatMap(r => Object.keys(r.captured)))];
+    $('rowsList').innerHTML = '<table><tr>' + ['Data row', 'Group', ...values, 'Result', 'Saved', ...captured, 'Message'].map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' +
+      j.rows.map(r => '<tr>' + [r.row, r.group, ...values.map(v => r.values[v] || ''), r.result, r.saved, ...captured.map(c => r.captured[c] || ''), r.message].map(c => '<td>' + esc(String(c)) + '</td>').join('') + '</tr>').join('') + '</table>';
+  } catch (e) { /* no data run yet */ }
+}
+function downloadRows() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rowsCsv], {type: 'text/csv'}));
+  a.download = 'data-rows.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 function rerunFailed(mode) { post('run/rerun', {mode}); }
+// ---- run with a data file: one record per row
+let dataRun = null;
+function openData(btn) {
+  dataRun = {feature: btn.dataset.file, line: Number(btn.dataset.line)};
+  $('dataTitle').textContent = dataRun.feature;
+  $('dataFile').value = '';
+  $('dataMap').style.display = 'none';
+  $('dataSteps').style.display = 'none';
+  document.querySelectorAll('#tabs button,section').forEach(x => x.classList.remove('active'));
+  document.querySelector('#tabs button[data-tab="run"]').classList.add('active'); // part of Run tests, not a tab of its own
+  $('datarun').classList.add('active');
+  syncLogPanel();
+  window.scrollTo({top: 0});
+}
+async function inspectData() {
+  const f = $('dataFile').files[0];
+  if (!f) return;
+  $('dataMap').style.display = 'none';
+  $('dataSteps').style.display = 'none';
+  try {
+    const j = await api('data/inspect?feature=' + encodeURIComponent(dataRun.feature) + '&line=' + dataRun.line + '&name=' + encodeURIComponent(f.name),
+      {method: 'POST', headers: {'X-Token': TOKEN, 'Content-Type': 'application/octet-stream'}, body: f});
+    dataRun = Object.assign(dataRun, j);
+    $('dataPreview').innerHTML = '<p class="hint">' + j.rows + ' data row(s). First ' + j.preview.length + ':</p><table><tr>' + j.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>' +
+      j.preview.map(r => '<tr>' + r.map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</table>';
+    $('dataFields').innerHTML = '<table><tr><th>Field in the flow</th><th>Recorded value</th><th>File column</th></tr>' + j.fields.map((x, i) =>
+      '<tr><td>' + esc(x.label) + ' <span class="hint">' + esc(x.window) + ', step ' + x.step + '</span></td><td>' + esc(x.value) + '</td><td><select id="dataCol' + i + '" onchange="suggestLines()"><option value="">(keep recorded)</option>' +
+      j.columns.map(c => '<option' + (j.mapping[x.key] === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></td></tr>').join('') + '</table>';
+    $('dataGroup').innerHTML = '<option value="">(none: all rows in one)</option>' + j.columns.map(c => '<option' + (j.group === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
+    for (const [id, chosen] of [['dataResp', j.responsibility], ['dataFunc', j.function]])
+      $(id).innerHTML = '<option value="">(as recorded)</option>' + j.columns.map(c => '<option' + (chosen === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
+    const opts = j.steps.map((s, i) => '<option value="' + (i + 1) + '">' + (i + 1) + '. ' + esc(s) + '</option>').join('');
+    $('dataFrom').innerHTML = opts;
+    $('dataTo').innerHTML = opts;
+    suggestLines();
+    if (j.from && j.to && j.from <= j.steps.length && j.to <= j.steps.length) { $('dataFrom').value = j.from; $('dataTo').value = j.to; }
+    $('dataLast').textContent = j.lastSuccess ? 'Last successful run is saved in ' + j.lastSuccess : '';
+    $('dataAuto').innerHTML = j.autoSteps.map(a => '<label for="auto_' + a.key + '">' + esc(a.title) + (a.warning ? ' <span title="' + esc(a.warning) + '">&#9888;&#65039;</span> <span class="hint" style="margin:0">' + esc(a.warning) + '</span>' : '') + '</label><textarea id="auto_' + a.key + '" rows="2" style="min-height:0;margin-bottom:8px">' + esc(a.text) + '</textarea>').join('');
+    $('dataMap').style.display = '';
+  } catch (e) { toast(e.message, 'err'); }
+}
+// the steps of one line: first mapped field to last mapped field, plus the Tab presses after it
+function suggestLines() {
+  const used = dataRun.fields.filter((x, i) => $('dataCol' + i).value).map(x => x.step);
+  if (!used.length) return;
+  let to = used[used.length - 1];
+  while (to < dataRun.steps.length && /in Forms the user presses "(Shift\+)?Tab"$/.test(dataRun.steps[to])) to++;
+  $('dataFrom').value = used[0];
+  $('dataTo').value = to;
+}
+function dataRequest() {
+  const mapping = {};
+  dataRun.fields.forEach((x, i) => { if ($('dataCol' + i).value) mapping[x.key] = $('dataCol' + i).value; });
+  if (!Object.keys(mapping).length) { toast('Map at least one column to a field', 'err'); return null; }
+  const auto = {};
+  dataRun.autoSteps.forEach(a => { const text = $('auto_' + a.key).value; if (text !== a.standard) auto[a.key] = text; });
+  return {feature: dataRun.feature, line: dataRun.line, upload: dataRun.upload, mapping, from: Number($('dataFrom').value), to: Number($('dataTo').value), group: $('dataGroup').value, responsibility: $('dataResp').value, function: $('dataFunc').value, auto, env: $('env').value, headless: $('headless').checked};
+}
+async function runData() {
+  const request = dataRequest();
+  if (!request) return;
+  try {
+    await api('data/run', {method: 'POST', body: JSON.stringify(request)});
+    goTab('run'); // progress, log and row results are there
+  } catch (e) { toast(e.message, 'err'); }
+  refresh();
+}
+async function previewData() {
+  const request = dataRequest();
+  if (!request) return;
+  try {
+    const j = await api('data/preview', {method: 'POST', body: JSON.stringify(request)});
+    $('dataSteps').textContent = j.feature;
+    $('dataSteps').style.display = '';
+  } catch (e) { toast(e.message, 'err'); }
+}
 function startRun() {
-  post('run', {tags: $('tags').value, env: $('env').value, headless: $('headless').checked});
+  post('run', {tags: $('tags').value, env: $('env').value, headless: $('headless').checked, useOpen: $('useOpen').checked});
+}
+async function openChrome(box) {
+  try {
+    toast((await api('chrome/open', {method: 'POST', body: '{}'})).message);
+    $(box).checked = true;
+  } catch (e) { toast(e.message, 'err'); }
 }
 function startRecording() {
   const name = $('recName').value.trim();
   if (!name) { toast('Give the recording a name', 'err'); $('recName').focus(); return; }
-  post('record/start', {name, after: $('recAfter').value.trim()});
+  post('record/start', {name, after: $('recAfter').value.trim(), useOpen: $('recOpen').checked});
 }
 async function setupRec(slug) {
   const r = recList.find(x => x.slug === slug);
@@ -621,8 +781,63 @@ async function setupRec(slug) {
   loadRecordings();
 }
 
+function liveButton(text, action, title, cls) {
+  return '<button class="btn sm ' + (cls || 'secondary') + '" title="' + esc(title || '') + '" onclick="liveAction(\'' + action + '\')">' + text + '</button> ';
+}
+async function liveAction(action) {
+  try { await api('live', {method: 'POST', body: JSON.stringify({action})}); } catch (e) { toast(e.message, 'err'); }
+  refreshLive();
+}
+let liveStep = null, liveHtml = '';
+function stepNext(again) {
+  const unit = liveStep.steps[liveStep.at - (again ? 2 : 1)];
+  if (unit && unit.ran && /save|approve|submit|commit|ctrl\+s|\bok\b|\byes\b/i.test(unit.text)
+      && !confirm('"' + unit.text + '" already ran in this session.\n\nRunning it again may create a duplicate. Run it?')) return;
+  liveAction(again ? 'again' : 'next');
+}
+function stepRecord() {
+  const unit = liveStep.steps[liveStep.at - 1];
+  if (!unit) return;
+  const last = liveStep.steps[liveStep.steps.length - 1].to;
+  const to = prompt('Record from the screen you are on now, replacing steps ' + unit.from + ' to which step? (' + unit.to + ' - ' + last + ')', unit.to);
+  if (to === null) return;
+  if (!/^\d+$/.test(to.trim()) || +to < unit.to || +to > last) { toast('Give a step number from ' + unit.to + ' to ' + last, 'err'); return; }
+  liveAction('record ' + (+to));
+}
+async function refreshLive() {
+  let j;
+  try { j = await api('live'); } catch (e) { return; }
+  const paused = j.paused, pauseBtn = paused ? liveButton('Resume', 'resume', '', ' ') : liveButton('Pause', 'pause');
+  liveStep = j.step ? JSON.parse(j.step) : null;
+  let h = '';
+  if (j.kind === 'RUN') {
+    const [state, message] = (j.waiting || '').split('\t');
+    h = '<b>Playback</b> ' + (message ? esc(message) : paused ? 'will pause before the next step' : 'running') + '<br>' + pauseBtn
+      + (state === 'paused' ? liveButton('Run one step', 'next') + liveButton('Skip it, I did it', 'manual') : liveButton('I did it by hand', 'manual', 'Stop automating the running or stuck step and move on'))
+      + (state === 'failed' ? liveButton('Retry', 'retry', '', ' ') + liveButton('Fail', 'fail') : '');
+  } else if (j.kind === 'RECORD' || (liveStep && liveStep.state === 'recording')) {
+    h = '<b>Recording</b> ' + (paused ? 'PAUSED: nothing is recorded. Return to the screen where you paused, then resume. ' : '') + '<br>' + pauseBtn
+      + liveButton('Remove last step', 'undo') + (liveStep ? liveButton('Finish re-recording', 'finish', '', ' ') : '');
+  } else if (liveStep) {
+    h = '<b>Step through</b> ' + esc(liveStep.message) + '<br>'
+      + (liveStep.state === 'running' ? '<span class="hint">Running...</span>' :
+        '<button class="btn sm" onclick="stepNext()">Next</button> ' + liveButton('Skip', 'skip', 'Move on without running it')
+        + liveButton('Back', 'back', 'Moves the pointer only; nothing is undone in the application')
+        + '<button class="btn secondary sm" onclick="stepNext(true)">Run again</button> '
+        + '<button class="btn secondary sm" onclick="stepRecord()">Re-record from here...</button>')
+      + '<div style="max-height:220px;overflow:auto;margin-top:8px">' + liveStep.steps.map((s, i) =>
+        '<div style="cursor:pointer' + (i + 1 === liveStep.at ? ';font-weight:700;color:var(--accent)' : '') + '" onclick="liveAction(\'goto ' + (i + 1) + '\')" title="Move the pointer here">'
+        + (i + 1 === liveStep.at ? '&#9654; ' : s.ran ? '&#10003; ' : '&nbsp;&nbsp;&nbsp;') + (i + 1) + '. ' + esc(s.text)
+        + ' <a href="#" onclick="event.stopPropagation();liveAction(\'runto ' + (i + 2) + '\');return false">run to here</a></div>').join('') + '</div>';
+  } else if (j.kind === 'STEP') {
+    h = '<b>Step through</b> opening the browser...';
+  }
+  if (h !== liveHtml) { liveHtml = h; $('live').innerHTML = h; $('live').style.display = h ? '' : 'none'; } // unchanged: keep scroll and focus
+}
+
 let serverDown = false;
 async function refresh() {
+  refreshLive();
   let s;
   try { s = await api('status'); } catch (e) {
     serverDown = true;
@@ -644,7 +859,7 @@ async function refresh() {
     if (s.reportAvailable && s.kind !== 'RECORD') { $('runPick').value = ''; showReport(); }
     if (s.kind === 'RECORD') { loadRecordings(); if (stepsSlug && recView === 'steps') showSteps(stepsSlug).catch(() => {}); }
     loadLearned();
-    if (s.kind === 'RUN') loadFailures();
+    if (s.kind === 'RUN') { loadFailures(); loadRows(); }
   }
   if (busy || lastState !== s.state) loadCaptured();
   lastState = s.state;
@@ -779,7 +994,7 @@ async function loadFeatures() {
     '<button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button>' +
     '</span></b>' + (stampText(f) ? '<div class="hint" style="margin:2px 0 6px">' + esc(stampText(f)) + '</div>' : '') + '<table class="scntbl">' +
     f.scenarios.map(s => '<tr><td>' + esc(s.name) + '</td><td class="sctags">' + s.tags.map(t => '<span class="tag" onclick="useTag(\'' + esc(t) + '\')">' + esc(t) + '</span>').join('') +
-      '</td><td class="scacts"><button class="btn sm runone" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="runOne(this)">Run</button> <button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button></td></tr>' + (s.steps.length ? '<tr class="scdetail"><td colspan="3">' + stepsView(Object.assign({file: f.file}, s)) + '</td></tr>' : '')).join('') + '</table></div>'
+      '</td><td class="scacts"><button class="btn sm runone" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="runOne(this)">Run</button> ' + (s.outline ? '' : '<button class="btn secondary sm" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="openData(this)">With data file</button> ') + '<button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button></td></tr>' + (s.steps.length ? '<tr class="scdetail"><td colspan="3">' + stepsView(Object.assign({file: f.file}, s)) + '</td></tr>' : '')).join('') + '</table></div>'
   ).join('') || '<div class="empty">No features found.</div>';
   applyFilter();
   document.querySelectorAll(".runone").forEach(b => b.disabled = isBusy);
@@ -787,7 +1002,7 @@ async function loadFeatures() {
 }
 let isBusy = false;
 function runOne(btn) {
-  post('run', {feature: btn.dataset.file, line: Number(btn.dataset.line || 0), env: $('env').value, headless: $('headless').checked});
+  post('run', {feature: btn.dataset.file, line: Number(btn.dataset.line || 0), env: $('env').value, headless: $('headless').checked, useOpen: $('useOpen').checked});
 }
 async function loadProject() {
   const [p, j] = await Promise.all([api('project'), api('features'), loadRevState()]);
@@ -807,11 +1022,172 @@ async function loadProject() {
   $('projFeatures').innerHTML = j.features.map(f => '<details><summary><span class="name">' + esc(f.name) + '<span class="hint">' + esc(f.file) + '</span>' + pendingBadge(f.file, 'project') + '</span><span class="count">' + f.scenarios.length + (f.scenarios.length === 1 ? ' scenario' : ' scenarios') + '</span><span class="feat-acts">' + (revState.changed.includes(f.file) ? '<button class="btn sm" title="Make the saved edits the live version that Run tests uses" data-file="' + esc(f.file) + '" onclick="event.preventDefault();event.stopPropagation();promoteRevision(this.dataset.file)">Promote as new version</button>' : '') + '<button class="btn sm" data-file="' + esc(f.file) + '" onclick="editFeatureSteps(event, this)">Edit steps</button>' + navLinks(f.file, 'project') + '<button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button></span></summary><div class="body">' +
     f.scenarios.map(s => '<div class="scn"><b>' + esc(s.name) + '</b> ' + s.tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('') +
       paneTabs(Object.assign({file: f.file}, s), [{name: 'Steps', html: s.steps.map(x => '<div class="steps">' + esc(x) + '</div>').join('')}]) + '</div>').join('') + '</div></details>').join('') || '<div class="empty">No features found.</div>';
+  fillNewTest(j.features);
   applyProjFilter();
   const list = (t, a) => '<div class="group"><b>' + t + ' (' + a.length + ')</b>' + (a.length ? a.map(x => '<span class="chip">' + esc(x) + '</span>').join('') : 'none') + '</div>';
   $('projCode').innerHTML = list('Web pages', p.webPages) + list('Forms pages', p.formsPages) + list('Step classes', p.stepClasses);
 }
 let editFile = '';
+function fillNewTest(features) {
+  const opt = (v, t) => '<option value="' + esc(v) + '">' + esc(t) + '</option>';
+  $('newStart').innerHTML = opt('', 'Nothing: I add the steps myself') + opt('forms', 'The Forms window that is already open') + opt('login', 'Sign in to EBS')
+    + features.map(f => opt(f.file, 'A copy of ' + f.file)).join('');
+  const flows = [...new Set(features.flatMap(f => f.tags.concat(...f.scenarios.map(s => s.tags))).filter(t => t.startsWith('@flow:')).map(t => t.slice(6)))];
+  $('newFlow').innerHTML = opt('', 'None') + flows.map(x => opt(x, x)).join('');
+  $('newFlowBox').style.display = '';
+}
+async function createFeature() {
+  try {
+    const j = await api('feature/new', {method: 'POST', body: JSON.stringify({name: $('newName').value, start: $('newStart').value, flow: $('newFlow').value})});
+    $('newName').value = '';
+    await loadProject(); loadFeatures();
+    const btn = [...document.querySelectorAll('#projFeatures button[data-file]')].find(b => b.dataset.file === j.file);
+    if (btn) await editFeatureSteps(new Event('click'), btn);
+  } catch (e) { toast(e.message, 'err'); }
+}
+let stepList = [];
+async function loadStepPicker() {
+  try { stepList = (await api('feature/steps')).steps; } catch (e) { toast(e.message, 'err'); return; }
+  const option = (s, label) => '<option value="' + stepList.indexOf(s) + '">' + esc(label || s) + '</option>';
+  const nav = NAV_STEPS.filter(n => stepList.includes(n[0]));
+  $('stepPick').innerHTML = '<optgroup label="Forms navigator and menus">' + nav.map(n => option(n[0], n[1])).join('') + '</optgroup>'
+    + '<optgroup label="All steps">' + stepList.map(s => option(s)).join('') + '</optgroup>';
+  showStepBlanks();
+}
+// wording, name in the picker, example for the blank
+const NAV_STEPS = [
+  ['in Forms the user opens {string} from the Navigator', 'Open a menu from the Navigator (menu > submenu > function)', 'Requisitions > Requisitions'],
+  ['in Forms the user opens the function {string}', 'Open a function from the Ctrl+L list', 'exact name shown in the list'],
+  ['in Forms the user chooses the menu {string}', 'Choose a top menu item (File, Edit, Tools...)', 'Tools > Collapse All'],
+  ['in Forms the user switches the responsibility to {string}', 'Switch responsibility', 'exact responsibility name'],
+  ['in Forms the user returns to the Navigator', 'Close open forms and return to the Navigator (no save)']
+];
+const BLANK = /\{(string|int|word)\}/g;
+function showStepBlanks() {
+  const s = stepList[$('stepPick').value] || '';
+  const nav = NAV_STEPS.find(n => n[0] === s);
+  $('stepBlanks').innerHTML = [...s.matchAll(BLANK)].map((m, i) => {
+    const before = s.slice(0, m.index).replace(BLANK, '...').split(' ').slice(-4).join(' ');
+    return '<div><label>' + esc(before) + ' [' + (i + 1) + ']</label><input type="text" class="blank" data-kind="' + m[1] + '" placeholder="' + esc(nav && nav[2] || '') + '"></div>';
+  }).join('');
+}
+async function addPickedStep() {
+  const values = [...document.querySelectorAll('#stepBlanks .blank')].map(x => ({kind: x.dataset.kind, v: x.value.trim()}));
+  if (values.some(x => x.v.includes('"') || (x.kind !== 'string' && !/^\S+$/.test(x.v)) || (x.kind === 'int' && !/^-?\d+$/.test(x.v)))) {
+    toast('Fill in every number or word blank, and leave quotes out of text', 'err'); return;
+  }
+  let i = 0;
+  const text = 'And ' + stepList[$('stepPick').value].replace(BLANK, (m, kind) => kind === 'string' ? '"' + values[i++].v + '"' : values[i++].v);
+  await insertStep(text);
+}
+let scenarioLine = 0;
+async function insertStep(text) {
+  const inputs = [...document.querySelectorAll('#editLines input[id^=ed]')];
+  const at = $('ed' + editFocus) ? editFocus : inputs.length ? +inputs[inputs.length - 1].id.slice(2) : scenarioLine;
+  if (!at) { toast('This feature has no scenario', 'err'); return; }
+  await saveStep(at, 'insert', inputs.length ? text : text.replace(/^And /, 'Given '));
+  editFocus = at + 1;
+}
+async function addTypedStep() {
+  let text = $('stepText').value.trim();
+  if (!text) return;
+  if (!/^(Given|When|Then|And|But) /.test(text)) text = 'And ' + text;
+  const body = text.replace(/^\S+ /, '');
+  const known = stepList.some(s => new RegExp('^' + s.split(BLANK).filter((p, i) => i % 2 === 0)
+    .map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('("[^"]*"|\\S+)') + '$').test(body));
+  await insertStep(text);
+  if (!known) toast('Added, but this wording is not in the step list, so it may not run', 'err');
+  $('stepText').value = '';
+}
+// Ready-made step groups. A blank is [key, label, example, starting value]; {key} in a line is replaced by it.
+// A line starting with "?key " is left out when that blank is empty.
+const press = k => 'in Forms the user presses "' + k + '"';
+const times = (v, key) => Array(Math.min(Math.max(parseInt(v[key], 10) || 0, 0), 50)).fill(press(key === 'back' ? 'Shift+Tab' : 'Tab'));
+const FIELD = ['field', 'Field name', 'Item'], WINDOW = ['window', 'Window title', 'Requisitions - [New]'], VALUE = ['value', 'Value', 'AS54888'];
+const MENU = ['menu', 'Menu (menu > submenu > function)', 'Requisitions > Requisitions'];
+const RESP = ['resp', 'Responsibility', 'Purchasing, Vision Operations (USA)'];
+const SAMPLES = [
+  ['Start and open', 'Sign in and open the Forms window', [RESP, MENU], v => {
+    const parts = v.menu.split(/->|\u2192|>|\u203a/).map(x => x.trim()).filter(Boolean);
+    return ['the user navigates to the Oracle EBS login page', 'the user logs in with valid credentials', 'the Oracle EBS Home Page should be displayed',
+      ...[v.resp, ...parts].map((x, i, all) => 'the user selects "' + all.slice(0, i + 1).join(' \u203a ') + '"'), 'the Oracle Forms window should be open'];
+  }],
+  ['Navigator', 'Open a form from the Navigator', [MENU, ['window', 'Window that should open (optional)', 'Requisitions - [New]']],
+    ['in Forms the user opens "{menu}" from the Navigator', '?window the Forms window "{window}" should be open']],
+  ['Navigator', 'Open a form from the Ctrl+L function list', [['name', 'Function name as listed', 'AutoCreate'], ['window', 'Window that should open (optional)', 'Find Requisition Lines']],
+    ['in Forms the user opens the function "{name}"', '?window the Forms window "{window}" should be open']],
+  ['Navigator', 'Switch responsibility and open a form', [RESP, MENU],
+    ['in Forms the user returns to the Navigator', 'in Forms the user switches the responsibility to "{resp}"', 'in Forms the user opens "{menu}" from the Navigator']],
+  ['Navigator', 'Choose a top menu item', [['menu', 'Menu item', 'Tools > Collapse All']], ['in Forms the user chooses the menu "{menu}"']],
+  ['Close', 'Close one window (F4)', [WINDOW], ['in Forms the user closes the "{window}" window']],
+  ['Close', 'Save, then return to the Navigator', [], [press('Commit'), 'the Forms status bar should show no error', 'in Forms the user returns to the Navigator']],
+  ['Close', 'Return to the Navigator without saving', [], ['in Forms the user returns to the Navigator']],
+  ['Close', 'End the EBS session', [], ['the user ends the EBS session']],
+  ['Fields and Tab', 'Enter a value, then Tab', [VALUE, FIELD, WINDOW], ['in Forms the user enters "{value}" in the "{field}" field of "{window}"', press('Tab')]],
+  ['Fields and Tab', 'Press Tab several times', [['tabs', 'How many times', '5', '1']], v => times(v, 'tabs')],
+  ['Fields and Tab', 'Go back with Shift+Tab', [['back', 'How many times', '1', '1']], v => times(v, 'back')],
+  ['Fields and Tab', 'Save a field value for later steps', [FIELD, WINDOW, ['name', 'Keep it as', 'requisition_number']],
+    ['in Forms the user captures the "{field}" field of "{window}" as "{name}"']],
+  ['Keyboard', 'Save and check for errors', [], [press('Commit'), 'the Forms status bar should show no error']],
+  ['Keyboard', 'Query by one field', [VALUE, FIELD, WINDOW],
+    [press('Enter Query'), 'in Forms the user enters "{value}" in the "{field}" field of "{window}"', press('Execute Query'), 'the Forms status bar is checked']],
+  ['Keyboard', 'Start a new record', [], [press('Insert Record')]],
+  ['Keyboard', 'Clear the current field', [], [press('Clear Field')]],
+  ['Keyboard', 'Clear the current record', [], [press('Clear Record')]],
+  ['Keyboard', 'Press any key', [['key', 'Key or Forms function name', 'F4, Ctrl+S, Next Block']], [press('{key}')]]
+];
+function loadSamples() {
+  $('samplePick').innerHTML = [...new Set(SAMPLES.map(x => x[0]))].map(g => '<optgroup label="' + esc(g) + '">'
+    + SAMPLES.map((x, i) => x[0] === g ? '<option value="' + i + '">' + esc(x[1]) + '</option>' : '').join('') + '</optgroup>').join('');
+  showSample();
+}
+function showSample() {
+  $('sampleBlanks').innerHTML = SAMPLES[$('samplePick').value][2].map(b => '<div><label>' + esc(b[1]) + '</label><input type="text" data-key="' + b[0] + '" placeholder="' + esc(b[2]) + '" value="' + esc(b[3] || '') + '" oninput="previewSample()"></div>').join('');
+  previewSample();
+}
+function sampleSteps() {
+  const sample = SAMPLES[$('samplePick').value], v = {};
+  document.querySelectorAll('#sampleBlanks input').forEach(x => v[x.dataset.key] = x.value.trim());
+  const lines = typeof sample[3] === 'function' ? sample[3](v) : sample[3];
+  const missing = sample[2].filter(b => !v[b[0]] && !lines.some(l => l.startsWith('?' + b[0] + ' ')));
+  const steps = lines.filter(l => { const m = /^\?(\w+) /.exec(l); return !m || v[m[1]]; })
+    .map(l => l.replace(/^\?\w+ /, '').replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] || '<' + k + '>' : m));
+  return {steps, missing, quoted: Object.values(v).some(x => x.includes('"'))};
+}
+function previewSample() {
+  $('samplePreview').textContent = sampleSteps().steps.map(x => 'And ' + x).join('\n');
+}
+// The line new steps go after: the step last clicked, else the last step, else the scenario line.
+function insertPoint() {
+  const inputs = [...document.querySelectorAll('#editLines input[id^=ed]')];
+  return {inputs, at: $('ed' + editFocus) ? editFocus : inputs.length ? +inputs[inputs.length - 1].id.slice(2) : scenarioLine};
+}
+function showInsertPoint() {
+  const input = $('ed' + insertPoint().at);
+  $('sampleWhere').textContent = input ? 'Goes after step ' + input.previousElementSibling.textContent + ' ' + input.value : 'Goes at the start of the scenario.';
+}
+function samplesFrom(n) {
+  editFocus = n; showInsertPoint();
+  $('sampleCard').scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+async function addSample() {
+  const {steps, missing, quoted} = sampleSteps(), {inputs, at} = insertPoint();
+  if (missing.length || quoted || !steps.length) { toast(quoted ? 'Leave quotes out of the values' : 'Fill in: ' + (missing.map(b => b[1]).join(', ') || 'the blanks'), 'err'); return; }
+  if (!at) { toast('This feature has no scenario', 'err'); return; }
+  $('sampleAdd').disabled = true;
+  let added = 0;
+  try {
+    for (const step of steps) {
+      const text = (inputs.length || added ? 'And ' : 'Given ') + step;
+      await api('revision/edit-step', {method: 'POST', body: JSON.stringify({file: editFile, line: at + added, op: 'insert', text})});
+      added++;
+    }
+    $('editInfo').textContent = 'Added ' + added + ' step(s).';
+  } catch (e) { toast('Added ' + added + ' of ' + steps.length + ' steps: ' + e.message, 'err'); }
+  editFocus = at + added;
+  await loadEditLines();
+  $('sampleAdd').disabled = false;
+}
 async function editFeatureSteps(ev, btn) {
   ev.preventDefault(); ev.stopPropagation();
   const f = btn.dataset.file;
@@ -819,7 +1195,10 @@ async function editFeatureSteps(ev, btn) {
     const have = (await api('revisions')).revisions.includes(f);
     if (!have) await api('revision/start', {method: 'POST', body: JSON.stringify({file: f})});
     editFile = f; await loadEditLines();
+    $('scrEdit').open = false; editFocus = 0;
     loadEditHelper(f);
+    loadStepPicker();
+    loadSamples();
     loadRevisions();
     $('editCard').style.display = '';
     $('project').classList.add('detail');
@@ -827,6 +1206,62 @@ async function editFeatureSteps(ev, btn) {
       + '<span class="views"><button class="btn secondary sm" onclick="closeEdit()">&larr; Back to project</button></span>';
     window.scrollTo({top: 0});
   } catch (e) { toast(e.message, 'err'); }
+}
+// Screen fields saved while recording: the form (window), each field's real name, its screen prompt and value.
+let scr = {slug: '', list: [], box: null}, editFocus = 0;
+document.addEventListener('focusin', e => { const m = /^ed(\d+)$/.exec(e.target.id || ''); if (m) { editFocus = +m[1]; showInsertPoint(); } });
+async function loadScreens(details) {
+  const box = details.lastElementChild, edit = details.id === 'scrEdit', slug = edit ? slugOfFeature(editFile) : stepsSlug;
+  box.innerHTML = '<p class="hint">Loading...</p>';
+  try {
+    const list = slug ? (await api('record/screens?slug=' + encodeURIComponent(slug))).screens : [];
+    scr = {slug, list, box, edit};
+    if (!list.length) { box.innerHTML = '<p class="hint">No screens saved for this recording. They are saved while you record; the &#8981; button on the badge scans again.</p>'; return; }
+    box.innerHTML = '<p><label>Form / window</label> <select onchange="showScreen(+this.value)">' + list.map((s, i) => '<option value="' + i + '">' + esc(s.window) + '</option>').join('') + '</select></p><div></div>';
+    showScreen(0);
+  } catch (e) { box.innerHTML = '<p class="hint">' + esc(e.message) + '</p>'; }
+}
+function showScreen(i) {
+  const s = scr.list[i], out = scr.box.lastElementChild;
+  const img = s.image ? '<div style="position:relative;max-width:900px"><img style="width:100%;display:block" src="/api/record/screen-image?slug=' + encodeURIComponent(scr.slug) + '&file=' + encodeURIComponent(s.image) + '"><div class="mark" style="position:absolute;border:3px solid var(--bad);display:none"></div></div>' : '<p class="hint">No picture: this window was never in front during a scan.</p>';
+  out.innerHTML = '<h3 style="margin:6px 0">' + esc(s.window) + '</h3>' + img + '<table><tr><th>Field name (use this)</th><th>On screen</th><th>Value</th><th>Type</th><th></th></tr>'
+    + s.fields.map((f, k) => '<tr style="cursor:pointer' + (f.seen ? '' : ';opacity:.6') + '" onclick="markField(' + i + ',' + k + ')"><td><b>' + esc(f.name) + '</b>' + (f.rows > 1 ? ' <span class="hint">(' + f.rows + ' rows)</span>' : '') + '</td><td>' + esc(f.prompt || '') + '</td><td>' + esc(f.value || '') + '</td><td>' + esc(f.kind.toLowerCase()) + '</td><td class="actions" style="white-space:nowrap">'
+      + '<button class="btn secondary sm" onclick="event.stopPropagation();copyName(' + i + ',' + k + ')">Copy</button>'
+      + (f.kind === 'FIELD' || f.kind === 'LIST' ? ' <button class="btn secondary sm" title="Playback will accept the screen text as this field" onclick="event.stopPropagation();confirmName(' + i + ',' + k + ')">Set screen name...</button>' : '')
+      + (scr.edit && (f.kind === 'FIELD' || f.kind === 'LIST') ? ' <button class="btn sm" title="Put this name in the step you clicked last" onclick="event.stopPropagation();useName(' + i + ',' + k + ')">Use in step</button> <button class="btn secondary sm" title="Add a capture step after the step you clicked last" onclick="event.stopPropagation();captureName(' + i + ',' + k + ')">Add capture</button>' : '')
+      + '</td></tr>').join('') + '</table>';
+}
+function markField(i, k) {
+  const s = scr.list[i], f = s.fields[k], m = scr.box.querySelector('.mark');
+  if (!m || !s.width) return;
+  m.style.display = f.seen ? '' : 'none';
+  Object.assign(m.style, {left: 100 * f.x / s.width + '%', top: 100 * f.y / s.height + '%', width: 100 * f.width / s.width + '%', height: 100 * f.height / s.height + '%'});
+  if (!f.seen) toast('This field was not showing when the picture was taken', 'err');
+}
+function copyName(i, k) { navigator.clipboard.writeText(scr.list[i].fields[k].name).then(() => toast('Copied')); }
+async function confirmName(i, k) {
+  const s = scr.list[i], f = s.fields[k];
+  const text = prompt('What does the screen call "' + f.name + '"?', f.prompt || '');
+  if (!text) return;
+  try {
+    await api('record/field-name', {method: 'POST', body: JSON.stringify({window: s.window, prompt: text, name: f.name})});
+    toast('Saved: "' + text + '" means "' + f.name + '"');
+    if (!scr.edit) loadIssues(stepsSlug);
+  } catch (e) { toast(e.message, 'err'); }
+}
+function useName(i, k) {
+  const input = $('ed' + editFocus), name = scr.list[i].fields[k].name;
+  if (!input) { toast('Click in a step first', 'err'); return; }
+  const re = /the "[^"]*" field/;
+  if (!re.test(input.value)) { toast('That step does not name a field', 'err'); return; }
+  input.value = input.value.replace(re, () => 'the "' + name + '" field');
+  saveStep(editFocus, 'replace');
+}
+function captureName(i, k) {
+  if (!$('ed' + editFocus)) { toast('Click in a step first', 'err'); return; }
+  const s = scr.list[i], f = s.fields[k];
+  const variable = f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  saveStep(editFocus, 'insert', 'And in Forms the user captures the "' + f.name + '" field of "' + s.window.split(' - ')[0] + '" as "' + variable + '"');
 }
 // Read-only pointer to the helper's suggestions for the recording behind this feature. Applying stays in Record.
 async function loadEditHelper(f) {
@@ -849,6 +1284,7 @@ async function loadEditHelper(f) {
 function closeEdit() {
   if (document.fullscreenElement) document.exitFullscreen();
   $('editCard').style.display = 'none'; editFile = '';
+  $('paramCard').style.display = 'none'; placeParamCard(false);
   $('project').classList.remove('detail');
   window.scrollTo({top: 0});
   loadProject(); loadFeatures();
@@ -858,6 +1294,7 @@ async function loadEditLines() {
   let diff = [];
   try { diff = (await api('revision/diff?file=' + encodeURIComponent(editFile))).diff; } catch (e) { /* show the lines without highlights */ }
   $('editTitle').textContent = 'Edit steps: ' + editFile;
+  scenarioLine = (j.lines.filter(l => /^\s*Scenario/.test(l.text)).pop() || {}).n || 0;
   const byN = {}; j.lines.forEach(l => byN[l.n] = l);
   const rows = diff.length ? diff : j.lines.map(l => ({type: 'same', n: l.n, text: l.text, old: l.text}));
   const mark = {added: ['Added', 'var(--ok)'], changed: ['Changed', 'var(--warn)']};
@@ -869,14 +1306,55 @@ async function loadEditLines() {
     }
     const l = byN[r.n];
     const tint = mark[r.type] ? 'border-left:3px solid ' + mark[r.type][1] + ';background:color-mix(in srgb,' + mark[r.type][1] + ' 9%,transparent);padding-left:4px;' : '';
+    if (l.disabled) {
+      return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><input type="checkbox" class="edsel" data-off="1" value="' + l.n + '" onclick="pickEditStep(this, event)" title="Select for the bulk actions (shift-click selects a range)"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)">off</span><s class="hint" style="flex:1;margin:0;font:12px var(--mono)">' + esc(l.text.trim().replace(/^# disabled: /, '')) + '</s><span class="pending" style="margin:0">Disabled</span><button class="btn sm" onclick="saveStep(' + l.n + ',\'enable\')">Enable</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
+    }
     if (!l.step) {
       if (/^\s*(Scenario|Scenario Outline|Background)\b/.test(l.text)) stepNo = 0;
       return '<div class="hint" style="' + tint + 'font:12px var(--mono);white-space:pre-wrap">' + esc(l.text) + (mark[r.type] ? ' ' + badge(r.type, r.old) : '') + '</div>';
     }
-    return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)" title="Step number in this scenario (feature line ' + l.n + ')">' + (++stepNo) + '.</span><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' + badge(r.type, r.old) +
-      '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Copy this step above it" onclick="saveStep(' + l.n + ',\'duplicate-above\')">Duplicate above</button><button class="btn secondary sm" title="Copy this step below it" onclick="saveStep(' + l.n + ',\'duplicate-below\')">Duplicate below</button><button class="btn secondary sm" title="Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar is checked\')">Add status bar check</button><button class="btn secondary sm" title="Adds a step that fails here, so the later steps do not run, when the status bar shows an error or no records" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar should show no error\')">Add stop-on-error check</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
+    return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><input type="checkbox" class="edsel" value="' + l.n + '" onclick="pickEditStep(this, event)" title="Select for Delete selected (shift-click selects a range)"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)" title="Step number in this scenario (feature line ' + l.n + ')">' + (++stepNo) + '.</span><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' + badge(r.type, r.old) +
+      '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" title="Move this step up" onclick="saveStep(' + l.n + ',\'move-up\')">Move up</button><button class="btn secondary sm" title="Move this step down" onclick="saveStep(' + l.n + ',\'move-down\')">Move down</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Pick a ready-made group of steps to add after this one" onclick="samplesFrom(' + l.n + ')">Add sample after</button><button class="btn secondary sm" title="Copy this step above it" onclick="saveStep(' + l.n + ',\'duplicate-above\')">Duplicate above</button><button class="btn secondary sm" title="Copy this step below it" onclick="saveStep(' + l.n + ',\'duplicate-below\')">Duplicate below</button><button class="btn secondary sm" title="Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar is checked\')">Add status bar check</button><button class="btn secondary sm" title="Adds a step that fails here, so the later steps do not run, when the status bar shows an error or no records" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar should show no error\')">Add stop-on-error check</button><button class="btn secondary sm" title="Skip this step when the test runs; Enable brings it back" onclick="saveStep(' + l.n + ',\'disable\')">Disable</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
   }).join('');
   $('editLines').innerHTML = '<div class="hint" style="margin:0 0 8px">' + esc(diffSummary(diff)) + ' Highlighted rows differ from the live version.</div>' + html;
+  lastPicked = null; showPickedCount(); showInsertPoint();
+}
+let lastPicked = null;
+function pickEditStep(box, ev) {
+  const all = [...document.querySelectorAll('#editLines .edsel')];
+  if (ev.shiftKey && lastPicked && all.includes(lastPicked)) {
+    const [a, b] = [all.indexOf(lastPicked), all.indexOf(box)].sort((x, y) => x - y);
+    all.slice(a, b + 1).forEach(c => c.checked = box.checked);
+  }
+  lastPicked = box;
+  showPickedCount();
+}
+function pickedLines() { return [...document.querySelectorAll('#editLines .edsel:checked')].map(c => +c.value); }
+function showPickedCount() {
+  const n = pickedLines().length;
+  $('delPicked').disabled = !n;
+  $('pickedCount').textContent = n ? n + ' selected' : '';
+  const picked = [...document.querySelectorAll('#editLines .edsel:checked')];
+  $('offPicked').disabled = !n || picked.some(c => c.dataset.off);
+  $('onPicked').disabled = !n || !picked.every(c => c.dataset.off);
+}
+async function togglePicked(enable) {
+  const lines = pickedLines();
+  if (!lines.length) return;
+  try {
+    await api('revision/edit-step', {method: 'POST', body: JSON.stringify({file: editFile, op: enable ? 'enable-many' : 'disable-many', lines})});
+    $('editInfo').textContent = (enable ? 'Enabled ' : 'Disabled ') + lines.length + ' step(s).';
+    await loadEditLines();
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function deletePicked() {
+  const lines = pickedLines();
+  if (!lines.length || !confirm('Delete ' + lines.length + ' selected step(s) from the working copy?')) return;
+  try {
+    await api('revision/edit-step', {method: 'POST', body: JSON.stringify({file: editFile, op: 'delete-many', lines})});
+    $('editInfo').textContent = 'Deleted ' + lines.length + ' step(s).';
+    await loadEditLines();
+  } catch (e) { toast(e.message, 'err'); }
 }
 function diffSummary(diff) {
   const c = {added: 0, changed: 0, removed: 0};
@@ -908,13 +1386,25 @@ async function loadRevisions() {
   applyListFilter('revFilter', 'revCount', '#revisions tr', 'revisions');
 }
 let paramFile = '', paramScenarios = [];
-async function openParameterize(f) {
+// The one Parameterize card lives in Record; from Edit steps it is moved above the editor so the user stays there.
+function placeParamCard(inEditor) {
+  const card = $('paramCard');
+  card.classList.toggle('listOnly', !inEditor);
+  if (inEditor) $('editCard').before(card); else $('blocksCard').after(card);
+}
+function parameterizeFromEdit() {
+  if ([...$('editLines').querySelectorAll('input[id^=ed]')].some(i => i.value !== i.defaultValue)) { toast('Save your changed steps first.', 'err'); return; }
+  if (document.fullscreenElement) document.exitFullscreen();
+  openParameterize(editFile, true);
+}
+async function openParameterize(f, inEditor) {
   let j;
   try { j = await api('revision/scenarios?file=' + encodeURIComponent(f)); } catch (e) { toast(e.message, 'err'); return; }
   paramFile = f; paramScenarios = j.scenarios.filter(x => !x.outline);
   if (!paramScenarios.length) { toast('No plain scenarios to parameterize in ' + f + ' (Scenario Outlines are already parameterized).', 'err'); return; }
   $('paramTitle').textContent = 'Run a scenario for a list of items: ' + f;
   $('paramScenario').innerHTML = paramScenarios.map((x, i) => '<option value="' + i + '">' + esc(x.name) + '</option>').join('');
+  placeParamCard(!!inEditor);
   $('paramCard').style.display = '';
   paramScenarioChanged(); paramModeChanged();
   $('paramCard').scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -983,6 +1473,7 @@ async function applyParameterize() {
     const j = await api('revision/parameterize', {method: 'POST', body: JSON.stringify({file: paramFile, line: sc.line, from: $('paramFrom').value, to: $('paramTo').value, value, param: $('paramName').value.trim(), items, mode, between: mode === 'session' ? $('paramBetween').value.trim() : '', checkAfter: $('paramCheck').value})});
     toast(j.items + ' item(s) applied to ' + paramFile + (mode === 'outline' ? ' as a Scenario Outline.' : ' as repeated steps in one session.') + '\nPromote it as a new version when it looks right.', 'ok');
     $('paramCard').style.display = 'none';
+    if (editFile === paramFile) loadEditLines();
   } catch (e) { toast(e.message, 'err'); }
 }
 async function promoteRevision(f) {
@@ -1035,7 +1526,7 @@ let recList = [];
 async function loadRecordings() {
   const j = await api('recordings');
   recList = j.recordings;
-  $('recAfterList').innerHTML = j.recordings.map(r => '<option value="' + esc(r.slug) + '">').join('');
+  $('recAfterList').innerHTML = (j.features || []).concat(j.recordings.map(r => r.slug)).map(v => '<option value="' + esc(v) + '">').join('');
   const b = (cls, fn, slug, label) => '<button class="btn ' + cls + '" data-s="' + esc(slug) + '" onclick="' + fn + '(this.dataset.s)">' + label + '</button>';
   $('recordings').innerHTML = j.recordings.length
     ? '<div class="reclist">' + j.recordings.map(r => '<div class="recrow"><div class="rname"><a href="#" title="Open this recording" data-s="' + esc(r.slug) + '" onclick="showSteps(this.dataset.s);return false">' + esc(r.slug) + '</a>' + (r.requires && r.requires.length ? '<div class="hint" style="margin:2px 0 0;font-weight:400">starts after: ' + esc(r.requires.join(', ')) + '</div>' : '') + (stampText(r) ? '<div class="hint" style="margin:2px 0 0;font-weight:400">' + esc(stampText(r)) + '</div>' : '') + '</div><div class="actions">'
@@ -1157,6 +1648,7 @@ async function showSteps(slug) {
   loadIssues(slug);
   loadCachedAdvice(slug);
   setRecView(slug, 'steps');
+  $('scrSteps').open = false;
   window.scrollTo({top: 0});
 }
 let stepIssues = [], showIgnored = false, backY = null;
@@ -1260,14 +1752,6 @@ const FORMS_KEYS_HELP = 'Oracle Forms keys (type one, with + between parts):\n'
   + 'Ctrl+V or Cmd+V  paste: recorded as the pasted text.\n'
   + 'Keys differ by Forms version and keyboard mapping: Ctrl+K in Forms lists the exact ones.';
 let adviceList = [];
-// Opens the GitHub page in a new tab. The tab is opened on the click itself (before the
-// request) so the browser's pop-up blocker allows it, then pointed at GitHub once the code is known.
-function ghOpenTab() { try { return window.open('about:blank', '_blank'); } catch (e) { return null; } }
-function ghGoTab(tab, j) {
-  try { navigator.clipboard.writeText(j.userCode); } catch (e) { /* copying is a convenience only */ }
-  if (tab && !tab.closed) { tab.location.href = j.url; return true; }
-  return false;
-}
 let advWhere = {cloud: false, where: 'Ollama'};
 function advHint() {
   return advWhere.cloud
@@ -1533,7 +2017,7 @@ $('promoteBtn').onclick = async () => {
 };
 $('runDraftBtn').onclick = () => {
   if (!promotedFeature) return;
-  post('run', {feature: promotedFeature, line: 0, env: $('env').value, headless: $('headless').checked});
+  post('run', {feature: promotedFeature, line: 0, env: $('env').value, headless: $('headless').checked, useOpen: $('useOpen').checked});
 };
 
 function reportUrl() { const v = $('runPick').value; return v ? '/history/' + v + '/index.html' : '/report/index.html?ts=' + Date.now(); }
@@ -1676,13 +2160,18 @@ async function copilotRefresh() {
   } catch (e) { $('cpState').textContent = e.message; }
 }
 async function copilotSignIn() {
-  const tab = ghOpenTab(); // opened on the click so the pop-up blocker allows it
   const box = $('cpBox');
   box.textContent = 'Starting Copilot...';
   try {
     const j = await api('copilot/login', {method: 'POST', body: '{}'});
-    const opened = ghGoTab(tab, j);
-    box.innerHTML = (opened ? 'GitHub opened in a new tab; the code is copied. ' : 'Your browser blocked the new tab. ') + 'Open <a href="' + esc(j.url) + '" target="_blank" rel="noopener">' + esc(j.url) + '</a> and enter the code <b style="font-size:1.2em">' + esc(j.userCode) + '</b>. <span class="spinner"></span> waiting...';
+    // Nothing opens by itself: the user copies the code first, then opens GitHub.
+    box.innerHTML = '1. Copy the code <b style="font-size:1.2em;user-select:all">' + esc(j.userCode) + '</b> <button type="button" class="btn secondary sm" id="cpCopy">Copy code</button><br>'
+      + '2. Open <a href="' + esc(j.url) + '" target="_blank" rel="noopener">' + esc(j.url) + '</a> and enter it.<br>'
+      + '<span class="spinner"></span> Waiting for you to approve (the code lasts ' + Math.round(j.expiresIn / 60) + ' minutes)...';
+    $('cpCopy').onclick = async () => {
+      try { await navigator.clipboard.writeText(j.userCode); $('cpCopy').textContent = 'Copied'; }
+      catch (e) { $('cpCopy').textContent = 'Select the code and copy it'; }
+    };
     const stop = Date.now() + j.expiresIn * 1000;
     while (Date.now() < stop) {
       await new Promise(r => setTimeout(r, 3000));
@@ -1691,7 +2180,7 @@ async function copilotSignIn() {
       if (p.state !== 'pending') { box.textContent = p.message || 'The sign-in stopped.'; return; }
     }
     box.textContent = 'The code expired. Start again.';
-  } catch (e) { if (tab && !tab.closed) tab.close(); box.textContent = e.message; toast(e.message, 'err'); }
+  } catch (e) { box.textContent = e.message; toast(e.message, 'err'); }
 }
 async function copilotSignOut() {
   try { await api('copilot/logout', {method: 'POST', body: '{}'}); } catch (e) { toast(e.message, 'err'); }
@@ -1716,6 +2205,21 @@ async function saveAi(quiet) {
 let cfgItems = [];
 let cfgAiModels = null;
 const cfgEdits = {};
+let keyDiff = {};
+async function loadKeyDiff() {
+  try { keyDiff = (await api('keys/differences')).values; } catch (e) { keyDiff = {}; }
+  const names = Object.keys(keyDiff);
+  $('keyDiff').style.display = names.length ? '' : 'none';
+  $('keyDiff').innerHTML = '<b>Your instance lists different keys</b><div class="hint">Read from Show Keys by the last Discover client run. Nothing changes until you accept.</div>'
+    + names.map(k => '<div style="font:12px var(--mono)">' + esc(k) + ' = ' + esc(keyDiff[k]) + '</div>').join('')
+    + '<button class="btn sm" style="margin-top:8px" onclick="acceptKeyDiff()">Accept for this application</button>';
+}
+async function acceptKeyDiff() {
+  try {
+    await api('config', {method: 'POST', body: JSON.stringify({values: keyDiff})});
+    toast('Keys saved', 'ok'); loadKeyDiff(); loadConfig(false, true);
+  } catch (e) { toast(e.message, 'err'); }
+}
 async function loadConfig(restore, keepEdits) {
   try { cfgItems = (await api('config')).items; } catch (e) { $('cfgList').textContent = e.message; return; }
   try { cfgAiModels = await api('ai/models'); } catch (e) { cfgAiModels = null; }
@@ -1933,6 +2437,7 @@ $('copyLog').addEventListener('click', async () => {
     download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     file: '<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V8zM14 3v5h5M8 13h8M8 17h6"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4.5 4.5"/>', redo: '<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',
+    mvup: '<path d="M12 19V5M6 11l6-6 6 6"/>', mvdown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeoff: '<path d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0112 6c6 0 10 6 10 6a17 17 0 01-3.2 3.9M6.6 6.7A17 17 0 002 12s4 7 10 7c1.7 0 3.2-.4 4.5-1M9.9 9.9a3 3 0 004.2 4.2"/>',
@@ -1942,7 +2447,7 @@ $('copyLog').addEventListener('click', async () => {
     sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
     swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>'
   };
-  const RULES = [[/^quit/, 'power'], [/^stop/, 'stop'], [/^(start recording)/, 'rec'], [/^start discovery/, 'search'], [/^(run|start)/, 'play'],
+  const RULES = [[/^move up/, 'mvup'], [/^move down/, 'mvdown'], [/^quit/, 'power'], [/^stop/, 'stop'], [/^(start recording)/, 'rec'], [/^start discovery/, 'search'], [/^(run|start)/, 'play'],
     [/^(remove|delete|discard|forget)/, 'trash'], [/^open in/, 'ext'], [/^(copied|add status bar|add the check)/, 'check'], [/^(copy|duplicate)/, 'copy'],
     [/^expand/, 'expand'], [/^shrink/, 'shrink'], [/^wrap/, 'wrap'], [/^key events/, 'list'], [/^full log/, 'file'],
     [/^(save|apply)/, 'save'], [/^close/, 'close'], [/^edit/, 'edit'], [/^(revise|refresh|reset|re-record)/, 'redo'],

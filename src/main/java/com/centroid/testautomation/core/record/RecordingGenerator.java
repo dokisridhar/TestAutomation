@@ -1,6 +1,7 @@
 package com.centroid.testautomation.core.record;
 
 import com.centroid.testautomation.core.config.AppProfile;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,13 +68,18 @@ public final class RecordingGenerator {
         }
         int end = first;
         while (end < actions.size() && actions.get(end).isForms() && actions.get(end).type() != Action.Type.UNMATCHED
-                && isLauncherWindow(actions.get(end).window())) {
+                && (isLauncherWindow(actions.get(end).window()) || isJavaPromptClick(actions.get(end)))) {
             end++;
         }
         List<Action> out = new ArrayList<>(actions.subList(0, first));
         out.add(new Action(Action.Type.OPEN_FORMS, RecordedEvent.FORMS, "", "", "", "", false));
         out.addAll(actions.subList(end, actions.size()));
         return out;
+    }
+
+    /** The Java security dialog's "Continue" is sometimes reported under the applet's main frame title. */
+    private static boolean isJavaPromptClick(Action a) {
+        return a.type() == Action.Type.SELECT && "Forms main frame".equals(a.window()) && "Continue".equals(a.label());
     }
 
     /** Blank titles and Java launcher / security prompt titles are not Forms windows. */
@@ -86,6 +92,21 @@ public final class RecordingGenerator {
                 || w.contains("java") || w.contains("run this application") || w.contains("certificate");
     }
 
+
+    /**
+     * The steps of a setup feature, copied into the generated one (Cucumber cannot run a feature from a step), with
+     * the flow switched to the setup's page objects and back.
+     */
+    static String setupSteps(Path features, String entry, String slug) {
+        String content = FeatureSetup.content(features, entry);
+        StringBuilder s = new StringBuilder();
+        String flow = FeatureSetup.flow(content);
+        if (!flow.isEmpty()) {
+            s.append("    Given the steps of flow ").append(NameUtil.gherkin(flow)).append(" follow\n");
+        }
+        FeatureSetup.steps(content).forEach(step -> s.append("    ").append(step).append("\n"));
+        return s.append("    And the steps of flow ").append(NameUtil.gherkin(slug)).append(" follow\n").toString();
+    }
 
     static String feature(String title, String slug, List<Action> actions, boolean hasForms) {
         return feature(title, slug, actions, hasForms, List.of());
@@ -100,6 +121,11 @@ public final class RecordingGenerator {
         f.append("  Scenario: ").append(title.replace('\n', ' ')).append("\n");
         String keyword = "Given";
         for (String setup : requires) {
+            if (FeatureSetup.isFeature(setup)) {
+                f.append(setupSteps(Path.of("src/test/resources/features"), setup, slug));
+                keyword = "And";
+                continue;
+            }
             f.append("    ").append(keyword).append(" the recorded flow ").append(NameUtil.gherkin(setup)).append(" has been replayed\n");
             keyword = "And";
         }
@@ -271,7 +297,7 @@ public final class RecordingGenerator {
                     : "the user chooses " + NameUtil.gherkin(a.value()) + " in the " + NameUtil.gherkin(a.label()) + " field";
             case PRESS -> RecordingAnalyzer.CLEAR_FIELD_LABEL.equals(a.label())
                     ? "in Forms the user clears the field"
-                    : "in Forms the user presses " + NameUtil.gherkin(a.value());
+                    : "in Forms the user presses " + NameUtil.gherkin(keyWording(a.value()));
             case OPEN_FORMS -> "the Oracle Forms window should be open";
             case LOGIC -> a.value();
             case CAPTURE -> (a.isForms() ? "in Forms " : "") + "the user captures the "
@@ -300,6 +326,13 @@ public final class RecordingGenerator {
             }
             case LOGIN -> throw new IllegalStateException("LOGIN is handled by the caller");
         };
+    }
+
+    /** The Oracle function name for a recorded key ({@code Ctrl+Down} is "Insert Record"), else the key as recorded. */
+    private static String keyWording(String recorded) {
+        return com.centroid.testautomation.core.forms.FormsKey.pressed(recorded)
+                .flatMap(com.centroid.testautomation.core.forms.FormsKey::function)
+                .orElse(recorded);
     }
 
     /** Configuration key a person fills in with the real secret. */
@@ -359,7 +392,7 @@ public final class RecordingGenerator {
         StringBuilder t = new StringBuilder("Map.ofEntries(\n");
         List<String> entries = new ArrayList<>();
         map.forEach((label, by) -> entries.add("            Map.entry(" + NameUtil.javaString(label) + ", List.of("
-                + String.join(", ", by) + "))"));
+                + by.stream().map(NameUtil::javaString).collect(java.util.stream.Collectors.joining(", ")) + "))"));
         return t.append(String.join(",\n", entries)).append(")").toString();
     }
 
@@ -405,9 +438,9 @@ public final class RecordingGenerator {
         }
     }
 
-    /** Java source for a Playwright XPath selector (the XPath is generated, so it is already escaped for XPath). */
+    /** A raw Playwright XPath selector, used as is by replay. {@code table} quotes it for generated Java. */
     private static String xpathSelector(String xpath) {
-        return NameUtil.javaString("xpath=" + xpath);
+        return "xpath=" + xpath;
     }
 
     /** Matches by attribute through XPath, so ids such as {@code N27:Go} or {@code a|input} need no CSS escaping. */
@@ -477,8 +510,11 @@ public final class RecordingGenerator {
                     }
 
                     public void select(String window, String label) {
+                        if (clickButton(label)) {
+                            return;
+                        }
                         focus(window, label);
-                        press(" ");
+                        press("Space");
                     }
 
                     public void enter(String window, String label, String value) {

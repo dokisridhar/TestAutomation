@@ -39,6 +39,7 @@ public final class RecordSession {
     /** Short name of the recording in progress; prefixes suggested capture names so two recordings rarely clash. */
     private static volatile String recordingPrefix = "";
     private static final java.util.concurrent.atomic.AtomicBoolean CAPTURE_REQUESTED = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.concurrent.atomic.AtomicBoolean SCAN_REQUESTED = new java.util.concurrent.atomic.AtomicBoolean();
 
     private RecordSession() {
     }
@@ -68,6 +69,7 @@ public final class RecordSession {
             after = at + 1 < rest.size() ? rest.get(at + 1) : "";
             rest.subList(at, Math.min(rest.size(), at + 2)).clear();
         }
+        boolean useOpen = rest.remove("--use-open");
         String[] args = rest.toArray(String[]::new);
         if (args.length < 1 || args[0].isBlank()) {
             throw new IllegalArgumentException("Usage: RecordSession <name> [--continue | --rerecord N[-M] [--replay-before]]");
@@ -86,6 +88,9 @@ public final class RecordSession {
                 : replayBefore ? RecordingRequires.load(folder) : List.<String>of();
         List<String> setup = RecordingRequires.expand(recordingsDir, recordingPrefix, direct); // fails before a browser opens
         for (String s : setup) {
+            if (FeatureSetup.isFeature(s)) {
+                continue; // already checked by expand
+            }
             String blocked = PrefixReplayer.firstUnreplayable(s, Recording.load(s, recordingsDir.resolve(s).resolve("recording.tsv")).events());
             if (blocked != null) {
                 throw new IllegalArgumentException("The setup recording '" + s + "' contains a step that cannot be replayed ('" + blocked + "').");
@@ -136,12 +141,19 @@ public final class RecordSession {
             new Recording(name, List.of()).save(file);
         }
         FormsRecorder forms = new FormsRecorder(FormsAgentClient.getInstance());
-        RecordingOverlay overlay = null;
         try {
             DriverManager.getPage();
             OafLoginPage loginPage = new OafLoginPage();
-            loginPage.openLoginPage();
+            // use what is already open: do not navigate away from it
+            boolean reusing = useOpen && setup.isEmpty() && !replayBefore && probeOpenSession();
+            if (!reusing && (setup.isEmpty() || !FeatureSetup.isFeature(setup.get(0)))) {
+                loginPage.openLoginPage();
+            }
             for (String s : setup) {
+                if (FeatureSetup.isFeature(s)) {
+                    FeatureSetup.run(FeatureSetup.folder(recordingsDir), s);
+                    continue;
+                }
                 PrefixReplayer.replayFlow(s, Recording.load(s, recordingsDir.resolve(s).resolve("recording.tsv")).events(), loginPage);
             }
             if (!setup.isEmpty()) {
@@ -150,20 +162,8 @@ public final class RecordSession {
             if (replayBefore) {
                 PrefixReplayer.replay(recordingPrefix, original, range, loginPage); // recording has not started yet
             }
-            OafRecorder oaf = new OafRecorder(DriverManager::getPage);
-            overlay = RecordingOverlay.show(name, () -> {
-                try {
-                    Files.writeString(stop, "stop");
-                } catch (IOException e) {
-                    throw new IllegalStateException("Could not create the STOP file: " + e.getMessage(), e);
-                }
-            }, () -> CAPTURE_REQUESTED.set(true));
-            LOG.info("RECORDING started for '{}'. Use the application as normal; press Ctrl+Shift+S in the browser, Stop in the GUI, or the Stop button on the desktop badge, when you are done.", name);
-            record(oaf, forms, events, stop, overlay, target, events.size(), shots);
+            recordLive(name, folder, target, events, forms, stop);
         } finally {
-            if (overlay != null) {
-                overlay.close();
-            }
             forms.stop();
             DriverManager.quitDriver();
         }
@@ -181,13 +181,8 @@ public final class RecordSession {
         } else {
             new Recording(name, events).save(file);
         }
-        GeneratedFiles generated = RecordingGenerator.generate(new Recording(name, events));
+        GeneratedFiles generated = writeDraft(name, folder, events);
         Files.deleteIfExists(folder.resolve("STOP"));
-        for (Map.Entry<String, String> draft : generated.files().entrySet()) {
-            Path out = folder.resolve("draft").resolve(draft.getKey());
-            Files.createDirectories(out.getParent());
-            Files.writeString(out, draft.getValue());
-        }
         String named = ClickTrace.summary("Forms clicks named by: ");
         if (!named.isEmpty()) {
             LOG.info("{}", named);
@@ -203,8 +198,89 @@ public final class RecordSession {
                 folder.resolve("draft"));
     }
 
-    private static void record(OafRecorder oaf, FormsRecorder forms, List<RecordedEvent> events, Path stop,
-                               RecordingOverlay overlay, Path file, int alreadySaved, Path shots) {
+    /** Looks for an open application tab and an open Forms client, and says what it found. */
+    private static boolean probeOpenSession() {
+        boolean web = DriverManager.selectInstanceWindow();
+        java.util.Optional<String> forms = FormsAgentClient.getInstance().formsJvmDisplayName();
+        LOG.info("PROBE browser: {}", web ? "using the open tab " + DriverManager.getPage().url()
+                : "no open tab of the application (the browser must be started with --remote-debugging-port and "
+                        + "reuse.oaf.debugger.address set)");
+        LOG.info("PROBE Forms: {}", forms.map(f -> "using the running client " + f).orElse("no running client found"));
+        if (!web && forms.isEmpty()) {
+            LOG.warn("Nothing open to use; starting from the login page.");
+        }
+        return web || forms.isPresent();
+    }
+
+    static GeneratedFiles writeDraft(String name, Path folder, List<RecordedEvent> events) throws IOException {
+        GeneratedFiles generated = RecordingGenerator.generate(new Recording(name, events));
+        for (Map.Entry<String, String> draft : generated.files().entrySet()) {
+            Path out = folder.resolve("draft").resolve(draft.getKey());
+            Files.createDirectories(out.getParent());
+            Files.writeString(out, draft.getValue());
+        }
+        return generated;
+    }
+
+    /**
+     * Records until {@code stop} exists (or the badge's Stop, Ctrl+Shift+S, a STOP file or the time limit), adding to
+     * {@code events} and {@code file}. A {@code PAUSE} file holds the recording and {@code UNDO} drops the last step.
+     */
+    static void recordLive(String name, Path folder, Path file, List<RecordedEvent> events, FormsRecorder forms, Path stop)
+            throws IOException {
+        for (String f : List.of("PAUSE", "UNDO")) {
+            Files.deleteIfExists(folder.resolve(f));
+        }
+        Files.deleteIfExists(stop);
+        recordingPrefix = NameUtil.slug(name);
+        CAPTURE_REQUESTED.set(false);
+        SCAN_REQUESTED.set(false);
+        OafRecorder oaf = new OafRecorder(DriverManager::getPage);
+        oaf.poll(); // drop anything the page listener queued before this recording (for example during a replay)
+        if (forms.ensureStarted()) {
+            forms.drain();
+        }
+        try (RecordingOverlay overlay = RecordingOverlay.show(name, () -> touch(stop), () -> CAPTURE_REQUESTED.set(true))) {
+            overlay.addButton("\u23ef", "Pause / resume recording", () -> {
+                Path pause = folder.resolve("PAUSE");
+                if (Files.exists(pause)) {
+                    pause.toFile().delete();
+                } else {
+                    touch(pause);
+                }
+            });
+            overlay.addButton("\u2315", "Scan this screen: save its field names and values", () -> SCAN_REQUESTED.set(true));
+            overlay.addButton("\u232b", "Remove the last recorded step", () -> touch(folder.resolve("UNDO")));
+            LOG.info("RECORDING started for '{}'. Use the application as normal; press Ctrl+Shift+S in the browser, Stop in the GUI, or the Stop button on the desktop badge, when you are done.", name);
+            record(oaf, forms, events, () -> Files.exists(stop) || Files.exists(folder.resolve("STOP")), folder, overlay,
+                    name, file, events.size(), folder.resolve("shots"));
+        } finally {
+            Files.deleteIfExists(folder.resolve("PAUSE"));
+        }
+    }
+
+    private static void touch(Path file) {
+        try {
+            Files.writeString(file, "x");
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not create " + file + ": " + e.getMessage(), e);
+        }
+    }
+
+    /** The events without their last step; used by "Remove last step". */
+    static List<RecordedEvent> withoutLastStep(List<RecordedEvent> events) {
+        List<RecordedEvent> sorted = Recording.sorted(events);
+        int steps = RecordingAnalyzer.steps(sorted).size();
+        int keep = sorted.size();
+        while (keep > 0 && RecordingAnalyzer.steps(sorted.subList(0, keep)).size() >= steps) {
+            keep--;
+        }
+        return new ArrayList<>(sorted.subList(0, keep));
+    }
+
+    private static void record(OafRecorder oaf, FormsRecorder forms, List<RecordedEvent> events,
+                               java.util.function.BooleanSupplier stopped, Path folder, RecordingOverlay overlay,
+                               String name, Path file, int alreadySaved, Path shots) {
         int saved = alreadySaved;
         Instant deadline = Instant.now().plus(Duration.ofMinutes(ConfigManager.getInstance().getInt("record.max.minutes", 60)));
         Instant nextFormsCheck = Instant.MIN;
@@ -212,7 +288,12 @@ public final class RecordSession {
         PromptFrames frames = new PromptFrames();
         ClickNamer namer = new ClickNamer();
         PopListWatcher popLists = new PopListWatcher();
-        while (!Files.exists(stop) && !oaf.stopRequested() && Instant.now().isBefore(deadline)) {
+        Instant pausedAt = null;
+        Instant nextScan = Instant.MIN;
+        int scannedEvents = -1;
+        ScreenScan screens = new ScreenScan(folder);
+        try (screens) {
+        while (!stopped.getAsBoolean() && !oaf.stopRequested() && Instant.now().isBefore(deadline)) {
             try {
                 if (!DriverManager.hasOpenPage()) {
                     LOG.info("Browser closed - stopping the recording");
@@ -221,6 +302,47 @@ public final class RecordSession {
             } catch (PlaywrightException e) {
                 LOG.info("Browser closed - stopping the recording");
                 return;
+            }
+            boolean pause = Files.exists(folder.resolve("PAUSE"));
+            if (pause || pausedAt != null) {
+                // what is done while paused is read and thrown away, so it never reaches the recording
+                oaf.poll();
+                if (formsActive) {
+                    forms.drain();
+                }
+                CAPTURE_REQUESTED.set(false);
+                if (pause) {
+                    if (pausedAt == null) {
+                        pausedAt = Instant.now();
+                        LOG.info("Recording PAUSED: nothing is recorded until you resume");
+                    }
+                    Duration held = Duration.between(pausedAt, Instant.now());
+                    if (held.toMinutes() >= ConfigManager.getInstance().getInt("record.pause.max.minutes", 30)) {
+                        LOG.info("Paused too long - saving and stopping the recording");
+                        break;
+                    }
+                    overlay.notice(held.toMinutes() >= 5 ? "PAUSED " + held.toMinutes() + " min - resume or stop" : "PAUSED");
+                    Waits.pause(Duration.ofMillis(300));
+                    continue;
+                }
+                deadline = deadline.plus(Duration.between(pausedAt, Instant.now()));
+                pausedAt = null;
+                popLists = new PopListWatcher();
+                overlay.notice(null);
+                LOG.info("Recording RESUMED");
+            }
+            if (folder.resolve("UNDO").toFile().delete() && !events.isEmpty()) {
+                List<RecordedEvent> kept = withoutLastStep(events);
+                events.clear();
+                events.addAll(kept);
+                try {
+                    new Recording(name, events).save(file);
+                    saved = events.size();
+                } catch (IOException e) {
+                    LOG.warn("Could not save after removing the last step: {}", e.getMessage());
+                }
+                LOG.info("Removed the last recorded step");
+                overlay.update(events.size());
             }
             int before = events.size();
             frames.capture(events);
@@ -241,6 +363,13 @@ public final class RecordSession {
                     addAll(events, popLists.picks(forms, got));
                 }
             }
+            boolean asked = SCAN_REQUESTED.getAndSet(false);
+            // after every step, and now and then for what Forms fills in by itself
+            if (formsActive && (asked || events.size() != scannedEvents || Instant.now().isAfter(nextScan))) {
+                nextScan = Instant.now().plusSeconds(3);
+                scannedEvents = events.size();
+                scanScreen(screens, events, asked);
+            }
             frames.savePromptShots(events, before, shots);
             takeShot(events, before, shots);
             saved = persist(file, events, saved);
@@ -248,6 +377,9 @@ public final class RecordSession {
             Waits.pause(Duration.ofMillis(300));
         }
         LOG.debug("Stop requested (or browser closed / time limit): taking the last events");
+        if (pausedAt != null) {
+            return; // stopped while paused: everything up to the pause is already saved
+        }
         int before = events.size();
         addAll(events, resolveCaptures(oaf.poll(), overlay));
         List<RecordedEvent> last = nameClicks(namer, forms, forms.drain(), shots);
@@ -256,6 +388,16 @@ public final class RecordSession {
         frames.savePromptShots(events, before, shots);
         takeShot(events, before, shots);
         persist(file, events, saved);
+        }
+    }
+
+    private static void scanScreen(ScreenScan screens, List<RecordedEvent> events, boolean force) {
+        if (!events.isEmpty() && events.get(events.size() - 1).isSecret()) {
+            return;
+        }
+        FormsAgentClient agent = FormsAgentClient.getInstance();
+        agent.snapshot().ifPresent(s -> screens.scan(s, agent.windowBounds().orElse(null),
+                AuditScreenshotManager::captureDesktop, force));
     }
 
     /**
@@ -275,6 +417,15 @@ public final class RecordSession {
         java.util.Optional<RecordedEvent> field = formsFirst ? forms.focusedField() : oaf.focusedField();
         if (field.isEmpty() && !formsFirst) {
             field = forms.focusedField();
+        }
+        // A disabled (display only) field, such as the PO number, cannot take focus: a click on it leaves the focus on
+        // another field. So when the last thing done was a click on a different field, that field is the one meant.
+        java.util.Optional<RecordedEvent> clicked = lastClickedField(events);
+        if (clicked.isPresent() && !(field.isPresent() && field.get().label().equalsIgnoreCase(clicked.get().label().trim()))) {
+            java.util.Optional<RecordedEvent> named = forms.fieldNamed(clicked.get().window(), clicked.get().label());
+            if (named.isPresent()) {
+                field = named;
+            }
         }
         // After a Forms step never fall back to the browser: the page behind Forms still has a focused link
         // (for example the navigator's "Requisitions"), which would be recorded as a web capture of the wrong thing.
@@ -322,6 +473,19 @@ public final class RecordSession {
             return List.of();
         }
         return List.of(field.get());
+    }
+
+    /** The Forms field the person clicked last, if nothing but drags and captures followed the click. */
+    static java.util.Optional<RecordedEvent> lastClickedField(List<RecordedEvent> events) {
+        for (int i = events.size() - 1; i >= 0; i--) {
+            RecordedEvent e = events.get(i);
+            if ("CAPTURE".equals(e.type()) || "DRAG".equals(e.type())) {
+                continue;
+            }
+            return RecordedEvent.FORMS.equals(e.source()) && "CLICK".equals(e.type()) && "FIELD".equals(e.kind())
+                    && !e.label().isBlank() ? java.util.Optional.of(e) : java.util.Optional.empty();
+        }
+        return java.util.Optional.empty();
     }
 
     /**

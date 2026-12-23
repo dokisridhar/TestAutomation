@@ -1,5 +1,8 @@
 package com.centroid.testautomation.pages.forms.ebs;
 
+import com.centroid.testautomation.core.forms.NavigatorMenu;
+import com.centroid.testautomation.core.forms.FormsSnapshot;
+import com.centroid.testautomation.core.forms.FormsAgentClient;
 import com.centroid.testautomation.core.forms.BaseFormsPage;
 import com.centroid.testautomation.core.forms.FormsElementNotFoundException;
 import com.centroid.testautomation.core.forms.FormsKey;
@@ -181,6 +184,242 @@ public class FormsNavigatorPage extends BaseFormsPage {
         }
         return com.centroid.testautomation.core.forms.JnlpLauncher.awaitFormsExit(java.time.Duration.ofSeconds(
                 config.getInt("forms.exit.wait.seconds", 20)));
+    }
+
+    /**
+     * Opens a Navigator entry by its names, such as {@code Requisitions > Requisitions}: opens closed folders on the
+     * way, double-clicks the last entry and waits for the new window.
+     */
+    public void openFromNavigator(String menuPath) {
+        var names = NavigatorMenu.path(menuPath);
+        var before = openForms();
+        if (!before.isEmpty()) {
+            throw new FormsElementNotFoundException("Cannot open '" + menuPath + "' from the Navigator while " + before
+                    + " is open. Close it first (F4).");
+        }
+        for (int i = 0; i < names.size(); i++) {
+            var row = menuRow(names.subList(0, i + 1));
+            boolean last = i == names.size() - 1;
+            if (last && (NavigatorMenu.closedFolder(row) || NavigatorMenu.openFolder(row))) {
+                throw new FormsElementNotFoundException("'" + menuPath + "' is a folder, not a function. Add the name under it.");
+            }
+            if (!last && NavigatorMenu.openFolder(row)) {
+                continue;
+            }
+            doubleClick(row);
+            var path = names.subList(0, i + 1);
+            if (last) {
+                await(() -> !openForms().isEmpty(), "'" + menuPath + "' did not open a window");
+            } else {
+                await(() -> NavigatorMenu.find(menuRows(), path).map(NavigatorMenu::openFolder).orElse(false),
+                        "The Navigator folder '" + names.get(i) + "' did not open");
+            }
+        }
+    }
+
+    /**
+     * File > Switch Responsibility from the Navigator, unless it already shows that responsibility. The Navigator
+     * title afterwards is the proof.
+     */
+    public void switchResponsibility(String name) {
+        String title = "Navigator - " + name;
+        if (hasWindow(title)) {
+            return;
+        }
+        var open = openForms();
+        if (!open.isEmpty()) {
+            throw new FormsElementNotFoundException("Cannot switch responsibility while " + open + " is open. Close it first (F4).");
+        }
+        chooseMenu("File > Switch Responsibility");
+        await(() -> !openForms().isEmpty(), "The responsibility list did not open");
+        sikuli.typeIntoFocused(name); // the list opens with its Find field focused
+        pauseMillis(300);
+        sikuli.sendShortcut(null, "ENTER", null);
+        pauseMillis(1200);
+        if (!hasWindow(title)) {
+            chooseInList(name);
+        }
+        await(() -> hasWindow(title), "The Navigator did not change to '" + name + "'");
+    }
+
+    /** A menu entry of the current form by name. Greyed out or missing entries fail with what the menu offers. */
+    public void chooseMenu(String path) {
+        var result = FormsAgentClient.getInstance().menu(path);
+        if (!result.ok()) {
+            var menu = path.split(">")[0].trim();
+            var offered = FormsAgentClient.getInstance().snapshot().map(s -> s.elements().stream()
+                    .filter(e -> "MENUITEM".equals(e.kind()) && e.enabled() && e.label().startsWith(menu + " > "))
+                    .map(FormsSnapshot.Element::label).toList()).orElse(java.util.List.of());
+            throw new FormsElementNotFoundException("Menu '" + path + "' cannot be chosen: " + result.why()
+                    + ". Available now: " + offered);
+        }
+        pauseMillis(600);
+    }
+
+    /**
+     * Opens a function through the Navigator's own list (Ctrl+L), so no folder has to be open. {@code name} is the
+     * function's name as that list shows it.
+     */
+    public void openFunction(String name) {
+        var before = openForms();
+        if (!before.isEmpty()) {
+            throw new FormsElementNotFoundException("Cannot open '" + name + "' while " + before + " is open. Close it first (F4).");
+        }
+        sikuli.sendShortcut(null, "l", "CTRL");
+        await(() -> hasWindow(FUNCTION_LIST), "The function list (Ctrl+L) did not open");
+        sikuli.typeIntoFocused(name); // the list opens with its Find field focused
+        pauseMillis(500);
+        sikuli.sendShortcut(null, "ENTER", null);
+        pauseMillis(1500);
+        if (hasWindow(FUNCTION_LIST)) {
+            chooseInList(name);
+        }
+        await(() -> !hasWindow(FUNCTION_LIST) && !openForms().isEmpty(), "'" + name + "' did not open");
+    }
+
+    private static final String FUNCTION_LIST = "Form Functions";
+
+    /** The list is still open: move to the exact entry and press OK. */
+    private void chooseInList(String name) {
+        var agent = FormsAgentClient.getInstance();
+        for (String window : openForms()) {
+            var rows = agent.snapshot().map(s -> s.rows(window)).orElse(java.util.List.of());
+            int wanted = -1;
+            int selected = 0;
+            for (int i = 0; i < rows.size(); i++) {
+                String label = rows.get(i).label().trim();
+                if (wanted < 0 && (label.equalsIgnoreCase(name) || label.toLowerCase(java.util.Locale.ROOT)
+                        .endsWith(":" + name.toLowerCase(java.util.Locale.ROOT)))) {
+                    wanted = i;
+                }
+                if ("selected".equals(rows.get(i).text())) {
+                    selected = i;
+                }
+            }
+            if (wanted < 0) {
+                continue;
+            }
+            for (int i = selected; i != wanted; i += wanted > i ? 1 : -1) {
+                sikuli.sendShortcut(null, wanted > i ? "DOWN" : "UP", null);
+                pauseMillis(200);
+            }
+            var ok = agent.snapshot().map(s -> buttonLabel(s, window, "ok")).orElse(null);
+            if (ok != null) {
+                agent.click(window, ok, 0);
+                return;
+            }
+        }
+        throw new FormsElementNotFoundException("'" + name + "' was not found in the list.");
+    }
+
+    private boolean hasWindow(String title) {
+        return FormsAgentClient.getInstance().snapshot()
+                .map(s -> s.windows().stream().anyMatch(w -> w.equalsIgnoreCase(title))).orElse(false);
+    }
+
+    /**
+     * Closes whatever is open above the Navigator without saving. F4 is pressed only while a form is open, because on
+     * the Navigator itself it would leave Forms.
+     */
+    public void returnToNavigator() {
+        var agent = FormsAgentClient.getInstance();
+        int maxSteps = config.getInt("forms.exit.f4.presses", 8);
+        for (int i = 0; i <= maxSteps; i++) {
+            var alert = alertWindow(agent);
+            if (alert != null) {
+                log.info("Forms alert '{}' -> No", alert.title());
+                agent.click(alert.title(), alert.no(), 0);
+            } else if (openForms().isEmpty()) {
+                return;
+            } else if (i < maxSteps && !clickButtonOfPopup(agent)) {
+                shortcut(FormsKey.CLOSE_WINDOW);
+            }
+            pauseMillis(900);
+        }
+        throw new FormsElementNotFoundException("Could not get back to the Navigator; still open: " + openForms());
+    }
+
+    /** A message pop-up with only OK (or Cancel) does not close with F4. */
+    private boolean clickButtonOfPopup(FormsAgentClient agent) {
+        var snap = agent.snapshot();
+        if (snap.isEmpty()) {
+            return false;
+        }
+        for (String window : openForms()) {
+            var buttons = snap.get().elements().stream()
+                    .filter(e -> "BUTTON".equals(e.kind()) && window.equals(e.window())).toList();
+            if (buttons.size() == 1 || buttons.size() == 2) {
+                for (String name : new String[] {"ok", "cancel"}) {
+                    String label = buttonLabel(snap.get(), window, name);
+                    if (label != null) {
+                        agent.click(window, label, 0);
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Windows open besides the main frame and the Navigator. */
+    private java.util.List<String> openForms() {
+        var snap = FormsAgentClient.getInstance().snapshot().orElseThrow(() -> new FormsElementNotFoundException(
+                "The Forms agent cannot read the Forms window. Is Forms open?"));
+        return snap.windows().stream()
+                .filter(w -> !w.startsWith("Navigator") && !"Forms main frame".equals(w)).toList();
+    }
+
+    private java.util.List<FormsSnapshot.Element> menuRows() {
+        return FormsAgentClient.getInstance().snapshot()
+                .map(s -> s.elements().stream()
+                        .filter(e -> "ROW".equals(e.kind()) && e.window().startsWith("Navigator"))
+                        .sorted(java.util.Comparator.comparingInt(FormsSnapshot.Element::y)).toList())
+                .orElse(java.util.List.of());
+    }
+
+    private FormsSnapshot.Element menuRow(java.util.List<String> path) {
+        await(() -> !menuRows().isEmpty(), "The Navigator menu cannot be read. If Forms was opened before the tool was "
+                + "updated, close Forms and run again");
+        var found = NavigatorMenu.find(menuRows(), path);
+        if (found.isEmpty() || !found.get().enabled()) {
+            clickButton("Collapse All"); // brings the top of the menu back into view
+            pauseMillis(700);
+            for (int i = 0; i < path.size() - 1; i++) {
+                var folder = NavigatorMenu.find(menuRows(), path.subList(0, i + 1));
+                if (folder.isPresent() && NavigatorMenu.closedFolder(folder.get())) {
+                    doubleClick(folder.get());
+                    pauseMillis(700);
+                }
+            }
+            found = NavigatorMenu.find(menuRows(), path);
+        }
+        var rows = menuRows();
+        var row = found.orElseThrow(() -> {
+            var parent = NavigatorMenu.find(rows, path.subList(0, path.size() - 1)).orElse(null);
+            return new FormsElementNotFoundException("The Navigator has no '" + String.join(" > ", path) + "'. It shows: "
+                    + NavigatorMenu.children(rows, parent).stream().map(NavigatorMenu::name).toList());
+        });
+        if (!row.enabled()) {
+            throw new FormsElementNotFoundException("'" + NavigatorMenu.name(row) + "' is below the visible part of the "
+                    + "Navigator. Enlarge the Forms window.");
+        }
+        return row;
+    }
+
+    private void doubleClick(FormsSnapshot.Element row) {
+        int x = row.x() + Math.min(row.width() / 2, 100);
+        int y = row.y() + row.height() / 2;
+        pointerAtPosition("double", x, y, x, y);
+    }
+
+    private void await(java.util.function.BooleanSupplier done, String failure) {
+        var end = java.time.Instant.now().plusSeconds(config.getInt("forms.timeout.seconds", 45));
+        while (!done.getAsBoolean()) {
+            if (java.time.Instant.now().isAfter(end)) {
+                throw new FormsElementNotFoundException(failure + ".");
+            }
+            pauseMillis(500);
+        }
     }
 
     /** OCR fallback: an alert is on screen when both "Yes" and "No" are read; the alert text tells exit from save. Null = no alert. */

@@ -59,6 +59,13 @@ public class ProbeSteps {
                 + "as the same user as the Forms client.");
     }
 
+    @Then("the Forms keyboard shortcuts are compared with the settings")
+    public void theFormsKeyboardShortcutsAreCompared() {
+        var result = com.centroid.testautomation.core.record.KeyboardHelp.check();
+        scenarioLog(result.read() == 0 ? "The key list could not be read, so no keys were compared (see the log)."
+                : result.read() + " keys compared, " + result.differences().size() + " differ. Review them under Oracle Forms in the GUI.");
+    }
+
     private static void scenarioLog(String text) {
         LOG.info("{}", text);
     }

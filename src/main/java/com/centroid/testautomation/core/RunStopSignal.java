@@ -34,6 +34,7 @@ public final class RunStopSignal {
 
     /** @throws StoppedByUserException when Stop was pressed */
     public static void check() {
+        PlaybackControl.checkManual();
         if (requested) {
             throw new StoppedByUserException();
         }

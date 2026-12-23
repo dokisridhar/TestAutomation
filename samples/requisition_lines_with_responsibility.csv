@@ -1,0 +1,4 @@
+Group,Responsibility,Menu Function,Item,Quantity,Supplier,Supplier Site
+REQ1,"Purchasing, Vision Operations (USA)",Requisitions > Requisitions,AS54888,1,Advanced Network Devices,SANTA CLARA-ERS
+REQ1,"Purchasing, Vision Operations (USA)",Requisitions > Requisitions,AS54999,2,Advanced Network Devices,SANTA CLARA-ERS
+REQ2,"Purchasing, Vision Operations (USA)",Requisitions > Requisitions,AS54888,3,Advanced Network Devices,SANTA CLARA-ERS

@@ -75,6 +75,9 @@ public final class StepAdvisor {
                 addCheck(steps, target, "check-after:" + target, out,
                         "Stop if \"" + a.label() + "\" is rejected",
                         "A typed value in a list of values can be rejected. Without a check the run carries on with the next steps.");
+            } else if (deletes(a)) {
+                addCheck(steps, n, "check-after:" + n, out, "Check the delete worked",
+                        "After Delete Record, an error in the status bar (for example a record that cannot be deleted) should stop the run.");
             } else if (a.type() == Action.Type.PRESS && "Ctrl+S".equalsIgnoreCase(a.value().trim())) {
                 addCheck(steps, n, "check-after:" + n, out, "Check the save worked",
                         "After Save, an error in the status bar (for example a missing required field) should stop the run.");
@@ -83,6 +86,15 @@ public final class StepAdvisor {
         }
         addRepeatedSteps(steps, out);
         return out;
+    }
+
+    /** A recorded Delete Record, pressed as a key or picked from the Edit menu. */
+    private static boolean deletes(Action a) {
+        if (a.type() == Action.Type.MENU) {
+            return "Delete Record".equalsIgnoreCase(a.value().trim());
+        }
+        return a.type() == Action.Type.PRESS && com.centroid.testautomation.core.forms.FormsKey.pressed(a.value())
+                .filter(k -> k == com.centroid.testautomation.core.forms.FormsKey.DELETE_RECORD).isPresent();
     }
 
     /** Capture suggestion offered next to every save-like check; the user names the value. */

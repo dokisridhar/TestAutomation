@@ -53,17 +53,12 @@ class GeneratedLocatorsBrowserTest {
         assertAllResolve(page, RecordingGenerator.clickLocators(click), 3);
         assertAllResolve(page, RecordingGenerator.fieldLocators(field), 3);
         assertAllResolve(page, RecordingGenerator.fieldLocators(select), 2);
-        assertEquals("Go, Now (USA)", page.locator(unquote(RecordingGenerator.clickLocators(click).get(0))).innerText());
+        assertEquals("Go, Now (USA)", page.locator(RecordingGenerator.clickLocators(click).get(0)).innerText());
     }
 
-    /** Selectors come out as Java string literals, so the quotes are removed before handing them to Playwright. */
-    private static void assertAllResolve(Page page, List<String> literals, int expectedCount) {
-        long found = literals.stream().map(GeneratedLocatorsBrowserTest::unquote)
-                .filter(sel -> page.locator(sel).count() == 1).count();
-        assertTrue(found >= expectedCount, literals.toString());
-    }
-
-    private static String unquote(String literal) {
-        return literal.substring(1, literal.length() - 1).replace("\\\"", "\"");
+    /** Replay hands these strings straight to Playwright, so they must resolve without any unquoting. */
+    private static void assertAllResolve(Page page, List<String> selectors, int expectedCount) {
+        long found = selectors.stream().filter(sel -> page.locator(sel).count() == 1).count();
+        assertTrue(found >= expectedCount, selectors.toString());
     }
 }

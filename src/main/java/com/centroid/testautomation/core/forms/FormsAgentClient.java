@@ -176,7 +176,8 @@ public final class FormsAgentClient {
             if (conn.isEmpty()) {
                 return false;
             }
-            String request = "FOCUS " + clean(window) + "\t" + clean(label) + "\t" + index;
+            int row = index == 0 ? snapshot().map(s -> RecordRow.index(s, window, label)).orElse(0) : index;
+            String request = "FOCUS " + clean(window) + "\t" + clean(label) + "\t" + row;
             return request(conn.get(), request).stream().anyMatch("OK"::equals);
         } catch (IOException | RuntimeException e) {
             LOG.debug("Forms agent focus failed", e);
@@ -212,6 +213,11 @@ public final class FormsAgentClient {
             return ActResult.fail("the text has a tab or line break, which the agent protocol cannot carry");
         }
         return act("TYPE " + clean(window) + "\t" + clean(label) + "\t" + index + "\t" + text);
+    }
+
+    /** Triggers a menu entry by name, such as {@code File > Switch Responsibility}; no mouse is used. */
+    public synchronized ActResult menu(String path) {
+        return act("MENU " + clean(path));
     }
 
     /**

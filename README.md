@@ -134,8 +134,8 @@ cp src/test/resources/config.local.properties.example src/test/resources/config.
 #    ...or: export APP_EBS_BASE_URL=https://ebs.example.com:4443 APP_EBS_USERNAME=SYSADMIN APP_EBS_PASSWORD=...
 
 # 4. Run the live smoke suite (@Login + @PO)
-./mvnw verify                       # runs @Smoke by default
-./mvnw verify -Denv=uat             # loads config-uat.properties
+./mvnw verify -Dcucumber.filter.tags=@Smoke            # without tags, only the offline @selftest runs
+./mvnw verify -Dcucumber.filter.tags=@Smoke -Denv=uat  # loads config-uat.properties
 
 # Run only JUnit unit tests, or only Cucumber with custom tags:
 ./mvnw test -Dtest="*Test,!RunCucumberTest" -Dmaven.test.failure.ignore=false
@@ -187,7 +187,8 @@ Settings are read in this order; the first one found wins:
 | `record.name.clicks` | `true` | While recording, name Forms menu/tab/icon clicks by reading the screen text under the pointer (needs Tesseract) |
 | `record.frame.ms` | `350` | How often the recorder keeps a desktop frame for that naming (kept in memory only, last 4) |
 | `record.debug.ocr` | `false` | When OCR cannot name a Forms click, save the cropped desktop region (red cross = mapped click point) to `recordings/<name>/shots/ocr-debug/` and log the window bounds. Off by default because the crop contains desktop pixels |
-| `forms.menu.shortcuts` | _(empty)_ | Extra recorded menu paths replaced by a key in generated drafts, e.g. `Edit>Clear>Record=Shift+F6;File>Save=Ctrl+S` (built in: View>Query By Example>Enter=F11, >Run=Ctrl+F11, File>Save=Ctrl+S) |
+| `forms.menu.shortcuts` | _(empty)_ | Extra recorded menu paths replaced by a key in generated drafts, e.g. `Edit>Clear>Record=Shift+F6;File>Save=Ctrl+S` (built in: the standard Query By Example, Save, New, Delete, Duplicate and Clear menu commands). A value may be a key or a function name |
+| `forms.key.<function>` | Oracle default | Key for each Forms function, e.g. `forms.key.insert_record=Ctrl+Down`, editable in Settings per application. Steps may use the function name or the words in `forms.key.words`; converted recordings use the function name. "Discover client" compares them with the instance's Show Keys list, and differences are accepted under Oracle Forms in the GUI |
 | `forms.anchor.scales` | `0.8,0.9,1.1,1.2,1.25,1.5,0.5,2.0` | Scale factors tried by the fallback |
 | `forms.anchor.scale.min.similarity` | `0.88` | Minimum score for a resized match (guards against false positives) |
 | `browser.accept.insecure.certs` | `true` | Ignore invalid/self-signed SSL certificates in Chrome/Edge |
@@ -311,6 +312,14 @@ One job runs at a time (one desktop, one keyboard). If a run fails for a reason 
 
 What survives a restart of the panel: the client profile, learned entries and last discovery summary (`.ta-profile/`), recordings (`recordings/`), and the last job's Live log (`.ta-profile/last-job.log`, cleared when the next job starts). All are git-ignored derived data.
 
+### Running a scenario with a data file (several lines)
+
+In **Run tests**, press **With data file** next to a scenario and attach an Excel (`.xlsx`, `.xls`) or CSV file with a header row and one record per row. Map the columns to the typed fields, check the steps that repeat for each row, and run. Each further row starts a new record (Down, "Next Record") before the line steps; the steps after them, such as Commit, run once. The recorded feature is not changed: the run uses a generated copy in `target/data-run/`, and the mapping is saved under `src/test/resources/testdata/mappings/`. Pick a **group column** (any name; one containing "group" is picked for you) to make one document per value; without it the file makes one document. At most 200 rows.
+
+Optional **responsibility** and **menu function** columns (function written as `Menu > Submenu > Function`, any depth; `->` also works) replace the recorded menu clicks for a group; blank cells keep the recorded ones.
+
+Each group is its own scenario with its own sign-in. A status bar error after a line stops that group before Commit, and the next group still runs. Data runs are never retried automatically, and a group whose Commit was pressed is not offered for rerun. Results per row (result, saved, captured numbers, error) are shown in **Run tests**, and written to `data-rows.csv` and `data-rows.html` beside the report.
+
 ## Project layout
 
 ```
@@ -370,3 +379,15 @@ Follow `.agent/skills/test-workflow/SKILL.md`. In short:
 | Java security prompt blocks the launch | Capture the `images/forms/ebs/security/` anchors, or pre-trust the certificate in OpenWebStart. |
 
 Oracle certifies EBS Forms clients on Oracle's JRE. OpenWebStart is OpenJDK-based and generally works with EBS 12.2. If your support policy requires Oracle JRE 8, set `forms.launcher.path` to its `javaws`.
+
+### Navigator and menu steps you can write by hand
+
+| Step | What it does |
+|---|---|
+| `in Forms the user opens "Requisitions > Requisitions" from the Navigator` | Opens a menu entry by name, opening folders on the way |
+| `in Forms the user opens the function "<name>"` | Opens a function through the Ctrl+L list, by the name shown there |
+| `in Forms the user chooses the menu "Tools > Collapse All"` | Triggers a menu entry by name; fails if it is greyed out |
+| `in Forms the user switches the responsibility to "<name>"` | File > Switch Responsibility, checked against the Navigator title |
+| `in Forms the user returns to the Navigator` | Closes open forms (F4) without saving |
+
+A data file with several groups signs in once: later groups return to the Navigator, switch responsibility if needed and open the menu again. Forms must have been started after the tool was last updated.

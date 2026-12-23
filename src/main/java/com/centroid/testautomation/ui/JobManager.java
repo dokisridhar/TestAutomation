@@ -21,6 +21,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -39,7 +40,7 @@ public final class JobManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(JobManager.class);
 
-    public enum Kind { NONE, RUN, PROBE, RECORD }
+    public enum Kind { NONE, RUN, PROBE, RECORD, STEP }
 
     public enum State { IDLE, RUNNING, STOPPING, DONE, FAILED }
 
@@ -114,6 +115,7 @@ public final class JobManager {
         if (jobKind == Kind.RUN) {
             lastRequest = request;
         }
+        DataResults.clear(projectDir);
         mavenRunner = new MavenAttemptRunner(projectDir);
         orchestrator = new RunOrchestrator(mavenRunner, projectDir.resolve("target/run"));
         RunOrchestrator current = orchestrator;
@@ -122,8 +124,10 @@ public final class JobManager {
                 RunSummary summary = current.execute(request, this::onEvent);
                 Path html = projectDir.resolve("target/cucumber-html-reports/index.html");
                 ReportAssembler.assemble(summary, projectDir.resolve("target/run"), html, AppProfile.current().displayName() + " Test Automation");
+                Set<Integer> saved = DataResults.write(projectDir, request, summary);
+                saveDataRun(request, summary);
                 if (jobKind == Kind.RUN) {
-                    rememberFailures(summary);
+                    rememberFailures(summary, saved);
                     String runId = ReportHistory.archive(html.getParent(), historyDir(), summary.passed(), request.tags(), 20);
                     saveRunLog(runId);
                 }
@@ -183,7 +187,9 @@ public final class JobManager {
                 RunSummary summary = current.execute(request, this::onEvent, Optional.of(file));
                 Path html = projectDir.resolve("target/cucumber-html-reports/index.html");
                 ReportAssembler.assemble(summary, projectDir.resolve("target/run"), html, AppProfile.current().displayName() + " Test Automation");
-                rememberFailures(summary);
+                Set<Integer> saved = DataResults.write(projectDir, request, summary);
+                saveDataRun(request, summary);
+                rememberFailures(summary, saved);
                 Learned.reset();
                 finish(summary.cancelled() ? State.DONE : summary.passed() ? State.DONE : State.FAILED,
                         summary.cancelled() ? "Stopped" : summary.passed() ? "Rerun passed"
@@ -196,10 +202,26 @@ public final class JobManager {
         return true;
     }
 
-    private void rememberFailures(RunSummary summary) throws IOException {
+    private void saveDataRun(RunRequest request, RunSummary summary) {
+        if (!summary.passed() || !request.extra().contains("-Ddata.run=true")) {
+            return;
+        }
+        try {
+            LOG.info("Data run details saved in {}", new DataRunFiles(projectDir).saveSuccess(request.env(), request.headless()));
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("The run passed, but its details could not be saved", e); // the result itself stands
+        }
+    }
+
+    /** @param saved scenario lines of data groups already saved in EBS: they are not offered for a rerun */
+    private void rememberFailures(RunSummary summary, Set<Integer> saved) throws IOException {
         FailureLog log = lastFailureLog();
         log.clear();
         for (FailureRecord f : summary.finalFailures()) {
+            if (f.uri().contains("_data.feature") && (saved.contains(f.line())
+                    || lastRequest != null && lastRequest.toString().contains("-Dreuse.forms.session=true"))) {
+                continue; // a saved group would be created again; a later group cannot run without the earlier sign-in
+            }
             log.append(f);
         }
     }
@@ -274,6 +296,12 @@ public final class JobManager {
 
     /** @param after recordings (slugs) replayed first, in order, so recording starts mid-session; empty = none */
     public synchronized boolean startRecording(String name, boolean resume, String steps, boolean replayBefore, List<String> after) {
+        return startRecording(name, resume, steps, replayBefore, after, false);
+    }
+
+    /** @param useOpen record in the browser tab and Forms client that are already open, when there are any */
+    public synchronized boolean startRecording(String name, boolean resume, String steps, boolean replayBefore, List<String> after,
+            boolean useOpen) {
         if (busy()) {
             return false;
         }
@@ -281,15 +309,97 @@ public final class JobManager {
         String slug = NameUtil.slug(name);
         begin(Kind.RECORD, (range != null ? (replayBefore ? "Replaying, then re-recording steps " : "Re-recording steps ") + range + " of " : resume ? "Continuing " : "Recording ") + slug);
         recordingSlug = slug;
-        executor.submit(() -> runRecorder(name, slug, resume, range, replayBefore, after));
+        executor.submit(() -> runRecorder(name, slug, resume, range, replayBefore, after, useOpen));
         return true;
     }
 
-    private void runRecorder(String name, String slug, boolean resume, String range, boolean replayBefore, List<String> after) {
+    /** Opens a browser and runs the saved recording one step at a time, as the GUI asks. */
+    public synchronized boolean startStepThrough(String name) {
+        if (busy()) {
+            return false;
+        }
+        String slug = NameUtil.slug(name);
+        if (!Files.isRegularFile(recordingFolder(slug).resolve("recording.tsv"))) {
+            throw new IllegalArgumentException("No recording named '" + slug + "'");
+        }
+        begin(Kind.STEP, "Step through " + slug);
+        recordingSlug = slug;
+        executor.submit(() -> runRecorder(slug, slug, false, null, false, List.of(), false));
+        return true;
+    }
+
+    private Path recordingFolder(String slug) {
+        return projectDir.resolve("recordings").resolve(slug);
+    }
+
+    private static final java.util.regex.Pattern STEP_COMMAND =
+            java.util.regex.Pattern.compile("next|skip|back|again|(goto|runto|record) \\d{1,5}");
+
+    /** Pause, step and undo buttons of the GUI; what an action means depends on the job that is running. */
+    public synchronized void control(String action) {
+        if (!busy()) {
+            throw new IllegalArgumentException("Nothing is running");
+        }
+        try {
+            if (kind == Kind.RUN) {
+                com.centroid.testautomation.core.PlaybackControl.request(projectDir.resolve("target/run/control"), action);
+                return;
+            }
+            Path folder = recordingFolder(recordingSlug);
+            Files.createDirectories(folder);
+            switch (action) {
+                case "pause" -> Files.writeString(folder.resolve("PAUSE"), "x");
+                case "resume" -> Files.deleteIfExists(folder.resolve("PAUSE"));
+                case "undo" -> Files.writeString(folder.resolve("UNDO"), "x");
+                case "finish" -> Files.writeString(folder.resolve("REC_STOP"), "x");
+                default -> {
+                    if (kind != Kind.STEP || !STEP_COMMAND.matcher(action).matches()) {
+                        throw new IllegalArgumentException("Unknown action: " + action);
+                    }
+                    Files.writeString(folder.resolve("STEP_CMD"), action);
+                }
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not send '" + action + "': " + e.getMessage());
+        }
+    }
+
+    /** What the pause and step-through panel of the GUI shows. */
+    public synchronized java.util.Map<String, Object> live() {
+        java.util.Map<String, Object> live = new java.util.LinkedHashMap<>();
+        live.put("kind", busy() ? kind.name() : Kind.NONE.name());
+        if (!busy()) {
+            return live;
+        }
+        if (kind == Kind.RUN) {
+            Path control = projectDir.resolve("target/run/control");
+            live.put("paused", Files.exists(control.resolve("PAUSE")));
+            live.put("waiting", read(control.resolve("STATE")));
+        } else if (kind == Kind.RECORD || kind == Kind.STEP) {
+            live.put("paused", Files.exists(recordingFolder(recordingSlug).resolve("PAUSE")));
+            if (kind == Kind.STEP) {
+                live.put("step", read(recordingFolder(recordingSlug).resolve("STEP_STATE")));
+            }
+        }
+        return live;
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.isRegularFile(file) ? Files.readString(file) : "";
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private void runRecorder(String name, String slug, boolean resume, String range, boolean replayBefore, List<String> after,
+            boolean useOpen) {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         List<String> cmd = new java.util.ArrayList<>(List.of(java, "-Dlogback.configurationFile=src/main/resources/ui/logback-ui.xml",
                 "-Ddebug.decisions=" + debugDecisions,
-                "-cp", System.getProperty("java.class.path"), "com.centroid.testautomation.core.record.RecordSession", name));
+                "-Dta.run.dir=target/" + (kind == Kind.STEP ? "step" : "run"),
+                "-cp", System.getProperty("java.class.path"),
+                "com.centroid.testautomation.core.record." + (kind == Kind.STEP ? "StepThrough" : "RecordSession"), name));
         if (range != null) {
             cmd.add("--rerecord");
             cmd.add(range);
@@ -301,13 +411,18 @@ public final class JobManager {
         }
         if (!after.isEmpty()) { // slugs only (validated by the caller), so nothing odd reaches the command line
             cmd.add("--after");
-            cmd.add(String.join(",", after.stream().map(NameUtil::slug).toList()));
+            cmd.add(String.join(",", after.stream().map(a -> com.centroid.testautomation.core.record.FeatureSetup.isFeature(a) ? a : NameUtil.slug(a)).toList()));
+        }
+        if (useOpen) {
+            cmd.add("--use-open");
+            // a JVM option, so it goes before the class name
+            com.centroid.testautomation.core.web.ReuseChrome.attachOption().ifPresent(o -> cmd.add(1, o));
         }
         try {
             Process p = new ProcessBuilder(cmd).directory(projectDir.toFile()).redirectErrorStream(true).start();
             synchronized (this) {
                 recorder = p;
-                message = "Recording - use the application, then press Stop";
+                message = kind == Kind.STEP ? "Use the step buttons; press Stop to end" : "Recording - use the application, then press Stop";
                 if (stopRequested) {
                     p.destroy();
                 }
@@ -320,8 +435,9 @@ public final class JobManager {
             }
             int exit = p.waitFor();
             boolean saved = Files.isRegularFile(projectDir.resolve("recordings").resolve(slug).resolve("recording.tsv"));
-            finish(exit == 0 && saved ? State.DONE : State.FAILED,
-                    exit == 0 && saved ? "Recording saved - review the draft and promote it" : "Recording failed (exit " + exit + ")", false);
+            String what = kind == Kind.STEP ? "Step-through" : "Recording";
+            finish(exit == 0 && saved ? State.DONE : State.FAILED, exit != 0 || !saved ? what + " failed (exit " + exit + ")"
+                    : kind == Kind.STEP ? "Step-through ended" : "Recording saved - review the draft and promote it", false);
         } catch (IOException e) {
             finish(State.FAILED, "Cannot start the recorder: " + e.getMessage(), false);
         } catch (InterruptedException e) {
@@ -343,9 +459,10 @@ public final class JobManager {
         }
         state = State.STOPPING;
         message = "Stopping...";
-        if (kind == Kind.RECORD && recorder == null) {
+        boolean session = kind == Kind.RECORD || kind == Kind.STEP;
+        if (session && recorder == null) {
             stopRequested = true;
-        } else if (kind == Kind.RECORD) {
+        } else if (session) {
             try {
                 Files.createDirectories(projectDir.resolve("recordings").resolve(recordingSlug));
                 Files.writeString(projectDir.resolve("recordings").resolve(recordingSlug).resolve("STOP"), "stop");

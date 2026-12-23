@@ -8,7 +8,9 @@ import com.centroid.testautomation.core.learn.Learned;
 import com.centroid.testautomation.core.learn.LearningStore;
 import com.centroid.testautomation.core.record.GeneratedFiles;
 import com.centroid.testautomation.core.record.NameUtil;
+import com.centroid.testautomation.core.record.NewFeature;
 import com.centroid.testautomation.core.record.Promoter;
+import com.centroid.testautomation.core.data.DataRun;
 import com.centroid.testautomation.core.record.Parameterizer;
 import com.centroid.testautomation.core.record.Revisions;
 import com.centroid.testautomation.core.record.RecordedEvent;
@@ -55,6 +57,7 @@ public final class UiServer {
     private static final Logger LOG = LoggerFactory.getLogger(UiServer.class);
     private static final int MAX_BODY = 64 * 1024;
     private static final long MAX_UPLOAD = 500L * 1024 * 1024;
+    private static final int MAX_DATA_FILE = 5 * 1024 * 1024;
     private static final java.util.regex.Pattern SHOT_NAME = java.util.regex.Pattern.compile("[0-9]+-[0-9]+\\.png|[0-9]+-before\\.png");
 
     private final Path projectDir;
@@ -217,10 +220,53 @@ public final class UiServer {
                     tags = "(" + tags + ") and " + AppProfile.current().tag(); // only the selected application's tests
                 }
                 extra.add("-Ddebug.decisions=" + jobs.debugDecisions());
+                if (Boolean.TRUE.equals(b.get("useOpen"))) {
+                    extra.addAll(List.of("-Dreuse.oaf.session=true", "-Dreuse.forms.session=true",
+                            "-D" + com.centroid.testautomation.core.record.FeatureSetup.KEEP_SESSION + "=true"));
+                    com.centroid.testautomation.core.web.ReuseChrome.attachOption().ifPresent(extra::add);
+                }
                 boolean started = jobs.startRun(JobManager.Kind.RUN, new RunRequest(tags, str(b, "env"),
                         Boolean.TRUE.equals(b.get("headless")), extra));
                 sendJson(ex, started ? 200 : 409, Map.of("started", started, "message", started ? "Started" : "Another job is running"));
             }
+            case "POST data/inspect" -> {
+                byte[] content;
+                try (InputStream in = ex.getRequestBody()) {
+                    content = in.readNBytes(MAX_DATA_FILE + 1);
+                }
+                if (content.length > MAX_DATA_FILE) {
+                    throw new IllegalArgumentException("The data file is larger than 5 MB");
+                }
+                sendJson(ex, 200, new DataRunFiles(projectDir).inspect(query(ex, "feature"),
+                        (int) parseLong(query(ex, "line"), 0), query(ex, "name"), content));
+            }
+            case "POST data/preview" -> {
+                Map<String, Object> b = body(ex);
+                Map<String, String> mapping = stringMap(b.get("mapping"));
+                sendJson(ex, 200, Map.of("feature", new DataRunFiles(projectDir).generate(str(b, "feature"), intOf(b, "line"),
+                        str(b, "upload"), mapping, intOf(b, "from"), intOf(b, "to"), str(b, "group"),
+                        new DataRun.Navigation(str(b, "responsibility"), str(b, "function")),
+                        stringMap(b.get("auto"))).feature()));
+            }
+            case "POST data/run" -> {
+                requireConnection();
+                Map<String, Object> b = body(ex);
+                Map<String, String> mapping = stringMap(b.get("mapping"));
+                String target = new DataRunFiles(projectDir).prepare(str(b, "feature"), intOf(b, "line"), str(b, "upload"),
+                        mapping, intOf(b, "from"), intOf(b, "to"), str(b, "group"),
+                        new DataRun.Navigation(str(b, "responsibility"), str(b, "function")),
+                        stringMap(b.get("auto")));
+                boolean started = jobs.startRun(JobManager.Kind.RUN, new RunRequest("not @none", str(b, "env"),
+                        Boolean.TRUE.equals(b.get("headless")),
+                        List.of("-Dcucumber.features=" + target, "-Ddebug.decisions=" + jobs.debugDecisions(),
+                                // a failed group is closed and the next one starts, with no pause and no reused window
+                                "-Ddata.run=true", "-Dplayback.pause.on.failure=false",
+                                // groups that continue under one sign-in need the Forms window kept between them
+                                "-Dreuse.forms.session=" + Files.readString(projectDir.resolve(target))
+                                        .contains(DataRun.NEXT_GROUP))));
+                sendJson(ex, started ? 200 : 409, Map.of("started", started, "message", started ? "Started" : "Another job is running"));
+            }
+            case "GET data/results" -> sendJson(ex, 200, DataResults.read(projectDir));
             case "POST debug" -> {
                 jobs.setDebugDecisions(Boolean.TRUE.equals(body(ex).get("on")));
                 sendJson(ex, 200, Map.of("on", jobs.debugDecisions()));
@@ -256,6 +302,16 @@ public final class UiServer {
                 Path archiveDir = jobs.historyDir().resolveSibling("report-archive");
                 int n = ReportHistory.archiveOld(jobs.historyDir(), archiveDir, 5);
                 sendJson(ex, 200, Map.of("archived", n, "keptNewest", 5, "folder", archiveDir.toString()));
+            }
+            case "GET live" -> sendJson(ex, 200, jobs.live());
+            case "POST live" -> {
+                jobs.control(str(body(ex), "action"));
+                sendJson(ex, 200, jobs.live());
+            }
+            case "POST step/start" -> {
+                requireConnection();
+                boolean started = jobs.startStepThrough(str(body(ex), "slug"));
+                sendJson(ex, started ? 200 : 409, Map.of("started", started, "message", started ? "Started" : "Another job is running"));
             }
             case "POST stop" -> {
                 jobs.stop();
@@ -331,6 +387,8 @@ public final class UiServer {
                 ConfigManager.reload();
                 sendJson(ex, 200, Map.of("saved", true));
             }
+            case "GET keys/differences" -> sendJson(ex, 200,
+                    Map.of("values", com.centroid.testautomation.core.record.KeyboardHelp.pending()));
             case "GET ai/models" -> sendJson(ex, 200, aiModelsJson());
             case "GET config" -> {
                 Map<String, String> over = settings.overrides();
@@ -376,7 +434,9 @@ public final class UiServer {
                             projectDir.resolve("recordings").resolve(r.slug()).resolve("recording.tsv"))));
                     list.add(m);
                 }
-                sendJson(ex, 200, Map.of("recordings", list));
+                List<String> features = FeatureCatalog.scan(projectDir.resolve("src/test/resources/features")).stream()
+                        .map(f -> String.valueOf(f.file())).toList();
+                sendJson(ex, 200, Map.of("recordings", list, "features", features));
             }
             case "GET export" -> export(ex);
             case "POST import" -> {
@@ -398,6 +458,15 @@ public final class UiServer {
                     Files.deleteIfExists(tmp);
                 }
             }
+            case "POST chrome/open" -> {
+                requireConnection();
+                ConfigManager config = ConfigManager.getInstance();
+                String url = config.getRequired("app.base.url").replaceAll("/+$", "")
+                        + config.get("oaf.login.path", "/OA_HTML/AppsLocalLogin.jsp");
+                boolean opened = com.centroid.testautomation.core.web.ReuseChrome.open(projectDir, url).isPresent();
+                sendJson(ex, 200, Map.of("message", opened ? "Chrome opened - log in there, then use open windows"
+                        : "That Chrome is already open"));
+            }
             case "POST record/start" -> {
                 requireConnection();
                 Map<String, Object> startBody = body(ex);
@@ -414,7 +483,8 @@ public final class UiServer {
                     RecordingRequires.expand(projectDir.resolve("recordings"), recordingName, after);
                 }
                 boolean started = jobs.startRecording(recordingName, Boolean.parseBoolean(str(startBody, "resume")),
-                        str(startBody, "steps"), Boolean.parseBoolean(str(startBody, "replayBefore")), after);
+                        str(startBody, "steps"), Boolean.parseBoolean(str(startBody, "replayBefore")), after,
+                        Boolean.parseBoolean(str(startBody, "useOpen")));
                 if (started) {
                     meta.touch(ProjectMeta.recordingKey(NameUtil.slug(recordingName)));
                 }
@@ -561,6 +631,21 @@ public final class UiServer {
                 sendJson(ex, 200, com.centroid.testautomation.core.report.FlowResult.forScenario(json, query(ex, "file"),
                         Integer.parseInt(query(ex, "line"))));
             }
+            case "GET record/screens" -> sendJson(ex, 200, Map.of("screens",
+                    com.centroid.testautomation.core.record.ScreenScan.load(recordingDir(query(ex, "slug")))));
+            case "GET record/screen-image" -> {
+                String image = query(ex, "file");
+                if (image == null || !image.matches("[A-Za-z0-9_-]+\\.png")) {
+                    throw new IllegalArgumentException("Not a screen picture name");
+                }
+                serveFrom(ex, recordingDir(query(ex, "slug")).resolve("screens").normalize(), image);
+            }
+            case "POST record/field-name" -> {
+                Map<String, Object> b = body(ex);
+                com.centroid.testautomation.core.forms.FieldNames.save(projectDir, str(b, "window"), str(b, "prompt"),
+                        str(b, "name"));
+                sendJson(ex, 200, Map.of("saved", true));
+            }
             case "GET record/shot" -> sendShot(ex, query(ex, "slug"), query(ex, "file"));
             case "GET record/draft" -> sendJson(ex, 200, draftJson(query(ex, "slug")));
             case "POST project/remove-feature" -> {
@@ -610,10 +695,27 @@ public final class UiServer {
                 idleOrFail();
                 Map<String, Object> b = body(ex);
                 revision(() -> {
-                    Revisions.editStep(projectDir, str(b, "file"), intOf(b, "line"), str(b, "op"), b.get("text") == null ? "" : b.get("text").toString());
+                    if ("delete-many".equals(str(b, "op")) && b.get("lines") instanceof List<?> picked) {
+                        Revisions.deleteSteps(projectDir, str(b, "file"),
+                                picked.stream().map(n -> ((Number) n).intValue()).toList());
+                    } else if (("disable-many".equals(str(b, "op")) || "enable-many".equals(str(b, "op"))) && b.get("lines") instanceof List<?> picked) {
+                        Revisions.toggleSteps(projectDir, str(b, "file"),
+                                picked.stream().map(n -> ((Number) n).intValue()).toList(), "enable-many".equals(str(b, "op")));
+                    } else {
+                        Revisions.editStep(projectDir, str(b, "file"), intOf(b, "line"), str(b, "op"), b.get("text") == null ? "" : b.get("text").toString());
+                    }
                     return "";
                 });
                 sendJson(ex, 200, Map.of("edited", true));
+            }
+            case "GET feature/steps" -> sendJson(ex, 200, Map.of("steps", NewFeature.steps(projectDir)));
+            case "POST feature/new" -> {
+                idleOrFail();
+                Map<String, Object> b = body(ex);
+                String file = revision(() -> NewFeature.create(projectDir, str(b, "name"), str(b, "start"),
+                        b.get("flow") == null ? "" : b.get("flow").toString(), AppProfile.current().tag()));
+                stampNewFeatures();
+                sendJson(ex, 200, Map.of("file", file));
             }
             case "POST revision/start" -> {
                 idleOrFail();
@@ -684,6 +786,14 @@ public final class UiServer {
         return Map.of("scenarios", f.scenarios().stream().map(sc -> Map.of("name", sc.name(), "line", sc.line(),
                 "outline", sc.outline(),
                 "steps", sc.steps().stream().filter(t -> !t.startsWith("(Background) ")).toList())).toList());
+    }
+
+    private static Map<String, String> stringMap(Object value) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (value instanceof Map<?, ?> m) {
+            m.forEach((k, v) -> out.put(String.valueOf(k), String.valueOf(v)));
+        }
+        return out;
     }
 
     private static int intOf(Map<String, Object> m, String key) {
@@ -1048,6 +1158,9 @@ public final class UiServer {
                     found.addAll(extra);
                     where = advisor.get().label();
                     ai = "on: " + extra.size() + " extra suggestion" + (extra.size() == 1 ? "" : "s");
+                } else {
+                    ai = "not used: " + com.centroid.testautomation.core.ai.AiProviders
+                            .problem(com.centroid.testautomation.core.ai.AiProviders.textModel()).orElse("no model");
                 }
             } catch (IllegalArgumentException e) {
                 ai = "not used: " + e.getMessage();
@@ -1294,8 +1407,11 @@ public final class UiServer {
             throw new IllegalArgumentException("No such recording: " + NameUtil.slug(slug));
         }
         List<Map<String, Object>> out = new ArrayList<>();
-        for (var i : com.centroid.testautomation.core.record.RecordingLint.check(
-                RecordingAnalyzer.analyze(Recording.load(NameUtil.slug(slug), file).events()))) {
+        var steps = RecordingAnalyzer.analyze(Recording.load(NameUtil.slug(slug), file).events());
+        var issues = new ArrayList<>(com.centroid.testautomation.core.record.RecordingLint.check(steps));
+        issues.addAll(com.centroid.testautomation.core.record.ScreenScan.check(steps,
+                com.centroid.testautomation.core.record.ScreenScan.load(recordingDir(slug)), projectDir));
+        for (var i : issues) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("code", i.code());
             m.put("level", i.level());
@@ -1383,6 +1499,10 @@ public final class UiServer {
             throw new IllegalArgumentException("Not a screenshot name");
         }
         serveFrom(ex, projectDir.resolve("recordings").resolve(safe).resolve("shots").normalize(), name);
+    }
+
+    private Path recordingDir(String slug) {
+        return projectDir.resolve("recordings").resolve(NameUtil.slug(slug));
     }
 
     private List<RecordedEvent> loadRecordingEvents(String slug) throws IOException {

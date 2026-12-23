@@ -12,3 +12,4 @@ Feature: Client discovery probe
     And launches the "Profile > System" form
     Then the Oracle Forms Navigator window should be active
     And the Forms client environment is profiled
+    And the Forms keyboard shortcuts are compared with the settings

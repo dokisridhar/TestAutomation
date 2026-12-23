@@ -28,11 +28,16 @@ public final class RecordingRequires {
         if (text != null) {
             for (String part : text.split("[,;\\n]")) {
                 if (!part.isBlank()) {
-                    out.add(NameUtil.slug(part.trim()));
+                    out.add(entry(part.trim()));
                 }
             }
         }
         return new ArrayList<>(out);
+    }
+
+    /** A recording's slug, or a feature reference kept as typed. */
+    private static String entry(String text) {
+        return FeatureSetup.isFeature(text) ? text : NameUtil.slug(text);
     }
 
     public static List<String> load(Path recordingFolder) {
@@ -67,7 +72,7 @@ public final class RecordingRequires {
             path.add(NameUtil.slug(owner));
         }
         for (String slug : direct) {
-            visit(recordingsDir, NameUtil.slug(slug), path, out);
+            visit(recordingsDir, entry(slug), path, out);
         }
         return new ArrayList<>(out);
     }
@@ -77,6 +82,11 @@ public final class RecordingRequires {
             throw new IllegalArgumentException("Setup loop: " + String.join(" > ", path) + " > " + slug);
         }
         if (out.contains(slug)) {
+            return;
+        }
+        if (FeatureSetup.isFeature(slug)) {
+            FeatureSetup.content(FeatureSetup.folder(dir), slug); // fails when it cannot be run
+            out.add(slug);
             return;
         }
         if (!Files.isRegularFile(dir.resolve(slug).resolve("recording.tsv"))) {

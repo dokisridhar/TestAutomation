@@ -54,6 +54,11 @@ public final class VisionNamer {
         if (!c.getBoolean("ai.vision.enabled", false) || "off".equals(AiProviders.selected())) {
             return Optional.empty();
         }
+        String visionModel = AiProviders.copilotSelected() ? CopilotService.visionModel()
+                : c.get("ai.vision.model", "gemma4").strip();
+        if (AiProviders.problem(visionModel).isPresent()) {
+            return Optional.empty();
+        }
         if (instance == null) {
             int maxCalls = Math.max(0, c.getInt("ai.vision.max.calls", 30));
             if (AiProviders.copilotSelected()) {

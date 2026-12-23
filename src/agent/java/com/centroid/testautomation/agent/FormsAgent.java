@@ -173,6 +173,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             switch (op) {
                 case "BOUNDS": boundsOfMainWindow(); break;
                 case "ACT": act(); break;
+                case "MENU": menu(); break;
                 case "FOCUS": focus(); break;
                 case "KEY": key(); break;
                 case "WHEEL": wheel(); break;
@@ -314,6 +315,11 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             synchronized (ACT_LOCK) {
                 return runOnQueues("FOCUS", new String[] {target[0], target[1], target[2]},
                         REQUEST_TIMEOUT_MS / 2, true, false, "OK") + "END\n";
+            }
+        }
+        if (line.startsWith("MENU ")) {
+            synchronized (ACT_LOCK) {
+                return runOnQueues("MENU", new String[] {line.substring(5)}, REQUEST_TIMEOUT_MS / 2, true, true, "OK") + "END\n";
             }
         }
         if (line.startsWith("KEY ")) {
@@ -702,17 +708,12 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
     private void focus() {
         try {
             int wanted = Integer.parseInt(args[2].trim());
-            int[] seen = {0};
-            for (Window window : Window.getWindows()) {
-                if (window.isShowing()) {
-                    Component hit = findTarget(window, "", args[0], args[1], wanted, seen);
-                    if (hit != null) {
-                        hit.requestFocusInWindow();
-                        lastActed = hit;
-                        collected.append("OK\n");
-                        return;
-                    }
-                }
+            Component hit = locate(args[0], args[1], wanted);
+            if (hit != null) {
+                hit.requestFocusInWindow();
+                lastActed = hit;
+                collected.append("OK\n");
+                return;
             }
             collected.append("NOTFOUND\n");
         } catch (RuntimeException e) {
@@ -732,7 +733,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 if (!window.isShowing()) {
                     continue;
                 }
-                Component hit = findTarget(window, "", args[1], args[2], wanted, seen);
+                Component hit = findTarget(window, "", args[1], args[2], wanted, seen, false);
                 if (hit == null) {
                     continue;
                 }
@@ -805,8 +806,59 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         return LOV_SUFFIX.matcher(t).replaceFirst("").trim();
     }
 
+    /**
+     * Exact label first, then, for buttons only, a label that starts with the wanted text ("Approve" finds
+     * "Approve..."). Recordings file many buttons under the outer frame although they sit in an inner window such
+     * as "Requisitions - [New]", so such a target is also looked for in every window. Every fallback needs a
+     * single match: it never guesses between two.
+     */
+    private static Component locate(String wantWindow, String wantLabel, int wantIndex) {
+        Component hit = search(wantWindow, wantLabel, wantIndex, false);
+        if (hit != null || wantIndex != 0) {
+            return hit;
+        }
+        boolean outer = OUTER_FRAME.equalsIgnoreCase(wantWindow.trim());
+        if (outer) {
+            if (search(null, wantLabel, 0, false) != null) {
+                return search(null, wantLabel, 1, false) == null ? search(null, wantLabel, 0, false) : null;
+            }
+        }
+        if (baseLabel(wantLabel).isEmpty()) {
+            return null;
+        }
+        for (String window : outer ? new String[] {wantWindow, null} : new String[] {wantWindow}) {
+            Component first = search(window, wantLabel, 0, true);
+            if (first != null) {
+                return search(window, wantLabel, 1, true) == null ? first : null;
+            }
+        }
+        return null;
+    }
+
+    private static Component search(String wantWindow, String wantLabel, int wantIndex, boolean partial) {
+        int[] seen = {0};
+        for (Window window : Window.getWindows()) {
+            if (window.isShowing()) {
+                Component hit = findTarget(window, "", wantWindow, wantLabel, wantIndex, seen, partial);
+                if (hit != null) {
+                    return hit;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean labelMatches(String kind, String label, String wanted, boolean partial) {
+        String have = baseLabel(label);
+        String want = baseLabel(wanted);
+        return partial ? "BUTTON".equals(kind) && have.regionMatches(true, 0, want, 0, want.length())
+                : have.equalsIgnoreCase(want);
+    }
+
+    /** A null {@code wantWindow} matches every window. */
     private static Component findTarget(Component c, String window, String wantWindow, String wantLabel,
-                                        int wantIndex, int[] seen) {
+                                        int wantIndex, int[] seen,
+                                        boolean partial) {
         if (!c.isShowing()) {
             return null;
         }
@@ -814,8 +866,8 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         String kind = kindOf(c);
         String currentWindow = "WINDOW".equals(kind) ? label : window;
         if (kind != null && !"WINDOW".equals(kind) && !"LABEL".equals(kind)
-                && currentWindow.trim().equalsIgnoreCase(wantWindow.trim())
-                && baseLabel(label).equalsIgnoreCase(baseLabel(wantLabel))) {
+                && (wantWindow == null || currentWindow.trim().equalsIgnoreCase(wantWindow.trim()))
+                && labelMatches(kind, label, wantLabel, partial)) {
             if (seen[0] == wantIndex) {
                 return c;
             }
@@ -823,7 +875,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
         if (c instanceof Container) {
             for (Component child : ((Container) c).getComponents()) {
-                Component hit = findTarget(child, currentWindow, wantWindow, wantLabel, wantIndex, seen);
+                Component hit = findTarget(child, currentWindow, wantWindow, wantLabel, wantIndex, seen, partial);
                 if (hit != null) {
                     return hit;
                 }
@@ -844,6 +896,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
 
     private static void record(AWTEvent event, String origin) {
         try {
+            String realWindow = "";
             String type;
             String value = "";
             boolean paste = false;
@@ -959,6 +1012,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     if (real != null) {
                         label = real[0];
                         kind = real[1];
+                        realWindow = real[2];
                     }
                 }
                 String[] menu = menuUnderPointer((MouseEvent) event);
@@ -966,13 +1020,15 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     // a menu item press arrives through the grab proxy with no name: name it, and add the menu
                     // titles that were only hovered (Forms opens a menu or submenu on hover, there is no press)
                     label = menu[0];
+                    realWindow = ""; // a menu belongs to the main window, not to whatever lies under it
                     emitHoveredParents(menu, c);
                 }
             }
             if ("CHAR".equals(type) && (looksSecret(label) || isPasswordField(c))) {
                 value = "*";
             }
-            String window = windowTitleOf(c);
+            // a click through the glass pane belongs to the window of the control under it, not of the glass pane
+            String window = realWindow.isEmpty() ? windowTitleOf(c) : realWindow;
             long now = System.currentTimeMillis();
             String line = now + "\t" + type + "\t" + sanitize(window) + "\t"
                     + (kind == null ? "" : kind) + "\t"
@@ -998,7 +1054,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
 
     /**
      * The control under a mouse press, found by hit-testing the front-most component at the screen point (the event
-     * itself came through a glass pane). Returns {label, kind} where kind is SCROLLBAR, TAB or a known kind; scroll
+     * itself came through a glass pane). Returns {label, kind, window} where kind is SCROLLBAR, TAB or a known kind; scroll
      * bars get no label (replayed by position), tabs are named by the accessible child under the pointer.
      */
     private static String[] realTarget(MouseEvent e, Component from) {
@@ -1019,13 +1075,13 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 String lower = type.toLowerCase(java.util.Locale.ROOT);
                 String role = roleOf(p).toLowerCase(java.util.Locale.ROOT);
                 if (lower.contains("scrollbar") || role.equals("scroll bar")) {
-                    return new String[] {"", "SCROLLBAR"};
+                    return new String[] {"", "SCROLLBAR", windowTitleOf(p)};
                 }
                 java.awt.Point pl = p.getLocationOnScreen();
                 if ((lower.contains("tab") && !lower.contains("table")) || role.equals("page tab list") || role.equals("page tab")) {
                     String tab = accessibleChildNameAt(p, e.getXOnScreen() - pl.x, e.getYOnScreen() - pl.y);
                     if (!tab.isEmpty()) {
-                        return new String[] {tab, "TAB"};
+                        return new String[] {tab, "TAB", windowTitleOf(p)};
                     }
                 }
                 String kind = kindOf(type);
@@ -1035,7 +1091,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                         name = textOf(p, kind).trim();
                     }
                     if (!name.isEmpty()) {
-                        return new String[] {name, kind};
+                        return new String[] {name, kind, windowTitleOf(p)};
                     }
                 }
             }
@@ -1409,6 +1465,10 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
         if (type.endsWith(".ListView")) {
             emitRows(c, currentWindow, type, out);
+        } else if (type.endsWith(".LWMenuBar")) {
+            emitMenuItems(c.getAccessibleContext(), "", true, currentWindow, type, out, 0);
+        } else if (type.endsWith(".VTList") && "Function List".equals(label)) {
+            emitMenuRows(c, currentWindow, type, out);
         }
         if (c instanceof Container) {
             for (Component child : ((Container) c).getComponents()) {
@@ -1442,6 +1502,156 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         } catch (RuntimeException ignored) {
             // rows are best effort
         }
+    }
+
+    /**
+     * The Navigator menu: one {@code ROW} per entry, label = the text with its leading {@code +}/{@code -} and indent,
+     * with its rectangle in the main window; enabled = the entry is inside the visible part of the list.
+     */
+    private static void emitMenuRows(Component list, String window, String type, StringBuilder out) {
+        try {
+            Component content = menuContent(list);
+            if (content == null) {
+                return;
+            }
+            int[] view = originInWindow(list);
+            int[] origin = originInWindow(content);
+            AccessibleContext ac = list.getAccessibleContext();
+            AccessibleSelection selection = ac.getAccessibleSelection();
+            int count = Math.min(ac.getAccessibleChildrenCount(), MAX_ROWS);
+            for (int i = 0; i < count; i++) {
+                Accessible child = ac.getAccessibleChild(i);
+                AccessibleContext cc = child == null ? null : child.getAccessibleContext();
+                javax.accessibility.AccessibleComponent box = cc == null ? null : cc.getAccessibleComponent();
+                String name = cc == null ? null : cc.getAccessibleName();
+                if (box == null || name == null || name.trim().isEmpty()) {
+                    continue;
+                }
+                java.awt.Rectangle r = box.getBounds();
+                int x = origin[0] + r.x;
+                int y = origin[1] + r.y;
+                boolean visible = y >= view[1] && y + r.height <= view[1] + list.getHeight();
+                boolean selected = selection != null && selection.isAccessibleChildSelected(i);
+                out.append("ROW\t").append(sanitize(window)).append('\t').append(sanitize(name)).append('\t')
+                        .append(selected ? "selected" : "").append('\t').append(x).append('\t').append(y).append('\t')
+                        .append(r.width).append('\t').append(r.height).append('\t').append(visible).append("\tfalse\t")
+                        .append(type).append('\n');
+            }
+        } catch (RuntimeException ignored) {
+            // rows are best effort
+        }
+    }
+
+    /**
+     * One {@code MENUITEM} line per menu entry of the current form: label = its path such as
+     * {@code File > Switch Responsibility...}, enabled = not greyed out. Entries the form hides are left out.
+     */
+    private static void emitMenuItems(AccessibleContext parent, String path, boolean parentEnabled, String window,
+                                      String type, StringBuilder out, int depth) {
+        try {
+            for (int i = 0; i < parent.getAccessibleChildrenCount(); i++) {
+                Accessible child = parent.getAccessibleChild(i);
+                AccessibleContext cc = child == null ? null : child.getAccessibleContext();
+                String name = cc == null ? null : cc.getAccessibleName();
+                if (name == null || name.trim().isEmpty() || (child instanceof Component && !((Component) child).isVisible())) {
+                    continue;
+                }
+                String itemPath = (path.isEmpty() ? "" : path + " > ") + menuName(name);
+                boolean enabled = parentEnabled && (!(child instanceof Component) || ((Component) child).isEnabled());
+                out.append("MENUITEM\t").append(sanitize(window)).append('\t').append(sanitize(itemPath))
+                        .append("\t\t0\t0\t0\t0\t").append(enabled).append("\tfalse\t").append(type).append('\n');
+                if (depth < 3) {
+                    emitMenuItems(cc, itemPath, enabled, window, type, out, depth + 1);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // menu entries are best effort
+        }
+    }
+
+    /** {@code "File ALT F"} and {@code "Open mnemonic O"} without the shortcut hint. */
+    private static String menuName(String name) {
+        return name.trim().replaceAll("\\s+(ALT|mnemonic)\\s+\\S$", "");
+    }
+
+    /** Runs on a Forms event thread: triggers the menu entry at the path in {@code args[0]}; no mouse is used. */
+    private void menu() {
+        try {
+            String[] names = args[0].split(">");
+            for (Window window : Window.getWindows()) {
+                Component bar = window.isShowing() ? menuBar(window) : null;
+                if (bar == null) {
+                    continue;
+                }
+                AccessibleContext at = bar.getAccessibleContext();
+                boolean enabled = true;
+                for (String wanted : names) {
+                    Accessible found = null;
+                    for (int i = 0; i < at.getAccessibleChildrenCount() && found == null; i++) {
+                        Accessible child = at.getAccessibleChild(i);
+                        AccessibleContext cc = child == null ? null : child.getAccessibleContext();
+                        String name = cc == null ? null : cc.getAccessibleName();
+                        if (name != null && (!(child instanceof Component) || ((Component) child).isVisible())
+                                && plain(menuName(name)).equalsIgnoreCase(plain(wanted))) {
+                            found = child;
+                        }
+                    }
+                    if (found == null) {
+                        collected.append("NOTFOUND\n");
+                        return;
+                    }
+                    enabled &= !(found instanceof Component) || ((Component) found).isEnabled();
+                    at = found.getAccessibleContext();
+                }
+                if (!enabled) {
+                    collected.append("DISABLED\n");
+                    return;
+                }
+                javax.accessibility.AccessibleAction action = at.getAccessibleAction();
+                collected.append(action != null && action.doAccessibleAction(0) ? "OK\n" : "ERROR no menu action\n");
+                return;
+            }
+            collected.append("NOTFOUND\n");
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    private static String plain(String name) {
+        String s = name.trim();
+        return s.endsWith("...") ? s.substring(0, s.length() - 3).trim() : s;
+    }
+
+    private static Component menuBar(Component c) {
+        if (c.getClass().getName().endsWith(".LWMenuBar")) {
+            return c;
+        }
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                Component found = menuBar(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Component menuContent(Component c) {
+        if (c.getClass().getName().endsWith("LWDataSourceList$Content")) {
+            return c;
+        }
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                Component found = menuContent(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     /** Maps a Forms/EWT component class name to a coarse kind; {@code null} = not interesting. */

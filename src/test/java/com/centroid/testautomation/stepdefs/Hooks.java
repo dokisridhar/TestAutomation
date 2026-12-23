@@ -1,5 +1,6 @@
 package com.centroid.testautomation.stepdefs;
 
+import com.centroid.testautomation.core.data.DataRun;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.forms.ClickTrace;
 import com.centroid.testautomation.core.forms.FormsLaunchMode;
@@ -61,6 +62,8 @@ public class Hooks {
         cleanupBeforeScenario(scenario);
         FormsLaunchMode.reset();
         showPlaybackIndicators(scenario);
+        RecordingOverlay shown = badge;
+        com.centroid.testautomation.core.PlaybackControl.listener(shown == null ? null : shown::notice);
         scenario.log("Scenario log: target/logs/scenarios/" + logFile + ".log");
         scenario.log("Audit screenshots: " + AuditScreenshotManager.scenarioDirectory());
     }
@@ -74,6 +77,7 @@ public class Hooks {
         if (badge != null) {
             badge.updateStatus(stepLabel);
         }
+        com.centroid.testautomation.core.PlaybackControl.atStepBoundary(stepLabel);
     }
 
     @AfterStep
@@ -167,7 +171,8 @@ public class Hooks {
                 }
                 AuditScreenshotManager.onFailure();
             }
-            if (scenario.isFailed() || !JnlpLauncher.reuseEnabled()) {
+            if (!keepSession() && !keepOpen(scenario.isFailed()) && !moreGroups(scenario)
+                    && (scenario.isFailed() || !JnlpLauncher.reuseEnabled() || scenario.getSourceTagNames().contains(DataRun.LAST_GROUP))) {
                 closeFormsGracefully();
                 logoutWebGracefully();
             }
@@ -178,13 +183,29 @@ public class Hooks {
                 badge.close();
                 badge = null;
             }
-            cleanupAfterScenario(scenario.isFailed());
+            if (!keepSession()) {
+                cleanupAfterScenario(scenario);
+            }
             LOG.info("=== END '{}' -> {}", scenario.getName(), scenario.getStatus());
             AuditScreenshotManager.endScenario();
             ScenarioContext.clear();
-            CapturedValues.clear();
+            if (!keepSession()) {
+                CapturedValues.clear(); // the recording that follows may use them
+            }
             MDC.clear();
         }
+    }
+
+    /**
+     * True when the session must be left as it is: a feature setting up a recording (the recorder takes over), or a
+     * run told to use what is already open (which it did not start, so it does not close it either).
+     */
+    private static boolean keepSession() {
+        return Boolean.getBoolean(com.centroid.testautomation.core.record.FeatureSetup.KEEP_SESSION);
+    }
+
+    private void playbackButton(String symbol, String tip, Runnable action) {
+        badge.addButton(symbol, tip, action);
     }
 
     /** Desktop badge (covers the Forms applet; no in-page banner, which could cover clicks), so a watcher knows the machine is being driven. */
@@ -196,21 +217,35 @@ public class Hooks {
             return;
         }
         badge = RecordingOverlay.showPlayback(scenario.getName(), position);
+        var control = com.centroid.testautomation.core.PlaybackControl.dir();
+        playbackButton("\u2717", "Fail the stuck step", () -> com.centroid.testautomation.core.PlaybackControl.request(control, "fail"));
+        playbackButton("\u21bb", "Retry the stuck step", () -> com.centroid.testautomation.core.PlaybackControl.request(control, "retry"));
+        playbackButton("\u2713", "I did this step by hand", () -> com.centroid.testautomation.core.PlaybackControl.request(control, "manual"));
+        playbackButton("\u23ed", "While paused: run one step", () -> com.centroid.testautomation.core.PlaybackControl.request(control, "next"));
+        playbackButton("\u23ef", "Pause / resume before the next step", () -> com.centroid.testautomation.core.PlaybackControl
+                .request(control, java.nio.file.Files.exists(control.resolve("PAUSE")) ? "resume" : "pause"));
     }
 
     private static void cleanupBeforeScenario(Scenario scenario) {
         DriverManager.releaseDriver();
-        if (ConfigManager.getInstance().getBoolean("forms.launch.enabled", true)
+        if (!keepSession() && !scenario.getSourceTagNames().contains(DataRun.NEXT_GROUP) && ConfigManager.getInstance().getBoolean("forms.launch.enabled", true)
                 && !scenario.getSourceTagNames().contains("@selftest")) {
             JnlpLauncher.cleanupOrphansUnlessReusable();
         }
     }
 
     /** A failed scenario may leave dialogs or a half-open Forms form behind, so it always starts the next one clean. */
-    private static void cleanupAfterScenario(boolean failed) {
-        if (formsExitFailed && ConfigManager.getInstance().getBoolean("forms.exit.leave.open.on.failure", true)) {
+    private static void cleanupAfterScenario(Scenario scenario) {
+        boolean failed = scenario.isFailed();
+        if (scenario.getSourceTagNames().contains("@selftest")) {
+            LOG.debug("Self-test never opens Forms - leaving any open Forms client alone");
+        } else if (keepOpen(failed)) {
+            LOG.info("Scenario failed - leaving Forms open for inspection (the next run cleans it up)");
+        } else if (formsExitFailed && ConfigManager.getInstance().getBoolean("forms.exit.leave.open.on.failure", true)) {
             LOG.info("Graceful Forms exit did not complete - leaving Forms open (the next run cleans up orphans)");
-        } else if (failed || !JnlpLauncher.reuseEnabled()) {
+        } else if (moreGroups(scenario)) {
+            LOG.info("Data run - leaving Forms open for the next group");
+        } else if (failed || !JnlpLauncher.reuseEnabled() || scenario.getSourceTagNames().contains(DataRun.LAST_GROUP)) {
             JnlpLauncher.cleanup();
             JnlpLauncher.cleanupOrphans();
         } else {
@@ -223,7 +258,19 @@ public class Hooks {
         }
     }
 
+    /** A data run that stays signed in, with groups still to come: a failed group is closed by the next one, not here. */
+    private static boolean moreGroups(Scenario scenario) {
+        return Boolean.getBoolean("data.run") && JnlpLauncher.reuseEnabled()
+                && !scenario.getSourceTagNames().contains(DataRun.LAST_GROUP);
+    }
+
     private static boolean formsExitFailed;
+
+    /** A failed, watched run keeps Forms and the web session as they were, so the problem can be seen. */
+    private static boolean keepOpen(boolean failed) {
+        ConfigManager config = ConfigManager.getInstance();
+        return failed && config.getBoolean("playback.pause.on.failure", false) && !config.getBoolean("browser.headless", false);
+    }
 
     private void closeFormsGracefully() {
         formsExitFailed = false;

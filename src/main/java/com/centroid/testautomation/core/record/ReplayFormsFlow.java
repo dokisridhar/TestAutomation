@@ -32,16 +32,7 @@ final class ReplayFormsFlow extends BaseFormsPage implements RecordedFormsFlow {
 
     @Override
     public void select(String window, String label) {
-        // a button is clicked through the agent: a key press needs a focused component, which Forms often lacks
-        java.util.Optional<com.centroid.testautomation.core.forms.FormsSnapshot.Element> button =
-                com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().snapshot()
-                        .flatMap(s -> s.elements().stream()
-                                .filter(e -> "BUTTON".equals(e.kind()) && e.enabled() && e.label() != null
-                                        && com.centroid.testautomation.core.forms.FormsSnapshot.sameLabel(e.label(), label))
-                                .findFirst());
-        if (button.isPresent()) {
-            var b = button.get();
-            clickByTextOrPosition(label, b.x() + b.width() / 2, b.y() + b.height() / 2);
+        if (clickButton(label)) {
             return;
         }
         focus(window, label);

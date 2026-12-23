@@ -14,6 +14,7 @@ public final class KeyNames {
 
     private static final Map<String, String> NAMES = Map.ofEntries(
             Map.entry("tab", "TAB"), Map.entry("enter", "ENTER"), Map.entry("escape", "ESC"), Map.entry("esc", "ESC"),
+            Map.entry("return", "ENTER"), Map.entry("pagedown", "PAGE_DOWN"), Map.entry("pageup", "PAGE_UP"),
             Map.entry("page down", "PAGE_DOWN"), Map.entry("page up", "PAGE_UP"), Map.entry("up", "UP"),
             Map.entry("down", "DOWN"), Map.entry("left", "LEFT"), Map.entry("right", "RIGHT"),
             Map.entry("home", "HOME"), Map.entry("end", "END"), Map.entry("insert", "INSERT"),
@@ -31,7 +32,23 @@ public final class KeyNames {
     private KeyNames() {
     }
 
+    static boolean isKeyName(String text) {
+        String lower = text.trim().toLowerCase(Locale.ROOT);
+        return lower.length() == 1 || NAMES.containsKey(lower) || lower.matches("f([1-9]|1[0-2])");
+    }
+
+    /** A key stroke, or an Oracle function name such as {@code Insert Record} or {@code new record}. */
     public static Parsed parse(String text) {
+        java.util.Optional<FormsKey> function = text == null ? java.util.Optional.empty() : FormsKey.named(text);
+        if (function.isPresent()) {
+            FormsKey f = function.get();
+            return new Parsed(f.key(), f.modifier() == null ? "" : f.modifier());
+        }
+        return parseStroke(text);
+    }
+
+    /** A key stroke only, such as {@code Ctrl+S}. */
+    static Parsed parseStroke(String text) {
         if (text == null || text.isBlank()) {
             throw new IllegalArgumentException("Key name must not be empty");
         }

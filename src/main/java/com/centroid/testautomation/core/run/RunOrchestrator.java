@@ -57,7 +57,8 @@ public final class RunOrchestrator {
             }
             List<FailureRecord> learnable = result.failures().stream().filter(FailureRecord::learnable).toList();
             String changeId = new TreeSet<>(result.learned()).stream().collect(Collectors.joining(";"));
-            if (stillFailing.isEmpty() || !policy.shouldRetry(!learnable.isEmpty(), changeId)) {
+            // a data file run creates documents: rerunning one by itself could create it twice
+            if (request.extra().contains("-Ddata.run=true") || stillFailing.isEmpty() || !policy.shouldRetry(!learnable.isEmpty(), changeId)) {
                 break;
             }
             rerunFile = Optional.of(writeRerunFile(n + 1, learnable));

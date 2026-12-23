@@ -30,8 +30,11 @@ public class CreatePrAndAutocreatePoFormsPage extends BaseFormsPage implements R
     }
 
     public void select(String window, String label) {
+        if (clickButton(label)) {
+            return;
+        }
         focus(window, label);
-        press(" ");
+        press("Space");
     }
 
     public void enter(String window, String label, String value) {

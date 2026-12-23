@@ -300,7 +300,7 @@ public class RecordingTest {
         assertTrue(feature.contains("the user selects \"Purchasing\""));
         assertTrue(feature.contains("in Forms the user enters \"ACME\" in the \"Supplier\" field of \"Purchase Orders\""));
         assertTrue(feature.contains("in Forms the user enters the secret \"recorded.create_po.approval_pin\""));
-        assertTrue(feature.contains("in Forms the user presses \"Ctrl+S\""));
+        assertTrue(feature.contains("in Forms the user presses \"Commit\""));
         assertTrue(feature.contains("# TODO"));
         assertFalse(feature.contains("OPERATIONS"));
         assertFalse(feature.contains("1234"));
@@ -332,7 +332,7 @@ public class RecordingTest {
     public void generatedLocatorsPreferTextOverGeneratedIds() {
         Action a = new Action(Action.Type.SELECT, "OAF", "P", "Go", "", "id:N27;name:go;text:Go", false);
         List<String> by = RecordingGenerator.clickLocators(a);
-        assertTrue(by.get(0).startsWith("\"xpath="));
+        assertTrue(by.get(0).startsWith("xpath="));
         assertTrue(by.get(by.size() - 2).contains("//*[@id='N27']"));
         assertEquals("'it'", RecordingGenerator.xpathLiteral("it"));
         assertTrue(RecordingGenerator.xpathLiteral("it's").startsWith("\""));
@@ -447,6 +447,7 @@ public class RecordingTest {
         e.add(web("CLICK", "LINK", "Master Items", "", "link:Master Items"));
         e.add(new RecordedEvent(t += 1000, RecordedEvent.FORMS, "CLICK", "BUTTON", "", "Continue", "", ""));
         e.add(new RecordedEvent(t += 1000, RecordedEvent.FORMS, "CLICK", "BUTTON", "Security Warning", "Run", "", ""));
+        e.add(new RecordedEvent(t += 1000, RecordedEvent.FORMS, "CLICK", "BUTTON", "Forms main frame", "Continue", "", ""));
         e.add(forms("CLICK", "BUTTON", "Approve", ""));
         List<Action> a = RecordingGenerator.collapseLauncher(RecordingAnalyzer.analyze(e));
         assertEquals(3, a.size());
@@ -475,7 +476,7 @@ public class RecordingTest {
         List<Action> bare = RecordingAnalyzer.analyze(List.of(
                 new RecordedEvent(1000, RecordedEvent.FORMS, "CLICK", "", "W", "", "", "class:x.Menu")));
         org.junit.jupiter.api.Assertions.assertTrue(RecordingGenerator.feature("t", "t", bare, true).contains("# TODO: not replayed"));
-        org.junit.jupiter.api.Assertions.assertTrue(feature.contains("presses \"Ctrl+F11\""));
+        org.junit.jupiter.api.Assertions.assertTrue(feature.contains("presses \"Execute Query\""));
     }
 
     @Test

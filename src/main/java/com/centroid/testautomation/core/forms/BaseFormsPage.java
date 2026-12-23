@@ -380,11 +380,12 @@ public abstract class BaseFormsPage {
             }
             return focused.isEmpty() ? null : focused.get(0).text().trim();
         }
-        java.util.List<String> values = snapshot.get().values(window, label);
+        String field = FieldNames.of(window, label);
+        java.util.List<String> values = snapshot.get().values(window, field);
         if (values.isEmpty()) {
             values = snapshot.get().elements().stream()
                     .filter(e -> "FIELD".equals(e.kind()) || "LIST".equals(e.kind()))
-                    .filter(e -> e.label() != null && FormsSnapshot.sameLabel(e.label(), label))
+                    .filter(e -> e.label() != null && FormsSnapshot.sameLabel(e.label(), field))
                     .map(e -> e.text().trim())
                     .filter(t -> !t.isEmpty())
                     .toList();
@@ -481,7 +482,7 @@ public abstract class BaseFormsPage {
         if (after.isEmpty()) {
             return;
         }
-        List<String> shown = after.get().values(window, label);
+        List<String> shown = RecordRow.values(after.get(), window, label);
         if (shown.isEmpty() || shown.stream().anyMatch(v -> v.equals(value))) {
             return;
         }
@@ -501,15 +502,11 @@ public abstract class BaseFormsPage {
         }
         FormsAgentClient agent = FormsAgentClient.getInstance();
         Optional<FormsSnapshot> before = agent.snapshot();
-        int index = before.flatMap(s -> s.elements().stream()
-                .filter(e -> e.window() != null && e.window().trim().equalsIgnoreCase(window.trim())
-                        && e.label() != null && FormsSnapshot.sameLabel(e.label(), label)
-                        && !"WINDOW".equals(e.kind()) && !"LABEL".equals(e.kind()))
-                .findFirst().map(e -> agentIndex(s, e))).orElse(0);
+        int index = before.map(s -> RecordRow.index(s, window, label)).orElse(0);
         FormsAgentClient.ActResult result = agent.type(window, label, index, value);
         if (result.ok()) {
             Waits.pause(java.time.Duration.ofMillis(config.getInt("forms.agent.act.settle.millis", 250)));
-            boolean shown = agent.snapshot().map(s -> s.values(window, label).stream().anyMatch(v -> v.equals(value))).orElse(false);
+            boolean shown = agent.snapshot().map(s -> RecordRow.values(s, window, label).stream().anyMatch(v -> v.equals(value))).orElse(false);
             if (shown) {
                 com.centroid.testautomation.core.Decisions.replayForms("agent events", label, "characters sent to the field as key events and read back identical; no screen or OS keyboard used");
                 return;
@@ -732,5 +729,19 @@ public abstract class BaseFormsPage {
                 throw new IllegalStateException("Invalid anchor URL " + url, e);
             }
         });
+    }
+
+    /**
+     * Clicks the enabled Forms button with this label, found through the agent. A key press needs a focused component,
+     * which Forms often lacks, so buttons are clicked. False when no such button is shown.
+     */
+    protected boolean clickButton(String label) {
+        java.util.Optional<FormsSnapshot.Element> button = FormsAgentClient.getInstance().snapshot()
+                .flatMap(snapshot -> snapshot.elements().stream()
+                        .filter(e -> "BUTTON".equals(e.kind()) && e.enabled() && e.label() != null
+                                && FormsSnapshot.sameLabel(e.label(), label))
+                        .findFirst());
+        button.ifPresent(b -> clickByTextOrPosition(label, b.x() + b.width() / 2, b.y() + b.height() / 2));
+        return button.isPresent();
     }
 }

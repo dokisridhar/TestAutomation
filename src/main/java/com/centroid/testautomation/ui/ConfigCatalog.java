@@ -31,7 +31,7 @@ public final class ConfigCatalog {
 
     /** Keyboard settings differ per application, so the GUI stores them as {@code app.<id>.<key>}. */
     public static boolean isPerApp(String key) {
-        return key.startsWith("forms.keys.") || key.equals("forms.menu.shortcuts");
+        return key.startsWith("forms.keys.") || key.startsWith("forms.key.") || key.equals("forms.menu.shortcuts");
     }
 
     public static boolean isSecret(String key) {

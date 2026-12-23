@@ -105,7 +105,7 @@ public final class PrefixReplayer {
         return n;
     }
 
-    private static void run(String slug, Action a, RecordedWebFlow web, RecordedFormsFlow forms, OafLoginPage login) {
+    static void run(String slug, Action a, RecordedWebFlow web, RecordedFormsFlow forms, OafLoginPage login) {
         ConfigManager config = ConfigManager.getInstance();
         boolean f = a.isForms();
         switch (a.type()) {

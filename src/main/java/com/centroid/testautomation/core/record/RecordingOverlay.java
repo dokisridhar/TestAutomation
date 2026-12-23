@@ -34,6 +34,10 @@ public final class RecordingOverlay implements AutoCloseable {
     private final Runnable onStop;
     private Runnable onCapture;
     private JButton stopButton;
+    private JPanel panel;
+    private JPanel buttonBar;
+    private volatile String notice;
+    private volatile int count;
 
     private RecordingOverlay(String name, boolean playback, String position, Runnable onStop) {
         this.onStop = onStop;
@@ -213,10 +217,11 @@ public final class RecordingOverlay implements AutoCloseable {
         label.setForeground(Color.WHITE);
         label.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         label.setBorder(javax.swing.BorderFactory.createEmptyBorder(3, 8, 3, 8));
-        JPanel panel = new JPanel(new BorderLayout());
+        panel = new JPanel(new BorderLayout());
         panel.setBackground(label.getBackground());
         panel.add(label, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 2, 0));
+        buttonBar = buttons;
         buttons.setBackground(label.getBackground());
         if (onCapture != null) {
             JButton capture = new JButton("◉");
@@ -229,7 +234,7 @@ public final class RecordingOverlay implements AutoCloseable {
                     LOG.warn("Capture request failed: {}", ex.toString());
                 }
             });
-            capture.setMargin(new java.awt.Insets(1, 6, 1, 6));
+            compact(capture);
             buttons.add(capture);
         }
         if (onStop != null) {
@@ -249,13 +254,23 @@ public final class RecordingOverlay implements AutoCloseable {
                 }
                 place();
             });
-            stopButton.setMargin(new java.awt.Insets(1, 6, 1, 6));
+            compact(stopButton);
             buttons.add(stopButton);
         }
         panel.add(buttons, BorderLayout.EAST);
         window.add(panel);
         place();
         window.setVisible(true);
+    }
+
+    /** Narrow flat button: the platform look keeps a wide minimum, which squeezes the step number out of the badge. */
+    private static void compact(JButton button) {
+        button.setUI(new javax.swing.plaf.basic.BasicButtonUI());
+        button.setOpaque(true);
+        button.setBackground(Color.WHITE);
+        button.setForeground(Color.BLACK);
+        button.setBorder(javax.swing.BorderFactory.createEmptyBorder());
+        button.setPreferredSize(new java.awt.Dimension(22, 20));
     }
 
     private void place() {
@@ -274,11 +289,71 @@ public final class RecordingOverlay implements AutoCloseable {
         window.setLocation(x, y);
     }
 
+    /** Adds a small button to the badge. Like the others it never takes focus. No effect without a display. */
+    public void addButton(String symbol, String tip, Runnable onClick) {
+        if (window == null) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            if (window == null) {
+                return;
+            }
+            JButton button = new JButton(symbol);
+            button.setFocusable(false);
+            button.setToolTipText(tip);
+            compact(button);
+            button.addActionListener(e -> {
+                try {
+                    onClick.run();
+                } catch (RuntimeException ex) {
+                    LOG.warn("'{}' failed: {}", tip, ex.toString());
+                }
+            });
+            buttonBar.add(button, 0);
+            place();
+        });
+    }
+
+    /** Shows an amber message (paused, stuck) instead of the usual text; null goes back to normal. */
+    public void notice(String message) {
+        if (window == null || java.util.Objects.equals(message, notice)) {
+            return;
+        }
+        notice = message;
+        SwingUtilities.invokeLater(() -> {
+            if (window == null) {
+                return;
+            }
+            Color color = message != null ? new Color(0xB2, 0x6A, 0x00)
+                    : playback ? new Color(0x15, 0x65, 0xC0) : new Color(0xC6, 0x28, 0x28);
+            label.setBackground(color);
+            panel.setBackground(color);
+            buttonBar.setBackground(color);
+            label.setText(text(count));
+            label.setToolTipText(message);
+            place();
+        });
+    }
+
     private String text(int events) {
+        if (notice != null) {
+            String brief = shortNotice(notice);
+            return brief.length() > 60 ? brief.substring(0, 60) + "..." : brief;
+        }
         if (playback) {
             return "▶ " + shortStep(status);
         }
         return "● REC " + events;
+    }
+
+    /** "STUCK at Step 7/10: And ..." becomes "STUCK Step 7/10", so the number survives a narrow badge. */
+    static String shortNotice(String message) {
+        for (String[] form : new String[][] {{"STUCK at ", "STUCK "}, {"PAUSED before ", "PAUSED "}}) {
+            if (message.startsWith(form[0])) {
+                return form[1] + shortStep(message.substring(form[0].length()));
+            }
+        }
+        return message;
     }
 
     /** "Step 7/10: And ..." becomes "Step 7/10"; no step yet becomes "Test running". */
@@ -295,6 +370,7 @@ public final class RecordingOverlay implements AutoCloseable {
         if (window == null) {
             return;
         }
+        count = events;
         SwingUtilities.invokeLater(() -> {
             label.setText(text(events));
             place();

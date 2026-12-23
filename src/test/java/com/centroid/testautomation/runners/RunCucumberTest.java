@@ -9,8 +9,8 @@ import static io.cucumber.junit.platform.engine.Constants.GLUE_PROPERTY_NAME;
 import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 
 /**
- * Single JUnit Platform entry point for the Cucumber features (run by Surefire). Defaults to {@code @Smoke};
- * override at run time with {@code -Dcucumber.filter.tags="@selftest"}. JSON output feeds
+ * Single JUnit Platform entry point for the Cucumber features (run by Surefire). Defaults to the offline {@code @selftest};
+ * live EBS runs name their tags, e.g. {@code -Dcucumber.filter.tags="@Smoke"}. JSON output feeds
  * {@code ModernHtmlReportGenerator} built by {@code ./mvnw verify} into {@code target/cucumber-html-reports/}.
  */
 @Suite(failIfNoTests = false)

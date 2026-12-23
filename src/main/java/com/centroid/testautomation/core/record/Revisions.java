@@ -131,12 +131,16 @@ public final class Revisions {
 
     private static final Pattern STEP = Pattern.compile("\\s*(Given|When|Then|And|But|\\*)\\s+\\S.*");
 
-    /** Lines of the working copy, each flagged when it is a step line that may be edited. */
+    /** Comment marker of a switched-off step: Cucumber skips the line, the editor can switch it on again. */
+    private static final String DISABLED = "# disabled: ";
+
+    /** Lines of the working copy, each flagged when it is a step line (enabled or disabled) that may be edited. */
     public static List<java.util.Map<String, Object>> lines(Path root, String feature) throws IOException {
         List<String> all = Files.readAllLines(revisionFile(root, feature), StandardCharsets.UTF_8);
         List<java.util.Map<String, Object>> out = new ArrayList<>();
         for (int i = 0; i < all.size(); i++) {
-            out.add(java.util.Map.of("n", i + 1, "text", all.get(i), "step", STEP.matcher(all.get(i)).matches()));
+            out.add(java.util.Map.of("n", i + 1, "text", all.get(i), "step", STEP.matcher(all.get(i)).matches(),
+                    "disabled", isDisabledStep(all.get(i))));
         }
         return out;
     }
@@ -144,20 +148,39 @@ public final class Revisions {
     /**
      * Edits one step of the working copy. {@code line} is 1-based and must be a step line.
      *
-     * @param op {@code replace} (new step text, keyword included), {@code delete}, {@code duplicate-above}, {@code duplicate-below} (a copy of the step line), or {@code insert} (a new step
+     * @param op {@code disable} or {@code enable} (comments the step and its table or doc string out, or back in),
+     *           {@code replace} (new step text, keyword included), {@code delete} (also a disabled step), {@code duplicate-above}, {@code duplicate-below} (a copy of the step line), or {@code insert} (a new step
      *           line after {@code line}, same indentation)
      */
     public static void editStep(Path root, String feature, int line, String op, String text) throws IOException {
         Path file = revisionFile(root, feature);
         List<String> all = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
-        if (line < 1 || line > all.size() || !STEP.matcher(all.get(line - 1)).matches()) {
+        if ("enable".equals(op) || ("delete".equals(op) && line >= 1 && line <= all.size() && isDisabledStep(all.get(line - 1)))) {
+            if (line < 1 || line > all.size() || !isDisabledStep(all.get(line - 1))) {
+                throw new IOException("Line " + line + " is not a disabled step (the file changed? reload the editor)");
+            }
+            if ("enable".equals(op)) {
+                enable(all, line - 1);
+            } else {
+                all.subList(line - 1, disabledEnd(all, line - 1)).clear();
+            }
+            Files.write(file, all, StandardCharsets.UTF_8);
+            return;
+        }
+        boolean firstStep = "insert".equals(op) && line >= 1 && line <= all.size()
+                && all.get(line - 1).strip().startsWith("Scenario");
+        if (!firstStep && (line < 1 || line > all.size() || !STEP.matcher(all.get(line - 1)).matches())) {
             throw new IOException("Line " + line + " is not a step (the file changed? reload the editor)");
         }
         String old = all.get(line - 1);
         String indent = old.substring(0, old.length() - old.stripLeading().length());
+        if (firstStep) {
+            indent += "  ";
+        }
         String clean = text == null ? "" : text.strip();
         switch (op == null ? "" : op) {
             case "delete" -> all.remove(line - 1);
+            case "disable" -> disable(all, line - 1);
             case "duplicate-above" -> all.add(line - 1, old);
             case "duplicate-below" -> all.add(line, old);
             case "replace", "insert" -> {
@@ -170,9 +193,134 @@ public final class Revisions {
                     all.add(line, indent + clean);
                 }
             }
+            case "move-up" -> move(all, line - 1, -1);
+            case "move-down" -> move(all, line - 1, 1);
             default -> throw new IOException("Unknown edit: " + op);
         }
         Files.write(file, all, StandardCharsets.UTF_8);
+    }
+
+    /** Disables or enables several steps at once; nothing is changed when any of the lines does not fit. */
+    public static void toggleSteps(Path root, String feature, List<Integer> lines, boolean enable) throws IOException {
+        Path file = revisionFile(root, feature);
+        List<String> all = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
+        if (lines.isEmpty()) {
+            throw new IOException("No steps are selected");
+        }
+        for (int line : lines) {
+            if (line < 1 || line > all.size()
+                    || !(enable ? isDisabledStep(all.get(line - 1)) : STEP.matcher(all.get(line - 1)).matches())) {
+                throw new IOException("Line " + line + " is not " + (enable ? "a disabled" : "an enabled") + " step");
+            }
+        }
+        for (int line : lines.stream().distinct().toList()) { // line numbers do not shift
+            if (enable) {
+                enable(all, line - 1);
+            } else {
+                disable(all, line - 1);
+            }
+        }
+        Files.write(file, all, StandardCharsets.UTF_8);
+    }
+
+    private static boolean isDisabledStep(String line) {
+        String t = line.stripLeading();
+        return t.startsWith(DISABLED) && STEP.matcher(t.substring(DISABLED.length())).matches();
+    }
+
+    private static void disable(List<String> all, int start) {
+        int end = blockEnd(all, start);
+        for (int i = start; i < end; i++) {
+            String l = all.get(i);
+            String body = l.stripLeading();
+            all.set(i, l.substring(0, l.length() - body.length()) + DISABLED + body);
+        }
+    }
+
+    private static void enable(List<String> all, int start) {
+        int end = disabledEnd(all, start);
+        for (int i = start; i < end; i++) {
+            all.set(i, all.get(i).replaceFirst(Pattern.quote(DISABLED), ""));
+        }
+    }
+
+    /** One past the disabled step at {@code start} and its disabled data table or doc string. */
+    private static int disabledEnd(List<String> all, int start) {
+        int i = start + 1;
+        boolean doc = false;
+        while (i < all.size() && all.get(i).stripLeading().startsWith(DISABLED)) {
+            String t = all.get(i).stripLeading().substring(DISABLED.length()).trim();
+            if (t.startsWith("\"\"\"")) {
+                doc = !doc;
+            } else if (!doc && !t.startsWith("|")) {
+                break;
+            }
+            i++;
+        }
+        return i;
+    }
+
+    /** Deletes several steps at once (enabled or disabled); nothing is changed when any of the lines is not a step. */
+    public static void deleteSteps(Path root, String feature, List<Integer> lines) throws IOException {
+        Path file = revisionFile(root, feature);
+        List<String> all = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
+        List<Integer> bottomUp = lines.stream().distinct().sorted(java.util.Comparator.reverseOrder()).toList();
+        if (bottomUp.isEmpty()) {
+            throw new IOException("No steps are selected");
+        }
+        for (int line : bottomUp) {
+            if (line < 1 || line > all.size()
+                    || !(STEP.matcher(all.get(line - 1)).matches() || isDisabledStep(all.get(line - 1)))) {
+                throw new IOException("Line " + line + " is not a step (the file changed? reload the editor)");
+            }
+        }
+        for (int line : bottomUp) {
+            int end = isDisabledStep(all.get(line - 1)) ? disabledEnd(all, line - 1) : blockEnd(all, line - 1);
+            all.subList(line - 1, end).clear();
+        }
+        Files.write(file, all, StandardCharsets.UTF_8);
+    }
+
+    /** One past the step at {@code start} and the data table or doc string that belongs to it. */
+    private static int blockEnd(List<String> all, int start) {
+        int i = start + 1;
+        boolean doc = false;
+        while (i < all.size()) {
+            String t = all.get(i).trim();
+            if (t.startsWith("\"\"\"")) {
+                doc = !doc;
+            } else if (!doc && !t.startsWith("|")) {
+                break;
+            }
+            i++;
+        }
+        return i;
+    }
+
+    /** Swaps the step with its neighbour in the same scenario; comments and blank lines between them stay put. */
+    private static void move(List<String> all, int at, int direction) throws IOException {
+        int other = direction < 0 ? at - 1 : blockEnd(all, at);
+        while (other >= 0 && other < all.size() && !STEP.matcher(all.get(other)).matches()) {
+            String t = all.get(other).trim();
+            boolean passable = t.isEmpty() || t.startsWith("#") || (direction < 0 && (t.startsWith("|") || t.startsWith("\"\"\"")));
+            if (!passable) {
+                break;
+            }
+            other += direction;
+        }
+        if (other < 0 || other >= all.size() || !STEP.matcher(all.get(other)).matches()) {
+            throw new IOException("This is already the " + (direction < 0 ? "first" : "last") + " step of the scenario");
+        }
+        int first = Math.min(at, other);
+        int second = Math.max(at, other);
+        List<String> upper = new ArrayList<>(all.subList(first, blockEnd(all, first)));
+        List<String> gap = new ArrayList<>(all.subList(blockEnd(all, first), second));
+        List<String> lower = new ArrayList<>(all.subList(second, blockEnd(all, second)));
+        List<String> range = all.subList(first, blockEnd(all, second));
+        range.clear();
+        range.addAll(lower);
+        range.addAll(gap);
+        range.addAll(upper);
     }
 
     /**

@@ -31,7 +31,7 @@ public final class Waits {
                 if (value != null && !Boolean.FALSE.equals(value)) {
                     return value;
                 }
-            } catch (RunStopSignal.StoppedByUserException e) {
+            } catch (RunStopSignal.StoppedByUserException | PlaybackControl.ManualStepSignal e) {
                 throw e;
             } catch (RuntimeException e) {
                 last = e;
