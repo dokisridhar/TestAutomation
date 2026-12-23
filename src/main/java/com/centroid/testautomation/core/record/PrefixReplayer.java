@@ -1,5 +1,7 @@
 package com.centroid.testautomation.core.record;
 
+import com.centroid.testautomation.core.forms.RecordRow;
+import com.centroid.testautomation.core.forms.SelectLines;
 import com.centroid.testautomation.core.CapturedValues;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.pages.forms.RecordedFormsFlow;
@@ -176,6 +178,15 @@ public final class PrefixReplayer {
                 }
             }
             case LOGIC -> throw new IllegalStateException("a logic step cannot be replayed");
+            case GRID -> {
+                switch (a.label()) {
+                    case GridSteps.ALL -> SelectLines.all(a.window());
+                    case GridSteps.TICK -> SelectLines.line(a.window(), Integer.parseInt(a.value()), true);
+                    case GridSteps.UNTICK -> SelectLines.line(a.window(), Integer.parseInt(a.value()), false);
+                    case GridSteps.NEW -> RecordRow.next(a.window(), a.value(), () -> forms.press("Down"), () -> forms.press("Tab"));
+                    default -> RecordRow.clear();
+                }
+            }
         }
     }
 }

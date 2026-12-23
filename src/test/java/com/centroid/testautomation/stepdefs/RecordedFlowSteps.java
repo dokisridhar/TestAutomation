@@ -157,6 +157,14 @@ public class RecordedFlowSteps {
         web().enter(label, CapturedValues.resolve(value));
     }
 
+    @When("the user presses {string}")
+    public void webPresses(String key) {
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        web().press(key);
+    }
+
     @When("the user enters the secret {string} in the {string} field")
     public void webEntersSecret(String key, String label) {
         web().enterSecret(label, ConfigManager.getInstance().getRequired(key));
@@ -173,6 +181,7 @@ public class RecordedFlowSteps {
     @When("the Oracle Forms window should be open")
     public void formsOpen() {
         forms().awaitLaunch();
+        context.markFormsOpened(); // so that "the user ends the EBS session" closes the applet too
     }
 
     @When("in Forms the user selects {string} in {string}")
@@ -242,6 +251,36 @@ public class RecordedFlowSteps {
         com.centroid.testautomation.core.forms.RecordRow.clear();
     }
 
+    @When("in Forms the user selects all lines of {string}")
+    public void formsSelectsAllLines(String window) {
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        var t = FormsNames.resolve(window, "Select Line");
+        com.centroid.testautomation.core.PlaybackControl.guard(
+                () -> com.centroid.testautomation.core.forms.SelectLines.all(t.window()), RecordedFlowSteps::markManual);
+    }
+
+    @When("in Forms the user ticks line {int} of {string}")
+    public void formsTicksLine(int line, String window) {
+        setLine(line, window, true);
+    }
+
+    @When("in Forms the user unticks line {int} of {string}")
+    public void formsUnticksLine(int line, String window) {
+        setLine(line, window, false);
+    }
+
+    private void setLine(int line, String window, boolean tick) {
+        if (com.centroid.testautomation.core.forms.ItemGuard.skipping()) {
+            return; // this loop item has no value
+        }
+        var t = FormsNames.resolve(window, "Select Line");
+        com.centroid.testautomation.core.PlaybackControl.guard(
+                () -> com.centroid.testautomation.core.forms.SelectLines.line(t.window(), line, tick),
+                RecordedFlowSteps::markManual);
+    }
+
     @When("in Forms the user opens {string} from the Navigator")
     public void opensFromNavigator(String menuPath) {
         awaitForms();
@@ -263,6 +302,16 @@ public class RecordedFlowSteps {
     private void awaitForms() {
         context.formsNavigator().waitForFormsLaunch(com.centroid.testautomation.core.config.ConfigManager
                 .getInstance().getInt("forms.timeout.seconds", 45));
+    }
+
+    /** A pause written by hand, for a screen that is slow or that someone wants to look at. */
+    @When("the user waits {int} seconds")
+    public void waits(int seconds) throws InterruptedException {
+        long end = System.nanoTime() + java.time.Duration.ofSeconds(seconds).toNanos();
+        while (System.nanoTime() < end) {
+            com.centroid.testautomation.core.RunStopSignal.check(); // the Stop button still works during a long pause
+            Thread.sleep(200);
+        }
     }
 
     @When("in Forms the user presses {string}")

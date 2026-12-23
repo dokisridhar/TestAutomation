@@ -58,7 +58,11 @@ public class SessionSteps {
     @Then("the user ends the EBS session")
     public void theUserEndsTheEbsSession() {
         if (context.formsWereOpened()) {
-            context.formsNavigatorIfUsed().ifPresent(page -> page.exitApplication());
+            var navigator = context.formsNavigator();
+            // the applet may have been opened by another page object: find its window before closing it
+            navigator.waitForFormsLaunch(com.centroid.testautomation.core.config.ConfigManager.getInstance()
+                    .getInt("forms.timeout.seconds", 45));
+            navigator.exitApplication();
         }
         context.oaf().logout();
         assertTrue(context.oaf().isLoggedOut(), "OAF session was not ended (login page not shown)");

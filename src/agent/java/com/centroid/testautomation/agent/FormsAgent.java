@@ -2,6 +2,7 @@ package com.centroid.testautomation.agent;
 
 import java.awt.AWTEvent;
 import java.awt.Component;
+import java.util.List;
 import java.awt.Container;
 import java.awt.EventQueue;
 import java.awt.KeyboardFocusManager;
@@ -981,6 +982,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             Component c = (Component) source;
             String label = accessibleName(c);
             String kind = kindOf(c);
+            Component[] target = {c}; // the control itself, also when the event came through a glass pane
             int[] at = {-1, -1};
             if (event instanceof MouseEvent) {
                 Window root = rootWindowOf(c);
@@ -1008,7 +1010,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 }
                 if ("CLICK".equals(type) && (label.isEmpty() || isGlass(c))) {
                     // clicks arrive through a glass pane with no name: find the real control under the pointer
-                    String[] real = realTarget((MouseEvent) event, c);
+                    String[] real = realTarget((MouseEvent) event, c, target);
                     if (real != null) {
                         label = real[0];
                         kind = real[1];
@@ -1033,7 +1035,8 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             String line = now + "\t" + type + "\t" + sanitize(window) + "\t"
                     + (kind == null ? "" : kind) + "\t"
                     + sanitize(label) + "\t" + sanitize(value) + "\t" + c.getClass().getName()
-                    + "\t" + at[0] + "\t" + at[1] + "\t" + origin;
+                    + "\t" + at[0] + "\t" + at[1] + "\t" + origin
+                    + "\t" + ("CLICK".equals(type) || "CHAR".equals(type) ? gridInfo(target[0], label, kind) : "");
             synchronized (RECORDED) {
                 if ("KEY".equals(type) || paste) {
                     // the listener and the dispatcher can both see one key press: keep the first
@@ -1057,7 +1060,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
      * itself came through a glass pane). Returns {label, kind, window} where kind is SCROLLBAR, TAB or a known kind; scroll
      * bars get no label (replayed by position), tabs are named by the accessible child under the pointer.
      */
-    private static String[] realTarget(MouseEvent e, Component from) {
+    private static String[] realTarget(MouseEvent e, Component from, Component[] target) {
         try {
             Window root = rootWindowOf(from);
             if (root == null || !root.isShowing()) {
@@ -1091,6 +1094,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                         name = textOf(p, kind).trim();
                     }
                     if (!name.isEmpty()) {
+                        target[0] = p;
                         return new String[] {name, kind, windowTitleOf(p)};
                     }
                 }
@@ -1099,6 +1103,63 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             // best effort
         }
         return null;
+    }
+
+    /**
+     * Where a control sits in a multi-record block: {@code row:n}, counted from 1 among the same-named controls above
+     * one another; for a check box also {@code state} (before this click), {@code ticked}, {@code lines} (enabled boxes,
+     * one for each row holding a line) and {@code rows}. Empty for a control that is not in a block.
+     */
+    private static String gridInfo(Component c, String label, String kind) {
+        try {
+            if (label == null || label.isEmpty() || !("FIELD".equals(kind) || "CHECK".equals(kind)) || !c.isShowing()) {
+                return "";
+            }
+            Component block = c.getParent();
+            while (block != null && !(block instanceof Window) && !"WINDOW".equals(kindOf(block))) {
+                block = block.getParent();
+            }
+            List<Component> column = new ArrayList<Component>();
+            sameColumn(block, label, kind, c.getLocationOnScreen().x, column);
+            if (!column.contains(c) || (column.size() < 2 && !"CHECK".equals(kind))) {
+                return "";
+            }
+            int y = c.getLocationOnScreen().y;
+            int row = 1;
+            int lines = 0;
+            int ticked = 0;
+            for (Component other : column) {
+                if (other.getLocationOnScreen().y < y) {
+                    row++;
+                }
+                if ("CHECK".equals(kind) && other.isEnabled()) {
+                    lines++;
+                    if ("true".equals(textOf(other, kind))) {
+                        ticked++;
+                    }
+                }
+            }
+            return "CHECK".equals(kind)
+                    ? "row:" + row + ";state:" + textOf(c, kind) + ";ticked:" + ticked + ";lines:" + lines + ";rows:" + column.size()
+                    : "row:" + row;
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    /** The showing controls of this kind and name whose left edge is (almost) at {@code x}. */
+    private static void sameColumn(Component c, String label, String kind, int x, List<Component> out) {
+        if (c == null || !c.isShowing()) {
+            return;
+        }
+        if (kind.equals(kindOf(c)) && label.equals(accessibleName(c)) && Math.abs(c.getLocationOnScreen().x - x) <= 4) {
+            out.add(c);
+        }
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                sameColumn(child, label, kind, x, out);
+            }
+        }
     }
 
     /** Name of the accessible child of {@code c} at the point (tabs of a tab bar), or empty. */

@@ -155,6 +155,12 @@
   pre:empty::before { content:"Nothing yet. Output from runs, discovery and recordings appears here."; color:var(--faint); font-family:inherit; }
   pre .ln-e { color:#ff7b72; } pre .ln-w { color:#e3b341; } pre .ln-ok { color:#56d364; } pre .ln-i { color:#79c0ff; }
   .hint { color:var(--muted); font-size:12px; margin:8px 0 0; }
+  #newStepDlg { width:min(720px,94vw); background:var(--panel); color:var(--text); border:1px solid var(--line2); border-radius:var(--r); padding:18px 20px; box-shadow:var(--shadow); }
+  #newStepDlg::backdrop { background:rgba(0,0,0,.45); }
+  #newStepList { height:min(320px,40vh); overflow:auto; border:1px solid var(--line); border-radius:10px; padding:4px; margin:8px 0 12px; }
+  #newStepList .cap { font-size:10.5px; font-weight:650; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); padding:8px 8px 4px; }
+  #newStepList button { display:block; width:100%; text-align:left; background:none; border:0; border-radius:7px; color:var(--text); font:12px/1.5 var(--mono); padding:5px 8px; cursor:pointer; }
+  #newStepList button:hover,#newStepList button:focus-visible { background:var(--hover); }
   .empty { color:var(--muted); text-align:center; padding:22px 10px; border:1px dashed var(--line2); border-radius:10px; }
   iframe { width:100%; height:90vh; border:1px solid var(--line); border-radius:var(--r); background:#fff; }
   .learned-item { font:11px var(--mono); color:var(--warn); text-transform:none; letter-spacing:0; }
@@ -284,7 +290,7 @@
     <div class="card" style="margin:0 0 12px" id="sampleCard"><label>Samples: add several steps at once</label>
       <select id="samplePick" onchange="showSample()"></select>
       <div class="row" id="sampleBlanks"></div>
-      <pre id="samplePreview" style="font:12px var(--mono);white-space:pre-wrap;margin:6px 0"></pre>
+      <pre id="samplePreview" style="font:12px var(--mono);white-space:pre-wrap;margin:6px 0"></pre><div class="hint" id="sampleTabNote" style="display:none"></div>
       <button class="btn sm" id="sampleAdd" onclick="addSample()">Add these steps</button> <span class="hint" id="sampleWhere" style="margin:0"></span></div>
     <div id="editHelper" class="hint"></div>
     <div id="editLines"></div>
@@ -585,6 +591,15 @@
 </div>
 </div>
 <div id="toasts" aria-live="polite"></div>
+<dialog id="newStepDlg">
+  <label style="margin-top:0" for="newStepText">New step (start with Given, When, Then, And or But)</label>
+  <input type="text" id="newStepText" onkeydown="if(event.key==='Enter')submitNewStep()">
+  <label for="newStepFind">Sample phrases: click one, then change the values</label>
+  <input type="text" id="newStepFind" placeholder="Search, e.g. status bar, web, tab" oninput="showPhrases()">
+  <div id="newStepList"></div>
+  <button type="button" class="btn sm" onclick="submitNewStep()">Add step</button> <button type="button" class="btn secondary sm" onclick="$('newStepDlg').close()">Cancel</button>
+</dialog>
+
 <script>
 const TOKEN = '{{TOKEN}}';
 let liveLines = [], viewedRun = null, logFull = false;
@@ -1119,10 +1134,19 @@ const SAMPLES = [
   ['Navigator', 'Switch responsibility and open a form', [RESP, MENU],
     ['in Forms the user returns to the Navigator', 'in Forms the user switches the responsibility to "{resp}"', 'in Forms the user opens "{menu}" from the Navigator']],
   ['Navigator', 'Choose a top menu item', [['menu', 'Menu item', 'Tools > Collapse All']], ['in Forms the user chooses the menu "{menu}"']],
+  ['Search', 'Requisition Summary: find a requisition, scroll right and back (sign-in included)', [RESP, ['menu', 'Menu to the form (menu > function)', 'Requisitions > Requisition Summary', 'Requisitions > Requisition Summary'],
+    ['number', 'Requisition number', '15928'],
+    ['tabs', 'Tabs to scroll right, and back again', '10', '10'], ['wait', 'Seconds to wait before scrolling back', '5', '5']], v => [
+    'the user navigates to the Oracle EBS login page', 'the user logs in with valid credentials', 'the Oracle EBS Home Page should be displayed',
+    ...[v.resp, ...v.menu.split(/->|\u2192|>|\u203a/).map(x => x.trim()).filter(Boolean)].map((x, i, all) => 'the user selects "' + all.slice(0, i + 1).join(' \u203a ') + '"'),
+    'the Oracle Forms window should be open', 'the Forms window "Find Requisitions" should be open',
+    'in Forms the user enters "{number}" in the "Requisition Number" field of "Find Requisitions"', 'in Forms the user selects "Find" in "Find Requisitions"',
+    'the Forms window "Requisition Headers Summary" should be open',
+    ...times(v, 'tabs'), 'the user waits {wait} seconds', ...times({back: v.tabs}, 'back')]],
   ['Close', 'Close one window (F4)', [WINDOW], ['in Forms the user closes the "{window}" window']],
   ['Close', 'Save, then return to the Navigator', [], [press('Commit'), 'the Forms status bar should show no error', 'in Forms the user returns to the Navigator']],
   ['Close', 'Return to the Navigator without saving', [], ['in Forms the user returns to the Navigator']],
-  ['Close', 'End the EBS session', [], ['the user ends the EBS session']],
+  ['Close', 'Log out: close the Forms applet (if open) and sign out of the web', [], ['the user ends the EBS session']],
   ['Fields and Tab', 'Enter a value, then Tab', [VALUE, FIELD, WINDOW], ['in Forms the user enters "{value}" in the "{field}" field of "{window}"', press('Tab')]],
   ['Fields and Tab', 'Press Tab several times', [['tabs', 'How many times', '5', '1']], v => times(v, 'tabs')],
   ['Fields and Tab', 'Go back with Shift+Tab', [['back', 'How many times', '1', '1']], v => times(v, 'back')],
@@ -1134,7 +1158,76 @@ const SAMPLES = [
   ['Keyboard', 'Start a new record', [], [press('Insert Record')]],
   ['Keyboard', 'Clear the current field', [], [press('Clear Field')]],
   ['Keyboard', 'Clear the current record', [], [press('Clear Record')]],
-  ['Keyboard', 'Press any key', [['key', 'Key or Forms function name', 'F4, Ctrl+S, Next Block']], [press('{key}')]]
+  ['Keyboard', 'Press any key', [['key', 'Key or Forms function name', 'F4, Ctrl+S, Next Block', 'F4']], [press('{key}')]],
+  ['Fields and Tab', 'Choose from a list (poplist)', [VALUE, ['list', 'List name', 'Action'], WINDOW], ['in Forms the user chooses "{value}" in the "{list}" list of "{window}"']],
+  ['Fields and Tab', 'Enter a password or other secret', [['key', 'Setting that holds the secret', 'ebs.password'], FIELD, WINDOW], ['in Forms the user enters the secret "{key}" in the "{field}" field of "{window}"']],
+  ['Fields and Tab', 'Clear the field with the cursor', [], ['in Forms the user clears the field']],
+  ['Fields and Tab', 'Save the field with the cursor for later steps', [WINDOW, ['name', 'Keep it as', 'requisition_number']], ['in Forms the user captures the focused field of "{window}" as "{name}"']],
+  ['Buttons and windows', 'Click a button, tab or check box by name', [['name', 'Name on screen', 'Find'], WINDOW], ['in Forms the user selects "{name}" in "{window}"']],
+  ['Buttons and windows', 'Check the Forms window is open', [], ['the Oracle Forms window should be open']],
+  ['Buttons and windows', 'Check a named window is open', [WINDOW], ['the Forms window "{window}" should be open']],
+  ['Lines', 'Select all lines, such as in AutoCreate Documents', [['window', 'Window title', 'AutoCreate Documents']], ['in Forms the user selects all lines of "{window}"']],
+  ['Lines', 'Find a requisition and select all its lines', [['req', 'Requisition number or saved name', '{requisition_number}', '{requisition_number}']], [
+    'in Forms the user enters "{req}" in the "Requisition" field of "Find Requisition Lines"', press('Tab'),
+    'in Forms the user selects "Find" in "AutoCreate Documents"', 'in Forms the user selects all lines of "AutoCreate Documents"']],
+  ['Lines', 'Tick one line', [['n', 'Line number on screen', '2'], ['window', 'Window title', 'AutoCreate Documents']], ['in Forms the user ticks line {n} of "{window}"']],
+  ['Lines', 'Untick one line', [['n', 'Line number on screen', '2'], ['window', 'Window title', 'AutoCreate Documents']], ['in Forms the user unticks line {n} of "{window}"']],
+  ['Lines', 'Start the next line of a multi-line entry', [FIELD, WINDOW], ['in Forms the user starts a new record from the "{field}" field of "{window}"']],
+  ['Lines', 'Mark that the last line is entered', [], ['in Forms the user has entered the last line']],
+  ['Checks', 'A field should be empty', [FIELD, WINDOW], ['the "{field}" field of "{window}" should be empty']],
+  ['Checks', 'The status bar should show no error', [], ['the Forms status bar should show no error']],
+  ['Checks', 'The status bar should show a message', [['text', 'Message', 'Transaction complete']], ['the Forms status bar should show "{text}"']],
+  ['Checks', 'Record the status bar message', [], ['the Forms status bar is checked']],
+  ['Checks', 'Save the status bar message for later steps', [['name', 'Keep it as', 'status_message']], ['the user captures the Forms status bar message as "{name}"']],
+  ['Checks', 'The web page should show no error', [], ['the page should show no error']],
+  ['Checks', 'The web page should show a text', [['text', 'Text', 'Confirmation']], ['the page should show "{text}"']],
+  ['By position (last resort)', 'Click a named control at a position', [['name', 'Name of the control', 'More'], ['x', 'X in the Forms window', '180'], ['y', 'Y in the Forms window', '346']], ['in Forms the user clicks "{name}" at position {x},{y} of the Forms window']],
+  ['By position (last resort)', 'Click an unnamed control', [['x', 'X', '180'], ['y', 'Y', '346']], ['in Forms the user clicks the unnamed control at position {x},{y} of the Forms window']],
+  ['By position (last resort)', 'Double-click', [['x', 'X', '180'], ['y', 'Y', '346']], ['in Forms the user double-clicks at position {x},{y} of the Forms window']],
+  ['By position (last resort)', 'Right-click', [['x', 'X', '180'], ['y', 'Y', '346']], ['in Forms the user right-clicks at position {x},{y} of the Forms window']],
+  ['By position (last resort)', 'Drag', [['x', 'From X', '180'], ['y', 'From Y', '346'], ['tx', 'To X', '400'], ['ty', 'To Y', '346']], ['in Forms the user drags from position {x},{y} to position {tx},{ty} of the Forms window']],
+  ['By position (last resort)', 'Scroll', [['way', 'up, down, left or right', 'down', 'down'], ['n', 'Notches', '3', '3'], ['x', 'X', '180'], ['y', 'Y', '346']], ['in Forms the user scrolls {way} {n} at position {x},{y} of the Forms window']],
+  ['By position (last resort)', 'Choose a menu with recorded positions and shortcut', [['menu', 'Menu path', 'Tools > Collapse All'], ['at', 'Recorded positions', ''], ['key', 'Shortcut', 'Ctrl+S']], ['in Forms the user chooses the menu "{menu}" at positions "{at}" with shortcut "{key}"']],
+  ['Web page', 'Click a link, menu or button', [['name', 'Text on the page', 'Requisitions']], ['the user selects "{name}"']],
+  ['Web page', 'Switch to a responsibility', [RESP], ['the user selects the responsibility "{resp}"']],
+  ['Web page', 'Enter a value', [VALUE, FIELD], ['the user enters "{value}" in the "{field}" field']],
+  ['Web page', 'Enter a password or other secret', [['key', 'Setting that holds the secret', 'ebs.password'], FIELD], ['the user enters the secret "{key}" in the "{field}" field']],
+  ['Web page', 'Choose from a drop-down list', [VALUE, FIELD], ['the user chooses "{value}" in the "{field}" field']],
+  ['Web page', 'Save a field value for later steps', [FIELD, ['name', 'Keep it as', 'order_number']], ['the user captures the "{field}" field as "{name}"']],
+  ['Web page', 'Save the field with the cursor for later steps', [['name', 'Keep it as', 'order_number']], ['the user captures the focused field as "{name}"']],
+  ['Web page', 'Save the page message for later steps', [['name', 'Keep it as', 'page_message']], ['the user captures the page message as "{name}"']],
+  ['Web page', 'Search Install Base and open the first result (sign-in included)', [['folder', 'Menu folder', 'Install Base User', 'Install Base User'],
+    ['name', 'Function in the folder', 'Oracle Installed Base', 'Oracle Installed Base'], ['item', 'Item', 'AS54888'], ['desc', 'Item description (link in the results)', 'Sentinel Standard Desktop']],
+    ['the user navigates to the Oracle EBS login page', 'the user logs in with valid credentials', 'the Oracle EBS Home Page should be displayed',
+      'the user selects "{folder}"', 'the user selects "{folder} \u203a {name}"', 'the user selects "Advanced Search"', 'the user enters "{item}" in the "Item" field',
+      'the user selects "Search"', 'the page should show "Search Item Instances"', 'the user selects "{desc}"', 'the page should show "Item Instance Details"',
+      'the page should show "{item}"', 'the user captures the "Item Instance" field as "item_instance"']],
+  ['Web page', 'Read the Parties Summary of an item instance (first party and account)', [],
+    ['the user selects "Summary"', 'the page should show "Parties Summary"', 'the user captures the "Party Name" field as "party_name"',
+      'the user captures the "Party Number" field as "party_number"', 'the user captures the "Relationship Type" field as "relationship_type"',
+      'the user captures the "Account Name" field as "account_name"', 'the user captures the "Account Number" field as "account_number"']],
+  ['Web page', 'Press a key, such as Tab or Enter', [['key', 'Key', 'Tab', 'Tab']], ['the user presses "{key}"']],
+  ['Values and conditions', 'Wait some seconds', [['wait', 'Seconds', '5', '5']], ['the user waits {wait} seconds']],
+  ['Values and conditions', 'Set a value for later steps', [['name', 'Name', 'order_number'], VALUE], ['the user sets the value "{name}" to "{value}"']],
+  ['Values and conditions', 'Keep a value out of logs and reports', [['name', 'Name of the value', 'card_number']], ['the user marks "{name}" as secret']],
+  ['Values and conditions', 'Stop or skip on a condition', [['action', 'stops, stops the scenario, skips the rest or skips the rest of the item', 'stops', 'stops'],
+    ['name', 'Value to test', '{po_number}'], ['test', 'is empty, is not empty, equals, does not equal, contains or does not contain', 'is empty', 'is empty'],
+    ['other', 'Compare with (blank for the empty tests)', '']], v => ['the user {action} if "{name}" {test}' + (v.other ? ' "{other}"' : '')]],
+  ['Loop over data', 'Begin an item', [['name', 'Item name', 'AS54888']], ['the user begins item "{name}"']],
+  ['Loop over data', 'Skip the item on no data or an error', [], ['the user skips the rest of the item if the Forms status bar reports no data or an error']],
+  ['Loop over data', 'Finish the item', [], ['the user finishes the item']],
+  ['Start and open', 'Sign in and open a Forms function in one step', [RESP, ['name', 'Function', 'Master Items']], ['the user is signed in to EBS with responsibility "{resp}" and has opened the Forms function "{name}"']],
+  ['Start and open', 'Sign in and open a web (OAF) function in one step', [RESP, ['name', 'Function', 'Requisitions']], ['the user is signed in to EBS with responsibility "{resp}" and has opened the OAF function "{name}"']],
+  ['Start and open', 'Launch a form from the web page', [['name', 'Form link', 'Requisitions']], ['launches the "{name}" form']],
+  ['Start and open', 'Check the Navigator window is active', [], ['the Oracle Forms Navigator window should be active']],
+  ['Organization and items', 'Select an organization', [['org', 'Organization code', 'V1']], ['selects organization "{org}"']],
+  ['Organization and items', 'Change the organization', [['org', 'Organization code', 'V1']], ['changes organization to "{org}"']],
+  ['Organization and items', 'Open an organization in Master Items', [['org', 'Organization code', 'V1']], ['the user opens organization "{org}" in Master Items']],
+  ['Organization and items', 'Query an item in Master Items', [['item', 'Item', 'AS54888']], ['the user queries item "{item}" in Master Items']],
+  ['Organization and items', 'Check what Master Items reports', [['result', 'Expected result', 'found']], ['Master Items should report the item as "{result}"']],
+  ['Organization and items', 'Query every item listed in a file', [['org', 'Organization code', 'V1'], ['file', 'Data file', 'testdata/master_items.csv']],
+    ['the user queries every item of organization "{org}" listed in "{file}" in Master Items', 'every listed item should have the expected result']],
+  ['Organization and items', 'Item Search results include an item', [['item', 'Item', 'AS54888']], ['the Item Search results should include "{item}"']]
 ];
 function loadSamples() {
   $('samplePick').innerHTML = [...new Set(SAMPLES.map(x => x[0]))].map(g => '<optgroup label="' + esc(g) + '">'
@@ -1142,6 +1235,7 @@ function loadSamples() {
   showSample();
 }
 function showSample() {
+  loadAutoTab().then(previewSample);
   $('sampleBlanks').innerHTML = SAMPLES[$('samplePick').value][2].map(b => '<div><label>' + esc(b[1]) + '</label><input type="text" data-key="' + b[0] + '" placeholder="' + esc(b[2]) + '" value="' + esc(b[3] || '') + '" oninput="previewSample()"></div>').join('');
   previewSample();
 }
@@ -1149,13 +1243,19 @@ function sampleSteps() {
   const sample = SAMPLES[$('samplePick').value], v = {};
   document.querySelectorAll('#sampleBlanks input').forEach(x => v[x.dataset.key] = x.value.trim());
   const lines = typeof sample[3] === 'function' ? sample[3](v) : sample[3];
-  const missing = sample[2].filter(b => !v[b[0]] && !lines.some(l => l.startsWith('?' + b[0] + ' ')));
+  const missing = sample[2].filter(b => !v[b[0]] && b[0] !== 'other' && !lines.some(l => l.startsWith('?' + b[0] + ' ')));
   const steps = lines.filter(l => { const m = /^\?(\w+) /.exec(l); return !m || v[m[1]]; })
     .map(l => l.replace(/^\?\w+ /, '').replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] || '<' + k + '>' : m));
   return {steps, missing, quoted: Object.values(v).some(x => x.includes('"'))};
 }
 function previewSample() {
-  $('samplePreview').textContent = sampleSteps().steps.map(x => 'And ' + x).join('\n');
+  const steps = sampleSteps().steps;
+  $('samplePreview').textContent = steps.map(x => 'And ' + x).join('\n');
+  const notes = [['web', WEB_TYPING], ['Forms', FORMS_TYPING]].filter(([, re]) => steps.some(x => re.test(x)))
+    .map(([name]) => (autoTab[name.toLowerCase()] ? name + ' typing steps press Tab on their own. No separate Tab step is needed.'
+      : name + ' typing steps do not press Tab. Add a Tab step where the field needs it.'));
+  $('sampleTabNote').textContent = notes.join(' ');
+  $('sampleTabNote').style.display = notes.length ? '' : 'none';
 }
 // The line new steps go after: the step last clicked, else the last step, else the scenario line.
 function insertPoint() {
@@ -1293,6 +1393,7 @@ async function loadEditLines() {
   const j = await api('revision/lines?file=' + encodeURIComponent(editFile));
   let diff = [];
   try { diff = (await api('revision/diff?file=' + encodeURIComponent(editFile))).diff; } catch (e) { /* show the lines without highlights */ }
+  await loadAutoTab();
   $('editTitle').textContent = 'Edit steps: ' + editFile;
   scenarioLine = (j.lines.filter(l => /^\s*Scenario/.test(l.text)).pop() || {}).n || 0;
   const byN = {}; j.lines.forEach(l => byN[l.n] = l);
@@ -1313,10 +1414,12 @@ async function loadEditLines() {
       if (/^\s*(Scenario|Scenario Outline|Background)\b/.test(l.text)) stepNo = 0;
       return '<div class="hint" style="' + tint + 'font:12px var(--mono);white-space:pre-wrap">' + esc(l.text) + (mark[r.type] ? ' ' + badge(r.type, r.old) : '') + '</div>';
     }
-    return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><input type="checkbox" class="edsel" value="' + l.n + '" onclick="pickEditStep(this, event)" title="Select for Delete selected (shift-click selects a range)"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)" title="Step number in this scenario (feature line ' + l.n + ')">' + (++stepNo) + '.</span><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' + badge(r.type, r.old) +
+    return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><input type="checkbox" class="edsel" value="' + l.n + '" onclick="pickEditStep(this, event)" title="Select for Delete selected (shift-click selects a range)"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)" title="Step number in this scenario (feature line ' + l.n + ')">' + (++stepNo) + '.</span><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' + tabMark(l.text) + badge(r.type, r.old) +
       '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" title="Move this step up" onclick="saveStep(' + l.n + ',\'move-up\')">Move up</button><button class="btn secondary sm" title="Move this step down" onclick="saveStep(' + l.n + ',\'move-down\')">Move down</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Pick a ready-made group of steps to add after this one" onclick="samplesFrom(' + l.n + ')">Add sample after</button><button class="btn secondary sm" title="Copy this step above it" onclick="saveStep(' + l.n + ',\'duplicate-above\')">Duplicate above</button><button class="btn secondary sm" title="Copy this step below it" onclick="saveStep(' + l.n + ',\'duplicate-below\')">Duplicate below</button><button class="btn secondary sm" title="Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar is checked\')">Add status bar check</button><button class="btn secondary sm" title="Adds a step that fails here, so the later steps do not run, when the status bar shows an error or no records" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar should show no error\')">Add stop-on-error check</button><button class="btn secondary sm" title="Skip this step when the test runs; Enable brings it back" onclick="saveStep(' + l.n + ',\'disable\')">Disable</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
   }).join('');
   $('editLines').innerHTML = '<div class="hint" style="margin:0 0 8px">' + esc(diffSummary(diff)) + ' Highlighted rows differ from the live version.</div>' + html;
+  $('editLines').insertAdjacentHTML('afterbegin', tabWarning([...document.querySelectorAll('#editLines input[id^=ed]')]
+    .map(x => ({n: parseInt(x.previousElementSibling.textContent, 10), text: x.value}))));
   lastPicked = null; showPickedCount(); showInsertPoint();
 }
 let lastPicked = null;
@@ -1374,9 +1477,52 @@ async function saveStep(n, op, text) {
     await loadEditLines();
   } catch (e) { toast(e.message, 'err'); }
 }
+// Every sample line with example values filled in, as [group, sample title, step], for the helper list of the New step dialog.
+function samplePhrases() {
+  const seen = new Set(), out = [];
+  for (const [group, title, blanks, body] of SAMPLES) {
+    const v = Object.fromEntries(blanks.map(b => [b[0], b[3] || b[2]]));
+    for (const line of typeof body === 'function' ? body(v) : body) {
+      const step = line.replace(/^\?\w+ /, '').replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] || '<' + k + '>' : m);
+      const shape = step.replace(/"[^"]*"|\d+/g, '_');
+      if (!seen.has(shape)) { seen.add(shape); out.push([group, title, step]); }
+    }
+  }
+  return out;
+}
+let newStepAfter = 0;
 function addStep(n) {
-  const t = prompt('New step (start with Given, When, Then, And or But):', 'And ');
-  if (t && t.trim()) saveStep(n, 'insert', t);
+  newStepAfter = n;
+  $('newStepText').value = 'And ';
+  $('newStepFind').value = '';
+  showPhrases();
+  // A full screen card hides everything outside it, so the dialog has to live inside it then.
+  (document.fullscreenElement || document.body).appendChild($('newStepDlg'));
+  $('newStepDlg').showModal();
+  $('newStepText').focus();
+  $('newStepText').setSelectionRange(4, 4);
+}
+function showPhrases() {
+  const words = $('newStepFind').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = samplePhrases().filter(p => words.every(w => p.join(' ').toLowerCase().includes(w)));
+  let group = '';
+  $('newStepList').innerHTML = hits.map(([g, title, step]) => (g === group ? '' : '<div class="cap">' + esc(group = g) + '</div>')
+    + '<button type="button" title="' + esc(title) + '" data-step="' + esc(step) + '" onclick="usePhrase(this.dataset.step)">' + esc(step) + '</button>').join('')
+    || '<p class="hint">No phrase matches.</p>';
+}
+// Fills the step box and selects the first quoted value, so typing replaces it.
+function usePhrase(step) {
+  const box = $('newStepText'), key = /^(Given|When|Then|And|But) /.exec(box.value);
+  box.value = (key ? key[0] : 'And ') + step;
+  box.focus();
+  const value = /"([^"]*)"/.exec(box.value);
+  if (value) box.setSelectionRange(value.index + 1, value.index + 1 + value[1].length);
+}
+async function submitNewStep() {
+  const text = $('newStepText').value.trim();
+  if (!text || /^(Given|When|Then|And|But)$/.test(text)) return;
+  $('newStepDlg').close();
+  await saveStep(newStepAfter, 'insert', /^(Given|When|Then|And|But) /.test(text) ? text : 'And ' + text);
 }
 async function loadRevisions() {
   const j = await api('revisions');
@@ -1628,14 +1774,44 @@ function paintFlow() {
   });
   $('flowView').innerHTML = svg + '</svg><details class="stepsview"><summary>Mermaid text (paste into docs or a pull request)</summary><pre style="font:12px var(--mono);white-space:pre-wrap">' + esc(stepMermaid) + '</pre></details>';
 }
+// Whether typing steps tab out on their own (settings web.auto.tab and forms.auto.tab), shown beside each of them.
+let autoTab = {web: true, forms: false};
+async function loadAutoTab() {
+  try {
+    const items = (await api('config')).items;
+    const on = (key, def) => { const i = items.find(x => x.key === key); return i ? String(i.override || i.default).trim() === 'true' : def; };
+    autoTab = {web: on('web.auto.tab', true), forms: on('forms.auto.tab', false)};
+  } catch (e) { /* keep the defaults */ }
+}
+const WEB_TYPING = /^\s*(?:(?:Given|When|Then|And|But)\s+)?the user enters "[^"]*" in the "[^"]*" field\s*$/;
+const FORMS_TYPING = /^\s*(?:(?:Given|When|Then|And|But)\s+)?in Forms the user enters "[^"]*" in the "[^"]*" field of "[^"]*"\s*$/;
+function tabMark(t) {
+  const forms = FORMS_TYPING.test(t);
+  if (!forms && !WEB_TYPING.test(t)) return '';
+  const on = forms ? autoTab.forms : autoTab.web;
+  const tip = on ? 'Presses Tab after typing, so dependent fields fill in. Do not add a Tab step: it would move two fields.'
+    : 'Auto Tab is off (' + (forms ? 'forms' : 'web') + '.auto.tab). If the field needs a Tab, add the step: ' + (forms ? 'in Forms ' : '') + 'the user presses "Tab"';
+  return ' <span class="tag" style="cursor:help;white-space:nowrap' + (on ? '' : ';opacity:.6') + '" title="' + esc(tip) + '">&#x21E5; ' + (on ? 'auto Tab' : 'no auto Tab') + '</span>';
+}
+// Notice for typing steps that no Tab follows while auto Tab is off (same rule as core/TabSteps).
+const TAB_STEP = /^\s*(?:(?:Given|When|Then|And|But)\s+)?(?:in Forms )?the user presses "(?:Shift\+)?Tab"\s*$/;
+function tabWarning(steps) {
+  const missing = steps.filter((s, i) => ((!autoTab.web && WEB_TYPING.test(s.text)) || (!autoTab.forms && FORMS_TYPING.test(s.text)))
+    && !(i + 1 < steps.length && TAB_STEP.test(steps[i + 1].text))).map(s => s.n);
+  return missing.length ? '<div style="margin:0 0 8px;padding:8px 10px;border-left:3px solid var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent)">'
+    + '<b>Tab steps may be needed.</b> Auto Tab is off and no Tab step follows step ' + missing.join(', ')
+    + '. Where the field needs one, add after it: <code>the user presses "Tab"</code> (Forms: <code>in Forms the user presses "Tab"</code>).</div>' : '';
+}
 async function showSteps(slug) {
   const j = await api('record/steps?slug=' + encodeURIComponent(slug));
   stepsSlug = slug; stepFrom = 0; stepTo = 0; selNode = null;
+  await loadAutoTab();
   $('stepsTitle').textContent = 'Steps: ' + slug;
   $('stepList').innerHTML = '<table>' + j.steps.map(st => '<tr class="step" data-n="' + st.n + '" onclick="pickStep(' + st.n + ')" style="cursor:pointer"><td>' + st.n + '</td><td>'
     + (st.shot ? '<a href="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.shot) + '" target="_blank"><img loading="lazy" style="border:1px solid var(--line2);border-radius:6px" src="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.shot) + '"></a>' : '<span class="hint">no screenshot</span>')
     + (st.before ? '<div class="hint">Before the click:</div><a href="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.before) + '" target="_blank"><img loading="lazy" style="border:1px solid var(--line2);border-radius:6px" src="/api/record/shot?slug=' + encodeURIComponent(slug) + '&file=' + encodeURIComponent(st.before) + '"></a>' : '')
-    + '</td><td>' + esc(st.text) + (st.launcher ? ' <span class="tag">Java prompt</span>' : st.forms ? ' <span class="tag">Forms</span>' : '') + '</td></tr>').join('') + '</table>';
+    + '</td><td>' + esc(st.text) + tabMark(st.text) + (st.launcher ? ' <span class="tag">Java prompt</span>' : st.forms ? ' <span class="tag">Forms</span>' : '') + '</td></tr>').join('') + '</table>';
+  $('stepList').insertAdjacentHTML('afterbegin', tabWarning(j.steps));
   $('stepVars').innerHTML = (j.captured.length || j.used.length)
     ? '<b>Captured values</b> ' + (j.captured.length ? j.captured.map(v => '<span class="var">{' + esc(v) + '}</span>').join(' ') : '<span class="hint">none</span>') +
       (j.used.length ? ' &nbsp; <b>Used</b> ' + j.used.map(v => { const mine = j.captured.includes(v); return '<span class="var"' + (mine ? '' : ' title="not captured in this recording: it must come from an earlier recording or scenario"') + '>{' + esc(v) + '}' + (mine ? '' : ' *') + '</span>'; }).join(' ') : '')
@@ -2375,7 +2551,7 @@ $('themeBtn').onclick = () => setTheme({system: 'light', light: 'dark', dark: 's
 applyTheme();
 $('passToggle').onclick = () => { const p = $('sPass'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('passToggle').textContent = show ? 'Hide' : 'Show'; };
 document.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $('newStepDlg').open) return;
   const tag = (e.target.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'select' || tag === 'textarea') { if (e.key === 'Escape') e.target.blur(); return; }
   const tabs = [...document.querySelectorAll('#tabs button[data-tab]')].filter(x => x.style.display !== 'none');
   if (/^[1-9]$/.test(e.key) && tabs[+e.key - 1]) tabs[+e.key - 1].click();

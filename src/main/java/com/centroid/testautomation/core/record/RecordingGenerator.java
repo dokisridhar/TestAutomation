@@ -271,7 +271,8 @@ public final class RecordingGenerator {
     /** A Forms label without the tooltip, "List Values" and "ALT x" noise the agent adds; replay matches either form. */
     private static Action tidy(Action a) {
         if (!a.isForms() || a.label() == null || a.label().isBlank() || a.type() == Action.Type.SCROLL
-                || a.type() == Action.Type.POINTER || a.type() == Action.Type.MENU || a.type() == Action.Type.LOGIC) {
+                || a.type() == Action.Type.POINTER || a.type() == Action.Type.MENU || a.type() == Action.Type.LOGIC
+                || a.type() == Action.Type.GRID) {
             return a;
         }
         String clean = com.centroid.testautomation.core.forms.FormsSnapshot.baseLabel(a.label());
@@ -300,6 +301,14 @@ public final class RecordingGenerator {
                     : "in Forms the user presses " + NameUtil.gherkin(keyWording(a.value()));
             case OPEN_FORMS -> "the Oracle Forms window should be open";
             case LOGIC -> a.value();
+            case GRID -> switch (a.label()) {
+                case GridSteps.ALL -> "in Forms the user selects all lines of " + NameUtil.gherkin(a.window());
+                case GridSteps.TICK -> "in Forms the user ticks line " + a.value() + " of " + NameUtil.gherkin(a.window());
+                case GridSteps.UNTICK -> "in Forms the user unticks line " + a.value() + " of " + NameUtil.gherkin(a.window());
+                case GridSteps.NEW -> "in Forms the user starts a new record from the " + NameUtil.gherkin(a.value())
+                        + " field of " + NameUtil.gherkin(a.window());
+                default -> "in Forms the user has entered the last line";
+            };
             case CAPTURE -> (a.isForms() ? "in Forms " : "") + "the user captures the "
                     + (a.label().isBlank() ? "focused" : NameUtil.gherkin(a.label())) + " field"
                     + (a.isForms() ? " of " + NameUtil.gherkin(a.window()) : "") + " as " + NameUtil.gherkin(a.value());

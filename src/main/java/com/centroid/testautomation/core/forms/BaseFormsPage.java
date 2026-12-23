@@ -422,6 +422,10 @@ public abstract class BaseFormsPage {
         awaitSettled(window, label);
         typeSettledValue(window, label, value);
         verifyTyped(window, label, value);
+        if (config.getBoolean("forms.auto.tab", false)) {
+            KeyNames.Parsed tab = KeyNames.parse("Tab");
+            sikuli.sendShortcut(null, tab.key(), tab.modifier());
+        }
     }
 
     /**

@@ -3,6 +3,8 @@ package com.centroid.testautomation.runners;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.centroid.testautomation.core.TabSteps;
+import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.report.FailureExplainer;
 
 import org.slf4j.LoggerFactory;
@@ -41,6 +43,7 @@ public class StepProgressPlugin implements ConcurrentEventListener {
             finished = 0;
             failureReason = "";
             steps = list;
+            warnAboutMissingTabs(list);
         });
         publisher.registerHandlerFor(TestStepFinished.class, e -> {
             if (e.getTestStep() instanceof PickleStepTestStep) {
@@ -52,6 +55,17 @@ public class StepProgressPlugin implements ConcurrentEventListener {
                 LoggerFactory.getLogger(StepProgressPlugin.class).error("FAILURE REASON: {}", failureReason);
             }
         });
+    }
+
+    private static void warnAboutMissingTabs(List<String> list) {
+        ConfigManager config = ConfigManager.getInstance();
+        List<Integer> missing = TabSteps.missing(list, config.getBoolean("web.auto.tab", true),
+                config.getBoolean("forms.auto.tab", false));
+        if (!missing.isEmpty()) {
+            LoggerFactory.getLogger(StepProgressPlugin.class).warn("Auto Tab is off and no Tab step follows the typing "
+                    + "in step(s) {}. If such a field needs a Tab, add the step after it: the user presses \"Tab\" "
+                    + "(Forms: in Forms the user presses \"Tab\").", missing);
+        }
     }
 
     /** Label of the step about to run, e.g. {@code Step 3/9: When the user logs in}; empty outside a scenario. */

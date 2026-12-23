@@ -58,6 +58,8 @@ public class Hooks {
         LOG.info("=== START '{}' {} [{}:{}] env={}", scenario.getName(), scenario.getSourceTagNames(),
                 scenario.getUri(), scenario.getLine(),
                 config.environmentName().isEmpty() ? "default" : config.environmentName());
+        LOG.info("Auto Tab after typing: web={}, forms={}", config.getBoolean("web.auto.tab", true),
+                config.getBoolean("forms.auto.tab", false));
         com.centroid.testautomation.core.RunStopSignal.check(); // Stop was pressed: end every remaining scenario at once
         cleanupBeforeScenario(scenario);
         FormsLaunchMode.reset();

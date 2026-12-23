@@ -42,8 +42,13 @@ public final class FormsRecorder {
                 if ("CHAR".equals(c[1]) && SecretLabels.looksSecret(label)) {
                     value = "*";
                 }
+                String grid = c.length > 10 ? c[10] : ""; // row of a multi-record block; an older agent sends none
+                String locator = diagnostics(c);
+                if (!grid.isBlank()) {
+                    locator += (locator.isEmpty() ? "" : ";") + grid;
+                }
                 out.add(new RecordedEvent(Long.parseLong(c[0]), RecordedEvent.FORMS, c[1], c[3], c[2], label, value,
-                        diagnostics(c)));
+                        locator));
             } catch (NumberFormatException e) {
                 LOG.debug("Skipped a Forms recording line with a bad timestamp");
             }

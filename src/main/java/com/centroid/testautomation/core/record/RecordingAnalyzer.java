@@ -81,7 +81,7 @@ public final class RecordingAnalyzer {
                 case "DRAG" -> out.add(new Step(new Action(Action.Type.POINTER, e.source(), e.window(), "drag", e.value(), e.locator(), false), i, i));
                 case "CLICK" -> {
                     if (RecordedEvent.FORMS.equals(e.source()) && ("double".equals(e.value()) || "right".equals(e.value()))
-                            && e.locator().contains(";x:")) {
+                            && e.locator().contains(";x:") && !GridSteps.isLineBox(e.kind(), e.label())) {
                         // the first press of a double click was already recorded as a single click: replace it
                         if ("double".equals(e.value()) && !out.isEmpty() && lastClickTs != null && e.ts() - lastClickTs < 800) {
                             Action prev = out.get(out.size() - 1).action();
@@ -116,7 +116,8 @@ public final class RecordingAnalyzer {
                         continue;
                     }
                     Action click = new Action(Action.Type.SELECT, e.source(), e.window(), e.label(), "", e.locator(), false);
-                    boolean repeat = lastClick != null && lastClick.equals(click) && lastClickTs != null
+                    // one click on a line's box can be reported twice with a different state: the first report counts
+                    boolean repeat = lastClick != null && (lastClick.equals(click) || GridSteps.sameBox(lastClick, click)) && lastClickTs != null
                             && e.ts() - lastClickTs < DOUBLE_CLICK_MS;
                     if (!repeat) {
                         out.add(new Step(click, i, i));
@@ -130,7 +131,7 @@ public final class RecordingAnalyzer {
         if (typing != null) {
             out.add(new Step(enter(typing, typed.toString()), typingFirst, typingLast));
         }
-        return collapseClearField(out);
+        return GridSteps.apply(collapseClearField(out), events.size());
     }
 
     /**

@@ -13,13 +13,23 @@ When you hit one, stop and report it. Say what is blocked, the evidence, and the
 
 Do not raise or enforce anything else: style, conventions, process, naming, documentation, or checklists. Use your own judgment for the rest.
 
+## Standing rule: recording, step phrases and playback stay in sync
+
+Every feature that works through the Forms agent must be done on all of these in the same change:
+
+1. **Recording.** The agent reports what is needed (`FormsAgent`), and `FormsRecorder`, `RecordingAnalyzer` and `RecordingGenerator` write the step the user meant, not a raw click that cannot be replayed.
+2. **Cucumber phrase.** A step definition for exactly the wording the generator writes.
+3. **Playback.** Both the feature run (step definition) and the step-by-step replay (`PrefixReplayer`) do it; `Rerecord.describe` names it.
+4. **Sample.** An entry in `SAMPLES` in `src/main/resources/ui/index.html` for every phrase (self-test and diagnostic steps excepted).
+5. **Tests.** Recorded events to step text, and every phrase has a sample (`StepSyncTest`).
+
 ## Previous rules
 
 The earlier rules, roles, skills and Definition of Done are archived in `docs/AGENTS.legacy.md`. They are **not in force**. Ignore them unless the user asks you to restore them.
 
 ## Status
 
-This file will be rebuilt later. Until then, the section above is the only instruction.
+This file will be rebuilt later. Until then, "Current instruction" and the standing rules are the only instructions.
 
 ## TODO
 

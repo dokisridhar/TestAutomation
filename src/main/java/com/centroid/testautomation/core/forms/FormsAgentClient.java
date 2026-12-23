@@ -42,15 +42,16 @@ import com.sun.tools.attach.VirtualMachine;
 import com.sun.tools.attach.VirtualMachineDescriptor;
 
 /**
- * Reads the live Oracle Forms UI through a small read-only agent injected into the Forms client JVM.
+ * Reads, and where allowed acts on, the live Oracle Forms UI through a small agent injected into the Forms client JVM.
  *
  * <p>Controlled by {@code forms.agent.enabled}. When disabled, or whenever the agent cannot be attached
- * (Forms not running, attach refused, agent not built), {@link #snapshot()} returns empty and the Forms page
- * objects fall back to their image/OCR behaviour - the agent only ever improves reliability, it is never required.
+ * (Forms not running, attach refused, agent not built), {@link #snapshot()} returns empty. Only steps with their own
+ * image anchor or OCR path, and OS key presses, still work then: steps that find a field, button or position through
+ * the agent fail.
  *
  * <p>How it works: the agent class (compiled from {@code src/agent/java} as Java 8 bytecode) is packaged into a
  * jar under {@code forms.agent.work.dir}, loaded into the Forms JVM through the JDK Attach API, and queried over a
- * loopback socket protected by a random per-session token. It never clicks or types.
+ * loopback socket protected by a random per-session token. It clicks and types only as {@code forms.agent.act.*} allows.
  *
  * <p>Requirements: the test JVM must be a JDK (module {@code jdk.attach}), run as the same OS user - and on
  * Windows the same elevation level - as the Forms client.
@@ -101,12 +102,13 @@ public final class FormsAgentClient {
             AgentErrorAdvisor.flagsFor(reply).ifPresent(flags -> {
                 if (Learned.learn(Learned.CAT_JVM, "forms.jvm.flags", flags, State.HEURISTIC)) {
                     LOG.warn("Forms agent could not read the UI (Java module access). Learned JVM flags '{}' for the next "
-                            + "Forms launch; the image/OCR path is used meanwhile.", flags);
+                            + "Forms launch. Until then, steps that find their target through the agent can fail.", flags);
                 }
             });
             return Optional.of(ComponentMapper.resolve(FormsSnapshot.parse(reply)));
         } catch (IOException | RuntimeException e) {
-            LOG.warn("Forms agent snapshot failed ({}); falling back to image/OCR. Set forms.agent.enabled=false to silence.",
+            LOG.warn("Forms agent snapshot failed ({}). Steps that find their target through the agent will fail; "
+                            + "there is no image/OCR fallback for them.",
                     e.toString());
             LOG.debug("Forms agent failure details", e);
             connection = null;
@@ -379,8 +381,8 @@ public final class FormsAgentClient {
             failedPid = pid;
             failedAt = Instant.now();
             connection = null;
-            LOG.warn("Could not attach the Forms agent to JVM {} ({}). Falling back to image/OCR; "
-                    + "set forms.agent.enabled=false to disable the agent. Hint: run the tests with a JDK (not a JRE), "
+            LOG.warn("Could not attach the Forms agent to JVM {} ({}). Steps that find their target through the agent "
+                    + "(named fields and buttons, positions) will fail; there is no image/OCR fallback for them. Hint: run the tests with a JDK (not a JRE), "
                     + "as the same user (and elevation level on Windows) as the Forms client.", pid, e.toString());
             LOG.debug("Forms agent attach failure details", e);
             return Optional.empty();

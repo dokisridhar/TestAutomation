@@ -42,6 +42,7 @@ Feature: create_new_pr_and_po_flow
     And in Forms the user enters "{requisition_number}" in the "Requisition" field of "Find Requisition Lines"
     And in Forms the user presses "Tab"
     And in Forms the user selects "Find" in "AutoCreate Documents"
+    And in Forms the user selects all lines of "AutoCreate Documents"
     And in Forms the user selects "Automatic" in "AutoCreate Documents"
     And in Forms the user selects "Create" in "AutoCreate Documents"
     And in Forms the user captures the "Purchase Order Number" field of "AutoCreate to Purchase Orders" as "po_number"

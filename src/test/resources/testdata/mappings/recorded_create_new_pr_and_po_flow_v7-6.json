@@ -1,11 +1,14 @@
 {
-  "responsibility" : "",
   "fields" : {
     "Item | Requisitions - [New]" : "Item",
     "Quantity Required | Requisitions - [New]" : "Quantity",
     "Supplier | Requisitions - [New]" : "Supplier",
     "Site | Requisitions - [New]" : "Supplier Site"
   },
+  "group" : "Group",
+  "responsibility" : "",
   "function" : "",
-  "group" : "Group"
+  "from" : 8,
+  "to" : 22,
+  "auto" : { }
 }

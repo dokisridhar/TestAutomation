@@ -38,6 +38,7 @@ public record PageMessage(String severity, String code, String text) {
     /** Reads the current page; empty when no message is showing. */
     public static Optional<PageMessage> read() {
         try {
+            PageSettle.await(DriverManager.getPage());
             Object text = DriverManager.getPage().evaluate("() => document.body ? document.body.innerText : ''");
             return parse(text == null ? "" : text.toString());
         } catch (RuntimeException e) {

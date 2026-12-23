@@ -237,7 +237,8 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
     /** Clicks the Home Page "Logout" link and waits for the login page. Safe to call when already logged out. */
     public void logout() {
         String logout = css(config.get("oaf.logout.selector",
-                "a[href*='OALogout'], a[href*='logout' i], a[title='Logout'], a#Logout"));
+                // the Redwood header shows Logout as an icon link to jtfalout.jsp, with hidden menu copies before it
+                "a[href*='jtfalout']:visible, a[href*='OALogout'], a[href*='logout' i], a[title='Logout'], a#Logout"));
         if (isDisplayed(logout, Duration.ofSeconds(config.getInt("oaf.logout.wait.seconds", 5)))) {
             click(logout, "Logout");
         } else {

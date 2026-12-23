@@ -292,6 +292,7 @@ public final class DriverManager {
             context.setDefaultTimeout(timeoutMillis(config));
             context.setDefaultNavigationTimeout(config.getInt("web.pageload.timeout.seconds", 60) * 1000.0);
             registerDownloadHandler(context);
+            PageSettle.track(context);
             Page page = firstOpenPage(context).orElseGet(context::newPage);
             LOG.info("Attached to the already-open {} on {}", config.get("browser", "chrome"), address);
             return new Session(playwright, browser, context, page, true);
@@ -385,6 +386,7 @@ public final class DriverManager {
             context.setDefaultTimeout(timeoutMillis(config));
             context.setDefaultNavigationTimeout(config.getInt("web.pageload.timeout.seconds", 60) * 1000.0);
             registerDownloadHandler(context);
+            PageSettle.track(context);
             Page page = firstOpenPage(context).orElseGet(context::newPage);
             LOG.info("Started {} via Playwright (headless={}, acceptInsecureCerts={}) with downloads -> {}",
                     browser, headless, acceptInsecureCerts, downloads);

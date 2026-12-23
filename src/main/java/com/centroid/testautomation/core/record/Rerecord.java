@@ -129,14 +129,21 @@ public final class Rerecord {
             case PRESS -> "Press";
             case OPEN_FORMS -> "Wait for the Forms window (Java prompts accepted)";
             case LOGIC -> a.value();
+            case GRID -> switch (a.label()) {
+                case GridSteps.ALL -> "Select all lines";
+                case GridSteps.TICK -> "Tick line " + a.value();
+                case GridSteps.UNTICK -> "Untick line " + a.value();
+                case GridSteps.NEW -> "Start a new line at " + a.value();
+                default -> "Last line entered";
+            };
             case CAPTURE -> "Capture " + (a.label().isBlank() ? "the focused field" : "the " + a.label() + " field") + " as {" + a.value() + "}";
             case MENU -> "Choose Forms menu " + a.label() + " (key or menu clicks, chosen by OS)";
             case UNMATCHED -> "Click an unnamed Forms control by position";
             case SCROLL -> "Scroll the Forms grid";
             case POINTER -> "Double-click, right-click or drag in Forms by position";
         };
-        String target = a.type() == Action.Type.LOGIN || a.type() == Action.Type.CAPTURE || a.type() == Action.Type.LOGIC ? "" : !a.label().isBlank() ? a.label() : "";
-        String value = a.type() == Action.Type.LOGIN || a.type() == Action.Type.CAPTURE || a.type() == Action.Type.LOGIC ? "" : a.secret() ? "(secret)" : a.value();
+        String target = a.type() == Action.Type.GRID || a.type() == Action.Type.LOGIN || a.type() == Action.Type.CAPTURE || a.type() == Action.Type.LOGIC ? "" : !a.label().isBlank() ? a.label() : "";
+        String value = a.type() == Action.Type.GRID || a.type() == Action.Type.LOGIN || a.type() == Action.Type.CAPTURE || a.type() == Action.Type.LOGIC ? "" : a.secret() ? "(secret)" : a.value();
         return (what + " " + target + (value.isBlank() ? "" : " = " + value)).trim()
                 + (a.window().isBlank() ? "" : "   [" + a.window() + "]");
     }

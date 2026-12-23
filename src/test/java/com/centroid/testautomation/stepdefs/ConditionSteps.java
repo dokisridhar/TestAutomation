@@ -1,12 +1,17 @@
 package com.centroid.testautomation.stepdefs;
 
 import com.centroid.testautomation.core.CapturedValues;
+import com.centroid.testautomation.core.WaitTimeoutException;
+import com.centroid.testautomation.core.Waits;
+import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.forms.FormsStatusBar;
 import com.centroid.testautomation.core.forms.ItemGuard;
 import com.centroid.testautomation.core.forms.StatusBarMessage;
 import com.centroid.testautomation.core.web.DriverManager;
 import com.centroid.testautomation.core.web.PageMessage;
+import com.centroid.testautomation.core.web.PageSettle;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import io.cucumber.java.en.Then;
@@ -70,9 +75,17 @@ public class ConditionSteps {
             return;
         }
         String want = CapturedValues.resolve(expected);
-        Object text = DriverManager.getPage().evaluate("() => document.body ? document.body.innerText : ''");
-        if (text == null || !text.toString().toLowerCase().contains(want.toLowerCase())) {
-            throw new AssertionError("The page should show '" + want + "' but it does not");
+        // Polls: a click returns before a slow JSP page has drawn, so one look right after it can see a blank page.
+        Duration limit = Duration.ofSeconds(ConfigManager.getInstance().getInt("web.timeout.seconds", 15) * 2L);
+        PageSettle.await(DriverManager.getPage());
+        try {
+            Waits.until("the page to show '" + want + "'", limit, Duration.ofMillis(500), () -> {
+                Object text = DriverManager.getPage().evaluate("() => document.body ? document.body.innerText : ''");
+                return text != null && text.toString().toLowerCase().contains(want.toLowerCase());
+            });
+        } catch (WaitTimeoutException e) {
+            throw new AssertionError("The page should show '" + want + "' but it does not (waited "
+                    + limit.toSeconds() + " seconds)");
         }
     }
 

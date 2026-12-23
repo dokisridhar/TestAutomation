@@ -58,6 +58,12 @@ public abstract class BaseWebPage {
     protected void open(String url) {
         log.info("Opening {}", url);
         page().navigate(url);
+        settle();
+    }
+
+    /** Waits for a load, refresh or partial refresh to finish; before every read and around every action. */
+    protected void settle() {
+        PageSettle.await(page());
     }
 
     private Locator first(String selector) {
@@ -181,7 +187,13 @@ public abstract class BaseWebPage {
      * if it never shows, stops the run with {@link #targetNotFound}.
      */
     protected String firstVisibleOrFail(List<String> candidates, String label) {
+        return firstVisibleOrFail(candidates, label, () -> targetNotFound(label));
+    }
+
+    /** As above, with the caller's own failure, for a target that is not a link or responsibility. */
+    protected String firstVisibleOrFail(List<String> candidates, String label, Supplier<RuntimeException> notFound) {
         int tried = 0;
+        settle();
         for (String selector : candidates) {
             tried++;
             if (isDisplayed(selector, Duration.ofSeconds(2))) {
@@ -196,12 +208,13 @@ public abstract class BaseWebPage {
             waitVisible(candidates.get(0));
             return candidates.get(0);
         } catch (TimeoutError e) {
-            throw targetNotFound(label);
+            throw notFound.get();
         }
     }
 
     /** Waits until the first match is visible. @throws TimeoutError when it never is */
     protected Locator waitVisible(String selector) {
+        settle();
         Locator locator = first(selector);
         waitVisibleStoppable(locator, timeout);
         return locator;
@@ -254,6 +267,7 @@ public abstract class BaseWebPage {
         auditWithHighlight(element, "click " + description);
         log.info("Web click: {}", description);
         element.click(new Locator.ClickOptions().setTimeout((double) timeout.toMillis()));
+        settle();
     }
 
     protected void type(String selector, String text, String description) {
@@ -261,6 +275,19 @@ public abstract class BaseWebPage {
         auditWithHighlight(element, "type " + description);
         log.info("Web type into {}: '{}'", description, SecretMasker.mask(text));
         element.fill(text);
+        // Tab out as a person does: EBS validates a field, and fills the ones that depend on it, only when it is left.
+        if (config.getBoolean("web.auto.tab", true)) {
+            element.press("Tab");
+        }
+        settle();
+    }
+
+    /** Presses a key ({@code Tab}, {@code Enter}, {@code Shift+Tab}) on whatever has the focus. */
+    public void press(String key) {
+        settle();
+        log.info("Web key: {}", key);
+        page().keyboard().press(key);
+        settle();
     }
 
     /** Types a secret without logging it or taking an audit screenshot. */
@@ -271,6 +298,7 @@ public abstract class BaseWebPage {
             log.info("Web type into {}: <secret>", description);
             element.fill(secret);
         }
+        settle();
     }
 
     /** Picks the option whose visible text is {@code visibleText} in a {@code <select>}. */
@@ -278,6 +306,7 @@ public abstract class BaseWebPage {
         Locator element = waitVisible(selector);
         AuditScreenshotManager.beforeWebAction("choose " + description);
         element.selectOption(new SelectOption().setLabel(visibleText));
+        settle();
     }
 
     protected List<Locator> findAll(String selector) {
@@ -303,12 +332,25 @@ public abstract class BaseWebPage {
             candidates.addAll(labelLocators(label));
         }
         candidates.addAll(recordedLocators);
+        // The last label locator ("whatever follows the label") can pick a neighbouring field, so the value that is
+        // visibly beside the label is tried before it.
+        int exact = focused ? 0 : 2;
         String shown = focused ? "the focused field" : "'" + label + "'";
+        settle();
         AuditScreenshotManager.beforeWebAction("capture " + shown);
         String value;
         try {
             value = Waits.until("a value in " + shown, timeout.multipliedBy(2), Duration.ofMillis(500),
-                    () -> focused ? readFocusedValue() : readFirstValue(candidates)).strip();
+                    () -> {
+                        if (focused) {
+                            return readFocusedValue();
+                        }
+                        String found = readFirstValue(candidates.subList(0, exact));
+                        if (found == null) {
+                            found = readBeside(page(), label);
+                        }
+                        return found != null ? found : readFirstValue(candidates.subList(exact, candidates.size()));
+                    }).strip();
         } catch (WaitTimeoutException e) {
             throw new IllegalStateException("Could not capture '" + label + "' as '" + name + "': the field was not found "
                     + "on the page or stayed empty. Tried " + candidates.size() + " locators. Page: " + page().title(), e);
@@ -336,6 +378,51 @@ public abstract class BaseWebPage {
         }
         return "concat('" + text.replace("'", "', \"'\", '") + "')";
     }
+
+    /**
+     * The value shown just right of {@code label} on the same line, or {@code null}. Works from what is on screen, so
+     * it does not matter which tags OAF uses for a read-only "Label: value" pair, or whether the label holds a colon,
+     * a required-field star or non-breaking spaces.
+     */
+    static String readBeside(Page page, String label) {
+        Object v = page.evaluate(BESIDE_SCRIPT, label);
+        return v == null || v.toString().isBlank() ? null : v.toString();
+    }
+
+    private static final String BESIDE_SCRIPT = """
+            label => {
+              const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+              const bare = s => clean(s).replace(/^\\*\\s*/, '').replace(/\\s*:$/, '');
+              const want = bare(label);
+              const shown = e => e.checkVisibility ? e.checkVisibility({visibilityProperty: true}) : true;
+              const box = n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+              const texts = [];
+              const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                const e = n.parentElement;
+                if (!clean(n.data) || e.closest('script,style,select,textarea') || !shown(e)) continue;
+                const r = box(n);
+                if (r.width > 0) texts.push({ node: n, el: e, text: clean(n.data), r: r });
+              }
+              const fields = [...document.querySelectorAll('input:not([type=hidden]),select,textarea')]
+                  .filter(shown).map(e => ({ el: e, field: true, r: e.getBoundingClientRect() }));
+              for (const t of texts) {
+                if (bare(t.text) !== want) continue;
+                const line = (t.r.top + t.r.bottom) / 2;
+                const next = texts.concat(fields)
+                    .filter(c => c !== t && c.r.top < line && c.r.bottom > line
+                        && c.r.left >= t.r.right - 2 && c.r.left - t.r.right < 150
+                        && (c.field || c.text !== ':'))
+                    .sort((a, b) => a.r.left - b.r.left)[0];
+                if (!next) continue;
+                if (!next.field) return next.text;
+                const value = next.el.tagName === 'SELECT'
+                    ? (next.el.selectedOptions[0] || {}).text : next.el.value;
+                if (clean(value)) return value;
+              }
+              return null;
+            }
+            """;
 
     /** Value of the field that has the keyboard focus (the highlighted field), or {@code null} when it has none or is empty. */
     private String readFocusedValue() {
