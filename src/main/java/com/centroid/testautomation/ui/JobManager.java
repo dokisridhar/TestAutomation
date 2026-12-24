@@ -33,7 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Runs at most one job at a time (AGENTS.md rule 9: one desktop, one keyboard). A job is a test run, the client
+ * Runs at most one job at a time (one desktop, one keyboard). A job is a test run, the client
  * discovery probe, or a recording session. Everything the GUI shows comes from {@link #status()} and {@link #log}.
  */
 public final class JobManager {

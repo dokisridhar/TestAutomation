@@ -38,8 +38,8 @@ public class FormsErrorDetector extends BaseFormsPage {
             Optional<Match> dialog = findIn(area, anchor, 0);
             if (dialog.isPresent()) {
                 Region messageArea = dialog.get().grow(config.getInt("forms.error.dialog.search.grow", 250))
-                        .intersection(sikuli.screen());
-                String text = sikuli.readText(messageArea);
+                        .intersection(oculix.screen());
+                String text = oculix.readText(messageArea);
                 AuditScreenshotManager.captureDesktop()
                         .ifPresent(png -> AuditScreenshotManager.attach("Forms error dialog", png));
                 throw new FormsApplicationErrorException("Oracle Forms error dialog detected (" + anchor + ")"

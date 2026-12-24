@@ -1,7 +1,7 @@
 package com.centroid.testautomation.core.report;
 
 import com.centroid.testautomation.core.config.ConfigManager;
-import com.centroid.testautomation.core.forms.SikuliManager;
+import com.centroid.testautomation.core.forms.OculixManager;
 import com.centroid.testautomation.core.web.DriverManager;
 import com.centroid.testautomation.core.ScenarioContext;
 
@@ -101,7 +101,7 @@ public final class AuditScreenshotManager {
             return;
         }
         Optional<byte[]> png;
-        if (SikuliManager.isInitialized()) {
+        if (OculixManager.isInitialized()) {
             png = captureDesktop();
         } else {
             png = captureWeb();
@@ -113,7 +113,7 @@ public final class AuditScreenshotManager {
     public static void onFailure() {
         captureWebUnchecked().ifPresent(png -> record("FAILURE browser", png));
         ConfigManager config = ConfigManager.getInstance();
-        boolean desktopRelevant = SikuliManager.isInitialized() || !config.getBoolean("browser.headless", false);
+        boolean desktopRelevant = OculixManager.isInitialized() || !config.getBoolean("browser.headless", false);
         if (desktopRelevant && config.getBoolean("audit.desktop.on.failure", true)) {
             captureDesktopUnchecked().ifPresent(png -> record("FAILURE desktop", png));
         }
@@ -156,7 +156,7 @@ public final class AuditScreenshotManager {
             return Optional.empty();
         }
         try {
-            BufferedImage image = SikuliManager.getInstance().captureScreen();
+            BufferedImage image = OculixManager.getInstance().captureScreen();
             if (bounds != null) {
                 highlight(image, bounds);
             }

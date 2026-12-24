@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds ~/Applications/Forms Launcher Router.app (macOS). Afterwards set it as the handler for jnlps links:
 #   Firefox: Settings > Applications > jnlps > Use other... > this app
-#   Chrome / system default: see scripts/forms/forms-launcher-router/README.md
+#   Chrome / system default: see README.md, Troubleshooting
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$HOME/Applications/Forms Launcher Router.app"

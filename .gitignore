@@ -30,7 +30,7 @@ out/
 Thumbs.db
 desktop.ini
 
-# SikuliX runtime artefacts
+# OculiX runtime artefacts (it still uses the "Sikulix" folder name)
 SikulixLibs/
 *.log
 

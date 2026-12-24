@@ -3,7 +3,7 @@ package com.centroid.testautomation.core.record;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Decides whether a field name suggests a secret. What is typed there is never recorded (AGENTS.md rule 8). */
+/** Decides whether a field name suggests a secret. What is typed there is never recorded. */
 public final class SecretLabels {
 
     /** Same expression as the browser script and the Forms agent use. */

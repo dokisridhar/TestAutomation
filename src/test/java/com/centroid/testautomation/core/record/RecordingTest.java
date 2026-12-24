@@ -377,7 +377,7 @@ public class RecordingTest {
     }
 
     @Test
-    public void keyNamesMapToSikuliKeysAndModifiers() {
+    public void keyNamesMapToOculixKeysAndModifiers() {
         assertEquals(new KeyNames.Parsed("s", "CTRL"), KeyNames.parse("Ctrl+S"));
         assertEquals(new KeyNames.Parsed("TAB", "SHIFT"), KeyNames.parse("Shift+Tab"));
         assertEquals(new KeyNames.Parsed("F11", ""), KeyNames.parse("F11"));

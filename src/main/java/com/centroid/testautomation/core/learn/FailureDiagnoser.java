@@ -8,7 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Rule-based healing analysis (AGENTS.md rule 15): puts a failure into a business-meaningful category and says what
+ * Rule-based healing analysis: puts a failure into a business-meaningful category and says what
  * to do about it. Only {@link Category#LOCATOR_DRIFT} and {@link Category#ENVIRONMENT} findings may be auto-healed,
  * because they change how an element is found or when a step is retried, never what is asserted.
  */

@@ -45,10 +45,10 @@ public class FormsNavigatorPage extends BaseFormsPage {
      * Forms error dialogs, then bounds the page's active region to the Forms window.
      */
     public void waitForFormsLaunch(int timeoutSeconds) {
-        Screen screen = sikuli.screen();
+        Screen screen = oculix.screen();
         // Only the first menu items are compared: later menus differ from form to form.
         Pattern windowAnchor = leadingMenuPattern(FORMS_WINDOW, config.getInt("forms.window.anchor.menu.items", 3));
-        double poll = sikuli.pollInterval().toSeconds();
+        double poll = oculix.pollInterval().toSeconds();
         Instant deadline = Instant.now().plus(Duration.ofSeconds(timeoutSeconds));
 
         while (Instant.now().isBefore(deadline)) {
@@ -65,7 +65,7 @@ public class FormsNavigatorPage extends BaseFormsPage {
                 return;
             }
             // Fallback (agent off or not attached): image anchor.
-            Optional<Match> window = sikuli.find(screen, windowAnchor, poll);
+            Optional<Match> window = oculix.find(screen, windowAnchor, poll);
             if (window.isPresent()) {
                 setActiveRegion(regionFromAnchorToScreenEdge(window.get()));
                 errorDetector.assertNoError(activeRegion());
@@ -94,7 +94,7 @@ public class FormsNavigatorPage extends BaseFormsPage {
         if (!hasActiveRegion()) {
             return false;
         }
-        double poll = sikuli.pollInterval().toSeconds();
+        double poll = oculix.pollInterval().toSeconds();
         Instant deadline = Instant.now().plus(Duration.ofSeconds(formsTimeout()));
         Optional<Match> navigator = Optional.empty();
         Optional<Match> findProfile = Optional.empty();
@@ -106,7 +106,7 @@ public class FormsNavigatorPage extends BaseFormsPage {
             if (navigator.isPresent() || findProfile.isPresent()) {
                 break;
             }
-            securityDialogs.handleIfPresent(sikuli.screen());
+            securityDialogs.handleIfPresent(oculix.screen());
         }
 
         if (navigator.isEmpty() && findProfile.isEmpty()) {
@@ -115,14 +115,14 @@ public class FormsNavigatorPage extends BaseFormsPage {
         }
 
         Match focusTarget = findProfile.orElseGet(navigator::get);
-        sikuli.click(focusTarget, "activate Forms window header");
+        oculix.click(focusTarget, "activate Forms window header");
         errorDetector.assertNoError(activeRegion());
         return findInActive(FORMS_WINDOW, poll).isPresent();
     }
 
     /** True when the "Find System Profile Values" window (Profile &gt; System) is shown. */
     public boolean isFindProfileWindowDisplayed() {
-        return hasActiveRegion() && findInActive(FIND_PROFILE, sikuli.pollInterval().toSeconds()).isPresent();
+        return hasActiveRegion() && findInActive(FIND_PROFILE, oculix.pollInterval().toSeconds()).isPresent();
     }
 
     /**
@@ -133,8 +133,8 @@ public class FormsNavigatorPage extends BaseFormsPage {
         if (!hasActiveRegion() || !hasImage(STATUS_BAR)) {
             return "";
         }
-        return findInActive(STATUS_BAR, sikuli.pollInterval().toSeconds())
-                .map(anchor -> sikuli.readText(anchor.right(450).intersection(activeRegion())))
+        return findInActive(STATUS_BAR, oculix.pollInterval().toSeconds())
+                .map(anchor -> oculix.readText(anchor.right(450).intersection(activeRegion())))
                 .orElse("");
     }
 
@@ -232,9 +232,9 @@ public class FormsNavigatorPage extends BaseFormsPage {
         }
         chooseMenu("File > Switch Responsibility");
         await(() -> !openForms().isEmpty(), "The responsibility list did not open");
-        sikuli.typeIntoFocused(name); // the list opens with its Find field focused
+        oculix.typeIntoFocused(name); // the list opens with its Find field focused
         pauseMillis(300);
-        sikuli.sendShortcut(null, "ENTER", null);
+        oculix.sendShortcut(null, "ENTER", null);
         pauseMillis(1200);
         if (!hasWindow(title)) {
             chooseInList(name);
@@ -265,11 +265,11 @@ public class FormsNavigatorPage extends BaseFormsPage {
         if (!before.isEmpty()) {
             throw new FormsElementNotFoundException("Cannot open '" + name + "' while " + before + " is open. Close it first (F4).");
         }
-        sikuli.sendShortcut(null, "l", "CTRL");
+        oculix.sendShortcut(null, "l", "CTRL");
         await(() -> hasWindow(FUNCTION_LIST), "The function list (Ctrl+L) did not open");
-        sikuli.typeIntoFocused(name); // the list opens with its Find field focused
+        oculix.typeIntoFocused(name); // the list opens with its Find field focused
         pauseMillis(500);
-        sikuli.sendShortcut(null, "ENTER", null);
+        oculix.sendShortcut(null, "ENTER", null);
         pauseMillis(1500);
         if (hasWindow(FUNCTION_LIST)) {
             chooseInList(name);
@@ -300,7 +300,7 @@ public class FormsNavigatorPage extends BaseFormsPage {
                 continue;
             }
             for (int i = selected; i != wanted; i += wanted > i ? 1 : -1) {
-                sikuli.sendShortcut(null, wanted > i ? "DOWN" : "UP", null);
+                oculix.sendShortcut(null, wanted > i ? "DOWN" : "UP", null);
                 pauseMillis(200);
             }
             var ok = agent.snapshot().map(s -> buttonLabel(s, window, "ok")).orElse(null);
@@ -425,16 +425,16 @@ public class FormsNavigatorPage extends BaseFormsPage {
     /** OCR fallback: an alert is on screen when both "Yes" and "No" are read; the alert text tells exit from save. Null = no alert. */
     private Boolean answerAlertByOcr() {
         var area = activeRegion();
-        var yes = sikuli.findTextRegions(area, "Yes");
-        var no = sikuli.findTextRegions(area, "No");
+        var yes = oculix.findTextRegions(area, "Yes");
+        var no = oculix.findTextRegions(area, "No");
         if (yes.isEmpty() || no.isEmpty()) {
             return null;
         }
-        String text = sikuli.readText(area).toLowerCase(java.util.Locale.ROOT);
+        String text = oculix.readText(area).toLowerCase(java.util.Locale.ROOT);
         boolean save = text.contains("save") || text.contains("change") || text.contains("commit");
         boolean exit = text.contains("exit") && !save;
         log.info("Forms alert (OCR) -> {}", exit ? "Yes (exit)" : "No (do not save)");
-        sikuli.click(exit ? yes.get(0) : no.get(0), exit ? "Alert Yes" : "Alert No");
+        oculix.click(exit ? yes.get(0) : no.get(0), exit ? "Alert Yes" : "Alert No");
         return exit;
     }
 

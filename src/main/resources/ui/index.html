@@ -558,7 +558,7 @@
 </section>
 
 <section id="cfgForms">
-  <div class="page-h"><h2>Oracle Forms</h2><p>SikuliX, the Forms launcher, the Forms UI agent, navigation retry limits and window reuse. Only needed for applications that use Oracle Forms.</p></div>
+  <div class="page-h"><h2>Oracle Forms</h2><p>OculiX, the Forms launcher, the Forms UI agent, navigation retry limits and window reuse. Only needed for applications that use Oracle Forms.</p></div>
   <div class="card" id="keyDiff" style="display:none;padding:10px 18px;margin-bottom:14px"></div>
   <div id="cfgFormsList">Loading...</div>
 </section>
@@ -2417,7 +2417,7 @@ function renderConfig() {
   const roots = {general: $('cfgList'), web: $('cfgWebList'), forms: $('cfgFormsList'), report: $('cfgReportList'), ai: $('cfgAiList')};
   Object.values(roots).forEach(r => r.textContent = '');
   const root = roots.general, onCard = ['ai.enabled', 'ai.ollama.url', 'ai.model', 'ai.vision.enabled', 'ai.vision.model', 'ai.provider', 'ai.copilot.model', 'ai.copilot.vision.model'];
-  const catOf = g => /browser/i.test(g) ? 'web' : /healing|vision model/i.test(g) ? 'ai' : /forms|sikuli|navigation|reuse|organizations/i.test(g) ? 'forms' : /audit|reporting/i.test(g) ? 'report' : 'general';
+  const catOf = g => /browser/i.test(g) ? 'web' : /healing|vision model/i.test(g) ? 'ai' : /forms|oculix|navigation|reuse|organizations/i.test(g) ? 'forms' : /audit|reporting/i.test(g) ? 'report' : 'general';
   let group = null, gi = 0, grid = null;
   const nav = $('cfgNav'); nav.textContent = '';
   const shortName = g => { const t = g.replace(/\s*\(.*$/, '').replace(/:.*$/, '').trim(); return t.length > 24 ? t.slice(0, 22).trim() + '…' : t; };

@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory;
 import com.centroid.testautomation.core.learn.LearnedEntry.State;
 
 /**
- * Process-wide access to the learning store, the client profile and the change journal (AGENTS.md rule 12).
+ * Process-wide access to the learning store, the client profile and the change journal.
  * Locations: {@code .ta-profile/} under the working directory (override with {@code -Dta.profile.dir}), journal
  * under {@code target/run/}. Anything learned goes through {@link #learn} so it is journaled and logged.
  */

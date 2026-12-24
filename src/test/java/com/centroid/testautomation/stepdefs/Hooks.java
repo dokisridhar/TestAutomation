@@ -8,7 +8,7 @@ import com.centroid.testautomation.core.forms.FormsSettle;
 import com.centroid.testautomation.core.forms.FormsStatusWarnings;
 import com.centroid.testautomation.core.forms.ItemGuard;
 import com.centroid.testautomation.core.forms.JnlpLauncher;
-import com.centroid.testautomation.core.forms.SikuliManager;
+import com.centroid.testautomation.core.forms.OculixManager;
 import com.centroid.testautomation.core.report.AuditScreenshotManager;
 import com.centroid.testautomation.core.record.RecordingOverlay;
 import com.centroid.testautomation.core.web.DriverManager;
@@ -167,9 +167,9 @@ public class Hooks {
                 if (!reason.isEmpty()) {
                     scenario.log("FAILURE REASON: " + reason);
                 }
-                if (SikuliManager.isInitialized()) {
+                if (OculixManager.isInitialized()) {
                     scenario.log("Desktop failure screenshot: "
-                            + SikuliManager.getInstance().captureFailureScreenshot(scenario.getName()));
+                            + OculixManager.getInstance().captureFailureScreenshot(scenario.getName()));
                 }
                 AuditScreenshotManager.onFailure();
             }

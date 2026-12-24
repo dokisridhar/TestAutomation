@@ -7,7 +7,6 @@ import com.centroid.testautomation.core.forms.FormsSnapshot;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -195,13 +194,7 @@ public final class ScreenScan implements AutoCloseable {
     private static List<Word> ocr(Path image, double scale) {
         List<Word> out = new ArrayList<>();
         try {
-            Process p = new ProcessBuilder("tesseract", image.toAbsolutePath().toString(), "stdout", "--psm", "11", "tsv")
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            String tsv = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!p.waitFor(20, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                return out;
-            }
+            String tsv = com.centroid.testautomation.core.forms.Ocr.tsv(javax.imageio.ImageIO.read(image.toFile()), 11, 20);
             for (String row : tsv.split("\n")) {
                 String[] c = row.split("\t", -1);
                 if (c.length >= 12 && "5".equals(c[0]) && !c[11].isBlank() && c[11].matches(".*[\\p{L}\\p{N}].*")) {
@@ -210,7 +203,7 @@ public final class ScreenScan implements AutoCloseable {
                 }
             }
         } catch (IOException | NumberFormatException e) {
-            LOG.debug("Screen prompts were not read (is Tesseract on PATH?): {}", e.getMessage());
+            LOG.debug("Screen prompts were not read: {}", e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

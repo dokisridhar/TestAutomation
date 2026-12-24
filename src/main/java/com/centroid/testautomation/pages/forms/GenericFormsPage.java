@@ -43,7 +43,7 @@ public class GenericFormsPage extends BaseFormsPage implements RecordedFormsFlow
         focus(window, label);
         SecretMasker.register(secret);
         try (AuditScreenshotManager.Suppression ignored = AuditScreenshotManager.suppress()) {
-            sikuli.typeIntoFocused(secret);
+            oculix.typeIntoFocused(secret);
         }
     }
 
@@ -83,7 +83,7 @@ public class GenericFormsPage extends BaseFormsPage implements RecordedFormsFlow
 
     public void press(String keyName) {
         KeyNames.Parsed key = KeyNames.parse(keyName);
-        sikuli.sendShortcut(null, key.key(), key.modifier());
+        oculix.sendShortcut(null, key.key(), key.modifier());
     }
 
     private void focus(String window, String label) {

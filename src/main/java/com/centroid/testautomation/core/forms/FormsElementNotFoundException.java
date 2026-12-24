@@ -1,6 +1,6 @@
 package com.centroid.testautomation.core.forms;
 
-/** Raised when a bounded SikuliX search for a visual anchor times out. */
+/** Raised when a bounded OculiX search for a visual anchor times out. */
 public class FormsElementNotFoundException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;

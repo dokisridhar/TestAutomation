@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -24,7 +23,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 import javax.imageio.ImageIO;
 
@@ -40,35 +38,31 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Singleton wrapper around the SikuliX {@link Screen}.
+ * Singleton wrapper around the OculiX {@link Screen}.
  *
  * <p>The screen is created lazily on first use, so headless runs (CI, {@code @selftest}) never load
- * SikuliX native libraries. Every interaction records a pre-action audit screenshot.
+ * OculiX native libraries. Every interaction records a pre-action audit screenshot.
  */
-public final class SikuliManager {
+public final class OculixManager {
 
-    private static final Logger LOG = LoggerFactory.getLogger(SikuliManager.class);
+    private static final Logger LOG = LoggerFactory.getLogger(OculixManager.class);
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
-    public static final String APPLE_SILICON_HINT = "SikuliX 2.0.5 ships Intel-only OpenCV libraries, so image "
-            + "matching fails on an arm64 macOS JVM. Run with an x86_64 JDK 17 (Rosetta), e.g. "
-            + "JAVA_HOME=$(/usr/libexec/java_home -v 17 -a x86_64), or run Forms tests on Windows.";
-
-    private static volatile SikuliManager instance;
+    private static volatile OculixManager instance;
     private static volatile boolean tess4jUnavailable;
 
     private volatile Screen screen;
 
-    private SikuliManager() {
+    private OculixManager() {
     }
 
-    public static SikuliManager getInstance() {
-        SikuliManager local = instance;
+    public static OculixManager getInstance() {
+        OculixManager local = instance;
         if (local == null) {
-            synchronized (SikuliManager.class) {
+            synchronized (OculixManager.class) {
                 local = instance;
                 if (local == null) {
-                    local = new SikuliManager();
+                    local = new OculixManager();
                     instance = local;
                 }
             }
@@ -76,29 +70,14 @@ public final class SikuliManager {
         return local;
     }
 
-    /** True once the SikuliX screen has been created (i.e. desktop automation has been used). */
+    /** True once the OculiX screen has been created (i.e. desktop automation has been used). */
     public static boolean isInitialized() {
-        SikuliManager local = instance;
+        OculixManager local = instance;
         return local != null && local.screen != null;
-    }
-
-    /** True on macOS with an arm64 JVM, where SikuliX 2.0.5 cannot load its OpenCV libraries. */
-    public static boolean isUnsupportedAppleSilicon() {
-        return isUnsupportedAppleSilicon(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
-    }
-
-    static boolean isUnsupportedAppleSilicon(String osName, String osArch) {
-        String os = osName.toLowerCase(Locale.ROOT);
-        String arch = osArch.toLowerCase(Locale.ROOT);
-        return os.contains("mac") && (arch.equals("aarch64") || arch.equals("arm64"));
     }
 
     public synchronized Screen screen() {
         if (screen == null) {
-            if (isUnsupportedAppleSilicon()) {
-                // Fail fast: loading the Intel-only OpenCV library makes SikuliX terminate and open its wiki page.
-                throw new IllegalStateException(APPLE_SILICON_HINT);
-            }
             if (GraphicsEnvironment.isHeadless()) {
                 throw new IllegalStateException("Oracle Forms automation needs an interactive desktop session; "
                         + "the JVM is headless (no display). Run Forms scenarios on a logged-in desktop.");
@@ -110,7 +89,7 @@ public final class SikuliManager {
             Settings.DebugLogs = false;
             Settings.MoveMouseDelay = 0.1f;
             screen = new Screen();
-            LOG.info("SikuliX screen initialised: {}x{} (display scale {}%)",
+            LOG.info("OculiX screen initialised: {}x{} (display scale {}%)",
                     screen.w, screen.h, Math.round(ImageManifest.currentDisplayScalePercent()));
         }
         return screen;
@@ -134,7 +113,7 @@ public final class SikuliManager {
         } catch (FindFailed e) {
             throw new FormsElementNotFoundException("Visual anchor '" + pattern.getFilename() + "' not found within "
                     + timeoutSec + "s inside region " + describe(searchArea) + " (similarity "
-                    + pattern.getSimilar() + "). Re-capture it per .agent/skills/forms-pattern-matcher/SKILL.md.", e);
+                    + pattern.getSimilar() + "). Re-capture it (see README.md, Forms anchors).", e);
         }
     }
 
@@ -322,7 +301,7 @@ public final class SikuliManager {
      * Sends a Forms keyboard shortcut to the focused window.
      *
      * @param region   region the shortcut is intended for (used for audit context; focus is not changed)
-     * @param key      key name ({@code F4}, {@code TAB}, {@code ENTER}, {@code s}) or a SikuliX {@link Key} constant
+     * @param key      key name ({@code F4}, {@code TAB}, {@code ENTER}, {@code s}) or a OculiX {@link Key} constant
      * @param modifier {@code null}/empty, or {@code CTRL}, {@code SHIFT}, {@code ALT}, {@code CMD}, combined with '+'
      */
     public void sendShortcut(Region region, String key, String modifier) {
@@ -347,7 +326,7 @@ public final class SikuliManager {
         target.type(resolveKey(key), resolveModifiers(modifier));
     }
 
-    /** Full primary-screen capture. Uses SikuliX once initialised, otherwise plain AWT (no SikuliX native init). */
+    /** Full primary-screen capture. Uses OculiX once initialised, otherwise plain AWT (no OculiX native init). */
     public BufferedImage captureScreen() {
         if (screen != null) {
             return screen.capture().getImage();
@@ -378,11 +357,11 @@ public final class SikuliManager {
         }
     }
 
-    /** Best-effort OCR ({@code tesseract} CLI when available, with SikuliX Tess4J fallback). Returns empty text if unavailable. */
+    /** Best-effort OCR ({@link Ocr}, with OculiX's own reader as a fallback). Returns empty text if unavailable. */
     public String readText(Region region) {
-        String cliText = readTextViaTesseractCli(region);
-        if (!cliText.isBlank()) {
-            return cliText;
+        String firstText = readTextViaTesseract(region);
+        if (!firstText.isBlank()) {
+            return firstText;
         }
         if (!tess4jUnavailable) {
             try {
@@ -399,25 +378,16 @@ public final class SikuliManager {
     }
 
     /**
-     * Finds {@code label} on screen by OCR inside {@code area} (Tesseract CLI, word boxes). Returns the screen regions
+     * Finds {@code label} on screen by OCR inside {@code area} (Tesseract word boxes). Returns the screen regions
      * of every match, or an empty list when OCR is unavailable or the text is not there. Read-only: nothing is clicked.
      */
     public List<Region> findTextRegions(Region area, String label) {
-        Path temp = null;
         try {
             BufferedImage img = screen().capture(area).getImage();
-            temp = Files.createTempFile("ebs-ocr-", ".png");
-            ImageIO.write(img, "png", temp.toFile());
-            Process process = new ProcessBuilder("tesseract", temp.toAbsolutePath().toString(), "stdout", "--psm", "11", "tsv")
-                    .redirectErrorStream(false).start();
-            byte[] out = process.getInputStream().readAllBytes();
-            if (!process.waitFor(15, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                return List.of();
-            }
+            String tsv = Ocr.tsv(img, 11, 15);
             double scale = img.getWidth() / (double) Math.max(1, area.w);
             List<Region> found = new java.util.ArrayList<>();
-            for (int[] b : OcrWords.find(new String(out, StandardCharsets.UTF_8), label)) {
+            for (int[] b : OcrWords.find(tsv, label)) {
                 found.add(new Region(area.x + (int) (b[0] / scale), area.y + (int) (b[1] / scale),
                         Math.max(1, (int) (b[2] / scale)), Math.max(1, (int) (b[3] / scale))));
             }
@@ -426,48 +396,17 @@ public final class SikuliManager {
             LOG.debug("OCR text search unavailable: {}", e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } finally {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException ignored) {
-                    // ignore cleanup failure
-                }
-            }
         }
         return List.of();
     }
 
-    private String readTextViaTesseractCli(Region region) {
-        Path temp = null;
+    private String readTextViaTesseract(Region region) {
         try {
-            BufferedImage img = screen().capture(region).getImage();
-            temp = Files.createTempFile("ebs-ocr-", ".png");
-            ImageIO.write(img, "png", temp.toFile());
-            Process process = new ProcessBuilder("tesseract", temp.toAbsolutePath().toString(), "stdout", "--psm", "6")
-                    .redirectErrorStream(false)
-                    .start();
-            byte[] out = process.getInputStream().readAllBytes();
-            boolean finished = process.waitFor(10, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                return "";
-            }
-            if (process.exitValue() == 0) {
-                return new String(out, StandardCharsets.UTF_8).trim();
-            }
+            return Ocr.text(screen().capture(region).getImage(), 6, 10);
         } catch (IOException | RuntimeException e) {
-            LOG.debug("Tesseract CLI OCR unavailable: {}", e.getMessage());
+            LOG.debug("Tesseract OCR unavailable: {}", e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } finally {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException ignored) {
-                    // ignore cleanup failure
-                }
-            }
         }
         return "";
     }
@@ -476,7 +415,7 @@ public final class SikuliManager {
         return Duration.ofSeconds(Math.max(1, ConfigManager.getInstance().getInt("forms.poll.seconds", 1)));
     }
 
-    /** Maps names such as {@code F4}, {@code TAB}, {@code ENTER}, {@code ESC} to SikuliX key constants. */
+    /** Maps names such as {@code F4}, {@code TAB}, {@code ENTER}, {@code ESC} to OculiX key constants. */
     public static String resolveKey(String key) {
         if (key == null || key.isEmpty()) {
             throw new IllegalArgumentException("Key must not be empty");
@@ -496,7 +435,7 @@ public final class SikuliManager {
                 return (String) field.get(null);
             }
         } catch (NoSuchFieldException | IllegalAccessException e) {
-            LOG.debug("'{}' is not a SikuliX Key constant; typing literally", key);
+            LOG.debug("'{}' is not a OculiX Key constant; typing literally", key);
         }
         return key;
     }

@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 
 /**
  * Lists every setting in the committed {@code config.properties} with its group, description and default, so the GUI
- * can show and edit them. Edits are stored as overrides in the git-ignored {@code config.local.properties} (AGENTS.md rule 8).
+ * can show and edit them. Edits are stored as overrides in the git-ignored {@code config.local.properties}.
  * Secrets are never listed or accepted here: the password has its own write-only field.
  */
 public final class ConfigCatalog {

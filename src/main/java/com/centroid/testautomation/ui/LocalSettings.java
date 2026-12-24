@@ -13,7 +13,7 @@ import java.io.StringReader;
 
 /**
  * Reads and writes the person's own connection settings in the git-ignored {@code config.local.properties}.
- * The password is write-only: it can be set but is never read back or shown (AGENTS.md rule 8).
+ * The password is write-only: it can be set but is never read back or shown.
  */
 public final class LocalSettings {
 

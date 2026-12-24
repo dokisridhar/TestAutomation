@@ -34,7 +34,7 @@ public final class FormsStatusBar {
             if (fromAgent.isPresent()) {
                 return fromAgent;
             }
-            if (!SikuliManager.isInitialized()) {
+            if (!OculixManager.isInitialized()) {
                 return Optional.empty();
             }
             Optional<int[]> bounds = agent.windowBounds();
@@ -43,9 +43,9 @@ public final class FormsStatusBar {
             }
             int[] b = bounds.get();
             int strip = Math.min(b[3], ConfigManager.getInstance().getInt("forms.statusbar.strip.height", 60));
-            SikuliManager sikuli = SikuliManager.getInstance();
-            Region area = new Region(b[0], b[1] + b[3] - strip, b[2], strip).intersection(sikuli.screen());
-            return StatusBarMessage.parse(sikuli.readText(area));
+            OculixManager oculix = OculixManager.getInstance();
+            Region area = new Region(b[0], b[1] + b[3] - strip, b[2], strip).intersection(oculix.screen());
+            return StatusBarMessage.parse(oculix.readText(area));
         } catch (RuntimeException | LinkageError e) {
             LOG.debug("Status bar could not be read: {}", e.toString());
             return Optional.empty();

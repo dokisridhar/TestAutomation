@@ -92,7 +92,7 @@ public final class ItemGuard {
         s.result = severity == StatusBarMessage.Severity.NO_DATA ? Result.NO_DATA : Result.ERROR;
         s.detail = m.describe();
         String label = (s.result == Result.ERROR ? "ERROR" : "No data") + " for item " + s.item + ": " + s.detail;
-        if (SikuliManager.isInitialized()) {
+        if (OculixManager.isInitialized()) {
             AuditScreenshotManager.captureDesktop().ifPresent(png -> AuditScreenshotManager.attach(label, png));
         }
         if (s.result == Result.ERROR) {

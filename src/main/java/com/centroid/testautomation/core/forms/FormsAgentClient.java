@@ -162,7 +162,7 @@ public final class FormsAgentClient {
 
     /**
      * Gives keyboard focus to the {@code index}-th component with this label in this window. The only action the
-     * agent takes; typing still uses real key events. Audited like every other interaction (AGENTS.md rule 11).
+     * agent takes; typing still uses real key events. Audited like every other interaction.
      */
     public synchronized boolean focus(String window, String label, int index) {
         if (ItemGuard.skipping()) {

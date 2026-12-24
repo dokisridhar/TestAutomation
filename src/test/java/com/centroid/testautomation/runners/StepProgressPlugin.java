@@ -18,7 +18,7 @@ import io.cucumber.plugin.event.TestStepFinished;
 /**
  * Cucumber plugin that tracks which Gherkin step of the running scenario is next, so the playback indicators can say
  * "Step 3/9: When the user ...". The number is the step's position in the feature file (for a recorded draft, the
- * position in the recording). Execution is single-threaded (AGENTS.md rule 9), so plain static state is enough.
+ * position in the recording). Execution is single-threaded, so plain static state is enough.
  */
 public class StepProgressPlugin implements ConcurrentEventListener {
 

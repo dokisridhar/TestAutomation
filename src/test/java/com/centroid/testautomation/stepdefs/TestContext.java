@@ -14,7 +14,7 @@ import com.centroid.testautomation.pages.web.ebs.OafLoginPage;
 
 /**
  * Per-scenario shared state, injected into step classes and hooks by cucumber-picocontainer.
- * Page objects are created lazily so a scenario only starts the browser / SikuliX when it needs them.
+ * Page objects are created lazily so a scenario only starts the browser / OculiX when it needs them.
  */
 public class TestContext {
 

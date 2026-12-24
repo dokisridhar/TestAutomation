@@ -53,17 +53,17 @@ public class JavaSecurityDialogHandler extends BaseFormsPage {
             return false;
         }
         int grow = config.getInt("forms.security.dialog.search.grow", 400);
-        Region dialogArea = dialog.get().grow(grow).intersection(sikuli.screen());
+        Region dialogArea = dialog.get().grow(grow).intersection(oculix.screen());
         setActiveRegion(dialogArea);
         log.info("Java security dialog detected - accepting");
 
         if (hasImage(ACCEPT_CHECKBOX)) {
-            findInActive(ACCEPT_CHECKBOX, 2).ifPresent(cb -> sikuli.click(cb, "accept security risk"));
+            findInActive(ACCEPT_CHECKBOX, 2).ifPresent(cb -> oculix.click(cb, "accept security risk"));
         }
         if (hasImage(RUN_BUTTON)) {
             Optional<Match> run = findInActive(RUN_BUTTON, 2);
             if (run.isPresent()) {
-                sikuli.click(run.get(), "Run");
+                oculix.click(run.get(), "Run");
                 return true;
             }
         }
@@ -80,12 +80,12 @@ public class JavaSecurityDialogHandler extends BaseFormsPage {
             return false;
         }
         int grow = config.getInt("forms.security.dialog.search.grow", 400);
-        setActiveRegion(dialog.get().grow(grow).intersection(sikuli.screen()));
+        setActiveRegion(dialog.get().grow(grow).intersection(oculix.screen()));
         log.info("macOS Java Updater alert detected - dismissing");
         if (hasImage(JAVA_UPDATER_OK)) {
             Optional<Match> ok = findInActive(JAVA_UPDATER_OK, 2);
             if (ok.isPresent()) {
-                sikuli.click(ok.get(), "Dismiss Java Updater alert");
+                oculix.click(ok.get(), "Dismiss Java Updater alert");
                 return true;
             }
         }
@@ -98,14 +98,14 @@ public class JavaSecurityDialogHandler extends BaseFormsPage {
             Optional<Match> dialog = findIn(searchArea, CONTINUE_DIALOG, 0);
             if (dialog.isPresent()) {
                 int grow = config.getInt("forms.security.dialog.search.grow", 400);
-                Region dialogArea = dialog.get().grow(grow).intersection(sikuli.screen());
+                Region dialogArea = dialog.get().grow(grow).intersection(oculix.screen());
                 setActiveRegion(dialogArea);
                 log.info("Java SSL security warning detected - clicking Continue");
 
                 if (hasImage(CONTINUE_BUTTON)) {
                     Optional<Match> cont = findInActive(CONTINUE_BUTTON, 2);
                     if (cont.isPresent()) {
-                        sikuli.click(cont.get(), "Continue");
+                        oculix.click(cont.get(), "Continue");
                         return true;
                     }
                 }
@@ -117,7 +117,7 @@ public class JavaSecurityDialogHandler extends BaseFormsPage {
             Optional<Match> cont = findIn(searchArea, CONTINUE_BUTTON, 0);
             if (cont.isPresent()) {
                 log.info("Java SSL Continue button detected - clicking Continue");
-                sikuli.click(cont.get(), "Continue");
+                oculix.click(cont.get(), "Continue");
                 return true;
             }
         }

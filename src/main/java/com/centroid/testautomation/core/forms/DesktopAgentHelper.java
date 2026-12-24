@@ -99,30 +99,27 @@ public final class DesktopAgentHelper {
         out.println("anchor.profile=" + AnchorProfile.current());
         if (!GraphicsEnvironment.isHeadless()) {
             try {
-                Screen screen = SikuliManager.getInstance().screen();
-                out.println("sikulix=ready");
+                Screen screen = OculixManager.getInstance().screen();
+                out.println("oculix=ready");
                 out.println("screen.size=" + screen.w + "x" + screen.h);
                 out.println("screen.count=" + Screen.getNumberScreens());
             } catch (RuntimeException | LinkageError e) {
-                out.println("sikulix=unavailable: " + e.getMessage());
-                out.println("hint=" + sikuliHint());
+                out.println("oculix=unavailable: " + e.getMessage());
+                out.println("hint=" + oculixHint());
             }
         }
         out.println("forms.launcher=" + JnlpLauncher.findLauncher().map(Path::toString).orElse("NOT FOUND"));
         out.println("downloads.dir=" + DriverManager.downloadDirectory());
         out.println("env.profile=" + ConfigManager.getInstance().environmentName());
         if (Math.round(ImageManifest.currentDisplayScalePercent()) != 100) {
-            out.println("warning=Display scaling is not 100%; SikuliX anchors may not match reliably.");
-        }
-        if (SikuliManager.isUnsupportedAppleSilicon()) {
-            out.println("warning=" + SikuliManager.APPLE_SILICON_HINT);
+            out.println("warning=Display scaling is not 100%; OculiX anchors may not match reliably.");
         }
         return 0;
     }
 
     private int screenshot(Args a) throws IOException {
         Path file = a.option("out").map(Paths::get).orElseGet(() -> defaultShotPath("screen"));
-        BufferedImage image = SikuliManager.getInstance().captureScreen();
+        BufferedImage image = OculixManager.getInstance().captureScreen();
         write(image, file);
         out.println("screenshot=" + file.toAbsolutePath());
         out.println("size=" + image.getWidth() + "x" + image.getHeight());
@@ -210,7 +207,7 @@ public final class DesktopAgentHelper {
             throw new UsageException("type requires text");
         }
         beforeShot("type");
-        SikuliManager.getInstance().screen().type(text);
+        OculixManager.getInstance().screen().type(text);
         out.println("typed.length=" + text.length());
         return 0;
     }
@@ -219,8 +216,8 @@ public final class DesktopAgentHelper {
         String key = a.positional(0, "key");
         String modifier = a.positionals().size() > 1 ? a.positionals().get(1) : null;
         beforeShot("key");
-        Screen screen = SikuliManager.getInstance().screen();
-        screen.type(SikuliManager.resolveKey(key), SikuliManager.resolveModifiers(modifier));
+        Screen screen = OculixManager.getInstance().screen();
+        screen.type(OculixManager.resolveKey(key), OculixManager.resolveModifiers(modifier));
         out.println("key=" + (modifier == null ? "" : modifier.toUpperCase(Locale.ROOT) + "+") + key);
         return 0;
     }
@@ -232,7 +229,7 @@ public final class DesktopAgentHelper {
         double similarity = Double.parseDouble(a.option("similarity")
                 .orElse(String.valueOf(ConfigManager.getInstance().getDouble("forms.default.similarity", 0.85))));
         double timeout = Double.parseDouble(a.option("timeout").orElse("3"));
-        Screen screen = SikuliManager.getInstance().screen();
+        Screen screen = OculixManager.getInstance().screen();
         return screen.exists(new Pattern(image.toAbsolutePath().toString()).similar(similarity), timeout);
     }
 
@@ -245,11 +242,11 @@ public final class DesktopAgentHelper {
 
     private void beforeShot(String action) throws IOException {
         Path file = defaultShotPath("before-" + action);
-        write(SikuliManager.getInstance().captureScreen(), file);
+        write(OculixManager.getInstance().captureScreen(), file);
         out.println("before.screenshot=" + file.toAbsolutePath());
     }
 
-    private static String sikuliHint() {
+    private static String oculixHint() {
         return switch (JnlpLauncher.currentOs()) {
             case MAC -> "Grant Accessibility and Screen Recording to your terminal/IDE in System Settings > "
                     + "Privacy & Security, then restart it.";

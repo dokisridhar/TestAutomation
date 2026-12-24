@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 
 /**
  * Runs the tests and, when a failure was learnable and the framework learned something new during the attempt,
- * reruns only those scenarios (AGENTS.md rule 12). Bounded by {@link RetryPolicy}: one retry per distinct learned
+ * reruns only those scenarios. Bounded by {@link RetryPolicy}: one retry per distinct learned
  * change, three attempts at most. Failures that are real (assertions, application errors) are never rerun.
  */
 public final class RunOrchestrator {

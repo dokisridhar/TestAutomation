@@ -51,8 +51,8 @@ public class PoItemSearchPage extends BaseFormsPage {
 
     /** Selects an organization code (e.g. {@code CD}, {@code D1}, {@code D2}) from the Organizations LOV. */
     public void selectOrganization(String orgCode) {
-        Match formsWindow = sikuli.waitAndGetRegion(
-                sikuli.screen(), pattern("login/" + FormsNavigatorPage.FORMS_WINDOW), formsTimeout());
+        Match formsWindow = oculix.waitAndGetRegion(
+                oculix.screen(), pattern("login/" + FormsNavigatorPage.FORMS_WINDOW), formsTimeout());
         setActiveRegion(regionFromAnchorToScreenEdge(formsWindow));
         errorDetector.assertNoError(activeRegion());
 
@@ -70,8 +70,8 @@ public class PoItemSearchPage extends BaseFormsPage {
      */
     public void changeOrganization(String orgCode) {
         if (!hasActiveRegion()) {
-            Match formsWindow = sikuli.waitAndGetRegion(
-                    sikuli.screen(), pattern("login/" + FormsNavigatorPage.FORMS_WINDOW), formsTimeout());
+            Match formsWindow = oculix.waitAndGetRegion(
+                    oculix.screen(), pattern("login/" + FormsNavigatorPage.FORMS_WINDOW), formsTimeout());
             setActiveRegion(regionFromAnchorToScreenEdge(formsWindow));
         }
         int maxAttempts = Math.max(1, config.getInt("forms.change.org.max.attempts", 3));
@@ -133,9 +133,9 @@ public class PoItemSearchPage extends BaseFormsPage {
             String method = methods.get(Math.min(attempt, methods.size()) - 1);
             Match entry = attempt == 1 ? waitFor(imageName) : waitFor(imageName, shortSearch);
             if (Platform.DOUBLE_CLICK.equals(method)) {
-                sikuli.doubleClick(entry, "Navigator: " + functionName);
+                oculix.doubleClick(entry, "Navigator: " + functionName);
             } else {
-                sikuli.click(entry, "Navigator: " + functionName);
+                oculix.click(entry, "Navigator: " + functionName);
                 if (!navigatorSelectionConfirmed(functionName)) {
                     log.warn("Navigator did not select '{}' (try {}/{})", functionName, attempt, maxTries);
                     continue;
@@ -158,7 +158,7 @@ public class PoItemSearchPage extends BaseFormsPage {
      * org-change caution is on screen (bounded wait of {@code seconds}).
      */
     private boolean navigatorFunctionOpened(int seconds) {
-        double poll = sikuli.pollInterval().toSeconds();
+        double poll = oculix.pollInterval().toSeconds();
         Instant deadline = Instant.now().plus(Duration.ofSeconds(seconds));
         while (Instant.now().isBefore(deadline)) {
             Optional<FormsSnapshot> snapshot = agent.snapshot();
@@ -183,7 +183,7 @@ public class PoItemSearchPage extends BaseFormsPage {
         try {
             Waits.until("Navigator to show '" + functionName + "' as selected (Forms agent)",
                     Duration.ofSeconds(config.getInt("forms.navigator.select.confirm.seconds", 3)),
-                    sikuli.pollInterval(),
+                    oculix.pollInterval(),
                     () -> agent.snapshot().filter(s -> isSelectedInNavigator(s, functionName)).orElse(null));
             return true;
         } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
@@ -232,7 +232,7 @@ public class PoItemSearchPage extends BaseFormsPage {
             shortcut(FormsKey.CLOSE_WINDOW);
             try {
                 Waits.until("Item Search windows to close after F4 (Forms agent)",
-                        Duration.ofSeconds(formsTimeout()), sikuli.pollInterval(),
+                        Duration.ofSeconds(formsTimeout()), oculix.pollInterval(),
                         () -> agent.snapshot().filter(s -> !s.windows().equals(before)).orElse(null));
             } catch (com.centroid.testautomation.core.WaitTimeoutException e) {
                 log.warn("Forms windows did not change after F4 ({}); re-checking", e.getMessage());
@@ -253,18 +253,18 @@ public class PoItemSearchPage extends BaseFormsPage {
     private void chooseOrganizationInLov(String orgCode) {
         Match lov = waitForOrganizationsLov();
         // Click the Find input field just below the "Organizations" title bar so all characters are captured.
-        sikuli.typeSafe(lov.below(80), orgCode); // centre lands on the Find field (~40px under the title text)
+        oculix.typeSafe(lov.below(80), orgCode); // centre lands on the Find field (~40px under the title text)
         shortcut(FormsKey.ACCEPT);
         if (selectLovRowByKeyboard(orgCode)) {
             return;
         }
 
         // If filtering leaves the LOV open on the matching row, accept/click OK to confirm it.
-        double poll = sikuli.pollInterval().toSeconds();
+        double poll = oculix.pollInterval().toSeconds();
         if (findInActive(ORGANIZATIONS_LOV, poll).isPresent()) {
             if (hasImage(ORGANIZATIONS_OK)) {
                 findInActive(ORGANIZATIONS_OK, poll).ifPresentOrElse(
-                        ok -> sikuli.click(ok, "Organizations OK"),
+                        ok -> oculix.click(ok, "Organizations OK"),
                         () -> shortcut(FormsKey.ACCEPT));
             } else {
                 shortcut(FormsKey.ACCEPT);
@@ -291,7 +291,7 @@ public class PoItemSearchPage extends BaseFormsPage {
             // After the filter Enter the LOV either lists the organization, or - when exactly one row matches - Forms
             // accepts it at once and the LOV is already gone.
             FormsSnapshot afterFilter = Waits.until("Organizations LOV to list " + orgCode + " or close (Forms agent)",
-                    confirm, sikuli.pollInterval(), () -> agent.snapshot()
+                    confirm, oculix.pollInterval(), () -> agent.snapshot()
                             .filter(s -> !s.hasWindow(ORGANIZATIONS_WINDOW_TITLE) || lovRowIndex(s, orgCode) >= 0)
                             .orElse(null));
             if (!afterFilter.hasWindow(ORGANIZATIONS_WINDOW_TITLE)) {
@@ -314,7 +314,7 @@ public class PoItemSearchPage extends BaseFormsPage {
                 }
                 if (selected == target) {
                     shortcut(FormsKey.ACCEPT);
-                    Waits.until("Organizations LOV to close (Forms agent)", confirm, sikuli.pollInterval(),
+                    Waits.until("Organizations LOV to close (Forms agent)", confirm, oculix.pollInterval(),
                             () -> agent.snapshot().filter(s -> !s.hasWindow(ORGANIZATIONS_WINDOW_TITLE)).orElse(null));
                     return true;
                 }
@@ -326,7 +326,7 @@ public class PoItemSearchPage extends BaseFormsPage {
                 int expected = target;
                 try {
                     Waits.until("Organizations LOV highlight to move to " + orgCode + " (Forms agent)", confirm,
-                            sikuli.pollInterval(), () -> agent.snapshot()
+                            oculix.pollInterval(), () -> agent.snapshot()
                                     .filter(s -> s.selectedRow(ORGANIZATIONS_WINDOW_TITLE)
                                             .map(r -> r.y() == lovRowIndex(s, orgCode)).orElse(false)
                                             || !s.hasWindow(ORGANIZATIONS_WINDOW_TITLE))
@@ -368,7 +368,7 @@ public class PoItemSearchPage extends BaseFormsPage {
      * @return {@code true} when the results opened; {@code false} on timeout or too many LOV re-selections
      */
     private boolean submitFindUntilResults(String orgCode) {
-        double poll = sikuli.pollInterval().toSeconds();
+        double poll = oculix.pollInterval().toSeconds();
         int maxReselects = Math.max(1, config.getInt("forms.lov.reselect.max.attempts", 3));
         int reselects = 0;
         Instant deadline = Instant.now().plus(Duration.ofSeconds(formsTimeout()));
@@ -392,7 +392,7 @@ public class PoItemSearchPage extends BaseFormsPage {
             if (findItemsWindowMayBeOpen() && hasImage(FIND_ITEMS_FIND_BUTTON)) {
                 Optional<Match> findBtn = findInActive(FIND_ITEMS_FIND_BUTTON, poll);
                 if (findBtn.isPresent()) {
-                    sikuli.click(findBtn.get(), "Find Items");
+                    oculix.click(findBtn.get(), "Find Items");
                 } else {
                     // The IDE/terminal that launched the run can steal focus and cover Forms.
                     com.centroid.testautomation.core.forms.JnlpLauncher.bringFormsToFront();
@@ -430,7 +430,7 @@ public class PoItemSearchPage extends BaseFormsPage {
      * the run can steal focus and cover the dialog, which makes the anchor impossible to match.
      */
     private Match waitForOrganizationsLov() {
-        double poll = sikuli.pollInterval().toSeconds();
+        double poll = oculix.pollInterval().toSeconds();
         Instant deadline = Instant.now().plus(Duration.ofSeconds(formsTimeout()));
         while (Instant.now().isBefore(deadline)) {
             Optional<Match> found = findInActive(ORGANIZATIONS_LOV, poll);
@@ -450,8 +450,8 @@ public class PoItemSearchPage extends BaseFormsPage {
      */
     public String readResultsText() {
         if (!hasActiveRegion()) {
-            Match formsWindow = sikuli.waitAndGetRegion(
-                    sikuli.screen(), pattern("login/" + FormsNavigatorPage.FORMS_WINDOW), formsTimeout());
+            Match formsWindow = oculix.waitAndGetRegion(
+                    oculix.screen(), pattern("login/" + FormsNavigatorPage.FORMS_WINDOW), formsTimeout());
             setActiveRegion(regionFromAnchorToScreenEdge(formsWindow));
         }
         Optional<String> viaAgent = readResultsViaAgent();
@@ -470,7 +470,7 @@ public class PoItemSearchPage extends BaseFormsPage {
         FormsSnapshot ready;
         try {
             ready = Waits.until("Item Search results to list items (Forms agent)",
-                    Duration.ofSeconds(formsTimeout()), sikuli.pollInterval(),
+                    Duration.ofSeconds(formsTimeout()), oculix.pollInterval(),
                     () -> agent.snapshot()
                             .filter(s -> s.hasWindow(RESULTS_WINDOW_TITLE)
                                     && !s.values(RESULTS_WINDOW_TITLE, ITEM_FIELD_LABEL).isEmpty())
@@ -480,8 +480,8 @@ public class PoItemSearchPage extends BaseFormsPage {
             return Optional.empty();
         }
         if (!ready.hasFocusIn(RESULTS_WINDOW_TITLE) && hasImage(ITEM_SEARCH_WINDOW)) {
-            findInActive(ITEM_SEARCH_WINDOW, sikuli.pollInterval().toSeconds())
-                    .ifPresent(header -> sikuli.click(header, "focus Item Search window"));
+            findInActive(ITEM_SEARCH_WINDOW, oculix.pollInterval().toSeconds())
+                    .ifPresent(header -> oculix.click(header, "focus Item Search window"));
         }
         String text = ready.windowText(RESULTS_WINDOW_TITLE);
         log.info("Item Search results read via Forms agent:\n{}", text);
@@ -490,11 +490,11 @@ public class PoItemSearchPage extends BaseFormsPage {
 
     private String readResultsViaOcr() {
         Match header = waitFor(ITEM_SEARCH_WINDOW);
-        sikuli.click(header, "focus Item Search window");
+        oculix.click(header, "focus Item Search window");
         errorDetector.assertNoError(activeRegion());
 
         Region tableArea = header.below(580).grow(540, 0).intersection(activeRegion());
-        String text = sikuli.readText(tableArea);
+        String text = oculix.readText(tableArea);
         log.info("Item Search OCR text:\n{}", text);
         return text;
     }

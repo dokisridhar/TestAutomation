@@ -47,7 +47,7 @@ import javax.accessibility.AccessibleSelection;
  * Reading never changes anything. From version 4 it can also act, only when asked: {@code CLICK} and {@code TYPE}
  * send AWT events straight to the named component (no OS mouse or keyboard), so the framework needs no screen
  * position, image or display scale. Whether the custom-drawn Forms widgets honour such events is verified by the
- * framework after each action, which falls back to SikuliX when they do not.
+ * framework after each action, which falls back to OculiX when they do not.
  *
  * <p>Agent arguments: {@code <portFile>|<token>}. The port file receives the listening port; every request must
  * start with the token. The jar's manifest puts the jar itself on the bootstrap class path

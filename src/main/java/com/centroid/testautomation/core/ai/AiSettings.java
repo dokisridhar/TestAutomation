@@ -7,7 +7,7 @@ import java.net.URI;
 import java.time.Duration;
 
 /**
- * Optional local-LLM settings (AGENTS.md rule 15). Off by default; the URL must be loopback so failure text never
+ * Optional local-LLM settings. Off by default; the URL must be loopback so failure text never
  * leaves the machine.
  */
 public record AiSettings(boolean enabled, URI url, String model, Duration timeout, int maxCalls) {

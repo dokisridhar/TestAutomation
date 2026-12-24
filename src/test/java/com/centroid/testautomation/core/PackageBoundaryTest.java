@@ -11,13 +11,13 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
-/** Enforces AGENTS.md rule 2: web and Forms tiers never import each other's libraries. */
+/** Enforces that web and Forms tiers never import each other's libraries. */
 public class PackageBoundaryTest {
 
     private static final Path MAIN = Path.of("src/main/java/com/centroid/testautomation");
 
     @Test
-    public void webTierDoesNotImportSikuliOrAppium() throws IOException {
+    public void webTierDoesNotImportOculixOrAppium() throws IOException {
         assertNoImports("pages/web", "org.sikuli", "org.openqa.selenium.WebDriver");
         assertNoImports("core/web", "org.sikuli", "org.openqa.selenium.WebDriver");
     }

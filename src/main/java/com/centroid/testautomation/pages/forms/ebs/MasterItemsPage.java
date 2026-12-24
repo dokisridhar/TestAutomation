@@ -116,7 +116,7 @@ public class MasterItemsPage extends BaseFormsPage {
         int[] b = FormsAgentClient.getInstance().windowBounds().orElseThrow(() -> new FormsElementNotFoundException(
                 "Cannot read the query result: neither the Forms agent nor the window position is available. "
                         + "Enable forms.agent.enabled=true."));
-        return sikuli.readText(new Region(b[0], b[1], b[2], b[3]).intersection(sikuli.screen()));
+        return oculix.readText(new Region(b[0], b[1], b[2], b[3]).intersection(oculix.screen()));
     }
 
     private static String allText(FormsSnapshot snapshot) {
@@ -128,6 +128,6 @@ public class MasterItemsPage extends BaseFormsPage {
 
     private void press(String keyName) {
         KeyNames.Parsed key = KeyNames.parse(keyName);
-        sikuli.sendShortcut(null, key.key(), key.modifier());
+        oculix.sendShortcut(null, key.key(), key.modifier());
     }
 }

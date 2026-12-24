@@ -25,7 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Base class for SikuliX Oracle Forms page objects.
+ * Base class for OculiX Oracle Forms page objects.
  *
  * <p>Enforces the framework rules: images are resolved from {@code images/forms/<app>/<imageDirectory>/},
  * every search is bounded to the page's active {@link Region}, similarity comes from the image manifest,
@@ -36,14 +36,14 @@ public abstract class BaseFormsPage {
     private static final Map<String, Path> RESOLVED_IMAGES = new ConcurrentHashMap<>();
 
     protected final Logger log = LoggerFactory.getLogger(getClass());
-    protected final SikuliManager sikuli;
+    protected final OculixManager oculix;
     protected final ConfigManager config;
     private final String imageDirectory;
     private Region activeRegion;
 
     /** @param imageDirectory sub-folder of the anchor root ({@code images/forms/<app>}) holding this page's anchors (e.g. {@code login}) */
     protected BaseFormsPage(String imageDirectory) {
-        this.sikuli = SikuliManager.getInstance();
+        this.oculix = OculixManager.getInstance();
         this.config = ConfigManager.getInstance();
         this.imageDirectory = imageDirectory;
     }
@@ -119,10 +119,10 @@ public abstract class BaseFormsPage {
     }
 
     protected void setActiveRegion(Region region) {
-        Screen screen = sikuli.screen();
+        Screen screen = oculix.screen();
         Region bounded = region.intersection(screen);
         this.activeRegion = bounded;
-        log.debug("Active region set to {}", SikuliManager.describe(bounded));
+        log.debug("Active region set to {}", OculixManager.describe(bounded));
     }
 
     /**
@@ -130,7 +130,7 @@ public abstract class BaseFormsPage {
      * right/bottom screen edges. Uses only the anchor's matched position - never hardcoded coordinates.
      */
     protected Region regionFromAnchorToScreenEdge(Match anchor) {
-        Screen screen = sikuli.screen();
+        Screen screen = oculix.screen();
         int x = Math.max(screen.x, anchor.x);
         int y = Math.max(screen.y, anchor.y);
         return new Region(x, y, screen.x + screen.w - x, screen.y + screen.h - y);
@@ -142,21 +142,21 @@ public abstract class BaseFormsPage {
     }
 
     protected Match waitFor(String imageName, int timeoutSec) {
-        return sikuli.waitAndGetRegion(activeRegion(), pattern(imageName), timeoutSec);
+        return oculix.waitAndGetRegion(activeRegion(), pattern(imageName), timeoutSec);
     }
 
     /** Non-throwing bounded lookup inside the active region. */
     protected Optional<Match> findInActive(String imageName, double timeoutSec) {
-        return sikuli.find(activeRegion(), pattern(imageName), timeoutSec);
+        return oculix.find(activeRegion(), pattern(imageName), timeoutSec);
     }
 
     /** Non-throwing bounded lookup inside an explicit sub-region. */
     protected Optional<Match> findIn(Region searchArea, String imageName, double timeoutSec) {
-        return sikuli.find(searchArea, pattern(imageName), timeoutSec);
+        return oculix.find(searchArea, pattern(imageName), timeoutSec);
     }
 
     protected void clickAnchor(String imageName, String description) {
-        sikuli.click(waitFor(imageName), description);
+        oculix.click(waitFor(imageName), description);
     }
 
     /**
@@ -183,7 +183,7 @@ public abstract class BaseFormsPage {
         if (agent.actEnabled("click") && agent.wheel(relX, relY, direction, notches).ok()) {
             return;
         }
-        sikuli.scroll(new Region(b[0] + relX, b[1] + relY, 1, 1), direction, notches, name);
+        oculix.scroll(new Region(b[0] + relX, b[1] + relY, 1, 1), direction, notches, name);
     }
 
     /**
@@ -213,7 +213,7 @@ public abstract class BaseFormsPage {
                 // cursor navigates to an item, so walk there with Tab / Shift+Tab, as a person would
                 for (int k = 0; k < 6; k++) {
                     FormsKey nav = "right".equals(dir) ? FormsKey.NEXT_FIELD : FormsKey.PREVIOUS_FIELD;
-                    sikuli.sendShortcut(null, nav.key(), nav.modifier());
+                    oculix.sendShortcut(null, nav.key(), nav.modifier());
                 }
             } else {
                 wheelAt(win, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, dir, 3, "into view: " + label);
@@ -246,7 +246,7 @@ public abstract class BaseFormsPage {
             }
         }
         com.centroid.testautomation.core.Decisions.replayForms("position " + gesture, gesture, "window-relative (" + relX + "," + relY + ")");
-        sikuli.pointer(gesture, new Region(b[0] + relX, b[1] + relY, 1, 1), new Region(b[0] + toX, b[1] + toY, 1, 1),
+        oculix.pointer(gesture, new Region(b[0] + relX, b[1] + relY, 1, 1), new Region(b[0] + toX, b[1] + toY, 1, 1),
                 "@(" + relX + "," + relY + ")");
     }
 
@@ -277,7 +277,7 @@ public abstract class BaseFormsPage {
         log.info("Clicking '{}' by position ({},{}) relative to the Forms window; no name or image was available",
                 description, relX, relY);
         ClickTrace.record("position", description);
-                    sikuli.click(target, description + " @(" + relX + "," + relY + ")");
+                    oculix.click(target, description + " @(" + relX + "," + relY + ")");
     }
 
     /**
@@ -298,11 +298,11 @@ public abstract class BaseFormsPage {
             int hw = config.getInt("ai.vision.replay.half.width", 160);
             int hh = config.getInt("ai.vision.replay.half.height", 60);
             Region area = new Region(window[0] + relX - hw, window[1] + relY - hh, hw * 2, hh * 2)
-                    .intersection(new Region(window[0], window[1], window[2], window[3])).intersection(sikuli.screen());
+                    .intersection(new Region(window[0], window[1], window[2], window[3])).intersection(oculix.screen());
             if (area.w < 20 || area.h < 20) {
                 return false;
             }
-            java.awt.image.BufferedImage shot = sikuli.screen().capture(area).getImage();
+            java.awt.image.BufferedImage shot = oculix.screen().capture(area).getImage();
             var at = vision.get().locate(shot, description);
             if (at.isEmpty()) {
                 log.info("Vision did not see '{}' near its recorded position; using the position", description);
@@ -315,8 +315,8 @@ public abstract class BaseFormsPage {
                 log.warn("Vision placed '{}' {} px from the recorded position: ignored", description, (int) d);
                 return false;
             }
-            Region spot = new Region(cx - 60, cy - 18, 120, 36).intersection(sikuli.screen());
-            var named = vision.get().name(sikuli.screen().capture(spot).getImage());
+            Region spot = new Region(cx - 60, cy - 18, 120, 36).intersection(oculix.screen());
+            var named = vision.get().name(oculix.screen().capture(spot).getImage());
             if (named.isEmpty() || !named.get().trim().equalsIgnoreCase(description.trim())) {
                 log.warn("Vision answer for '{}' failed the second look (saw '{}'): ignored", description, named.orElse("nothing"));
                 return false;
@@ -324,7 +324,7 @@ public abstract class BaseFormsPage {
             com.centroid.testautomation.core.Decisions.replayForms("vision", description, com.centroid.testautomation.core.ai.AiProviders.displayName() + " vision model located it " + (int) d + " px from the recorded position and a second look confirmed the name");
             log.info("Clicking '{}' found by the vision model ({} px from where it was recorded)", description, (int) d);
             ClickTrace.record("vision", description);
-                    sikuli.click(new Region(cx, cy, 1, 1), description + " (vision)");
+                    oculix.click(new Region(cx, cy, 1, 1), description + " (vision)");
             return true;
         } catch (RuntimeException e) {
             log.warn("Vision lookup for '{}' failed ({}); using the position", description, e.getMessage());
@@ -416,7 +416,7 @@ public abstract class BaseFormsPage {
     /**
      * Types into the field that was just focused. Order: the Forms agent sends the characters as key events straight to
      * the field (no OS keyboard), then the field is read back and must show exactly the text; when the agent is off,
-     * refuses, or the field shows something else, the field is cleared and SikuliX types it with real key presses.
+     * refuses, or the field shows something else, the field is cleared and OculiX types it with real key presses.
      */
     public void typeValue(String window, String label, String value) {
         awaitSettled(window, label);
@@ -424,7 +424,7 @@ public abstract class BaseFormsPage {
         verifyTyped(window, label, value);
         if (config.getBoolean("forms.auto.tab", false)) {
             KeyNames.Parsed tab = KeyNames.parse("Tab");
-            sikuli.sendShortcut(null, tab.key(), tab.modifier());
+            oculix.sendShortcut(null, tab.key(), tab.modifier());
         }
     }
 
@@ -494,14 +494,14 @@ public abstract class BaseFormsPage {
             log.warn("Field '{}' shows {} instead of '{}' (start lost); clearing and typing again", label, shown, value);
             clearField();
             awaitSettled(window, label);
-            sikuli.typeIntoFocused(value);
+            oculix.typeIntoFocused(value);
         }
     }
 
     private void typeSettledValue(String window, String label, String value) {
         if (!FormsAgentClient.getInstance().actEnabled("type")) {
-            com.centroid.testautomation.core.Decisions.replayForms("sikulix keys", label, "agent typing is off (forms.agent.act.type=false) or the agent is disabled");
-            sikuli.typeIntoFocused(value);
+            com.centroid.testautomation.core.Decisions.replayForms("oculix keys", label, "agent typing is off (forms.agent.act.type=false) or the agent is disabled");
+            oculix.typeIntoFocused(value);
             return;
         }
         FormsAgentClient agent = FormsAgentClient.getInstance();
@@ -515,12 +515,12 @@ public abstract class BaseFormsPage {
                 com.centroid.testautomation.core.Decisions.replayForms("agent events", label, "characters sent to the field as key events and read back identical; no screen or OS keyboard used");
                 return;
             }
-            com.centroid.testautomation.core.Decisions.replayForms("agent events failed", label, "the field did not show the typed text afterwards (Forms ignored the synthetic key events); cleared and retyping with SikuliX");
+            com.centroid.testautomation.core.Decisions.replayForms("agent events failed", label, "the field did not show the typed text afterwards (Forms ignored the synthetic key events); cleared and retyping with OculiX");
             clearField();
         } else {
-            com.centroid.testautomation.core.Decisions.replayForms("agent events skipped", label, result.why() + "; typing with SikuliX instead");
+            com.centroid.testautomation.core.Decisions.replayForms("agent events skipped", label, result.why() + "; typing with OculiX instead");
         }
-        sikuli.typeIntoFocused(value);
+        oculix.typeIntoFocused(value);
     }
 
     /**
@@ -573,18 +573,18 @@ public abstract class BaseFormsPage {
             }
             com.centroid.testautomation.core.Decisions.replayForms("agent events skipped", label, r.ok() ? "the agent clicked a different control than the snapshot showed" : r.why());
         }
-        com.centroid.testautomation.core.Decisions.replayForms("agent", label, "named control found in the agent's view, " + (int) bestDistance + " px from the recorded position; clicking its centre with SikuliX");
+        com.centroid.testautomation.core.Decisions.replayForms("agent", label, "named control found in the agent's view, " + (int) bestDistance + " px from the recorded position; clicking its centre with OculiX");
         Region target = new Region(window[0] + best.x() + best.width() / 2, window[1] + best.y() + best.height() / 2, 1, 1);
         log.info("Clicking '{}' found by the Forms agent ({} px from where it was recorded)", label, (int) bestDistance);
         ClickTrace.record("agent", label);
-                    sikuli.click(target, label + " (agent)");
+                    oculix.click(target, label + " (agent)");
         return true;
     }
 
     /**
      * Looks for the picture the recorder cut out around this click ({@link RecordedAnchors}) inside the Forms window
      * and clicks its centre. The picture is resized by display scale over the scale it was captured at, so one taken at
-     * 200% still matches at 100%; the usual scale retries in {@link SikuliManager} follow. A match far from the recorded
+     * 200% still matches at 100%; the usual scale retries in {@link OculixManager} follow. A match far from the recorded
      * position is ignored (the same icon can appear twice). Returns false when there is no picture or no match.
      */
     private boolean clickRecordedAnchor(int[] window, int relX, int relY, String description) {
@@ -600,11 +600,11 @@ public abstract class BaseFormsPage {
             Pattern pattern = Math.abs(factor - 1.0) < 0.01
                     ? pattern(name, similarity)
                     : new Pattern(AnchorScaler.scaled(resolveImage(key), factor).toString()).similar(similarity);
-            Region area = new Region(window[0], window[1], window[2], window[3]).intersection(sikuli.screen());
+            Region area = new Region(window[0], window[1], window[2], window[3]).intersection(oculix.screen());
             int max = config.getInt("forms.ocr.max.distance", 250);
             int ex = window[0] + relX;
             int ey = window[1] + relY;
-            Optional<Match> found = sikuli.find(area, pattern, config.getInt("forms.recorded.anchor.timeout.seconds", 3));
+            Optional<Match> found = oculix.find(area, pattern, config.getInt("forms.recorded.anchor.timeout.seconds", 3));
             if (found.isPresent()) {
                 Match m = found.get();
                 double d = Math.hypot(m.x + m.w / 2.0 - ex, m.y + m.h / 2.0 - ey);
@@ -613,7 +613,7 @@ public abstract class BaseFormsPage {
                             description, (int) d, String.format(java.util.Locale.ROOT, "%.2f", factor));
                     com.centroid.testautomation.core.Decisions.replayForms("image", description, "recorded picture matched " + (int) d + " px from the recorded position; the agent and OCR had no usable answer");
                     ClickTrace.record("image", description);
-                    sikuli.click(m, description + " (image)");
+                    oculix.click(m, description + " (image)");
                     return true;
                 }
                 log.warn("Recorded image for '{}' matched {} px from the recorded position: ignored", description, (int) d);
@@ -645,13 +645,13 @@ public abstract class BaseFormsPage {
             return;
         }
         if (b != null && !label.isBlank() && ReplayCapabilities.ocr()) {
-            Region window = new Region(b[0], b[1], b[2], b[3]).intersection(sikuli.screen());
+            Region window = new Region(b[0], b[1], b[2], b[3]).intersection(oculix.screen());
             int max = cfg.getInt("forms.ocr.max.distance", 250);
             int ex = b[0] + relX;
             int ey = b[1] + relY;
             Region best = null;
             double bestDistance = Double.MAX_VALUE;
-            for (Region r : sikuli.findTextRegions(window, label)) {
+            for (Region r : oculix.findTextRegions(window, label)) {
                 double d = Math.hypot(r.x + r.w / 2.0 - ex, r.y + r.h / 2.0 - ey);
                 if (d < bestDistance) {
                     best = r;
@@ -662,7 +662,7 @@ public abstract class BaseFormsPage {
                 com.centroid.testautomation.core.Decisions.replayForms("ocr", label, "agent had no match; OCR read the text " + (int) bestDistance + " px from the recorded position");
                 log.info("Clicking '{}' found by OCR ({} px from where it was recorded)", label, (int) bestDistance);
                 ClickTrace.record("OCR", label);
-                    sikuli.click(best, label + " (OCR)");
+                    oculix.click(best, label + " (OCR)");
                 return;
             }
             com.centroid.testautomation.core.Decisions.replayForms("ocr skipped", label, "no OCR hit for the text within " + max + " px of the recorded position");
@@ -681,7 +681,7 @@ public abstract class BaseFormsPage {
     static IllegalStateException clickFailure(String label, int relX, int relY, String agentSkip, Throwable fallback) {
         return new IllegalStateException("Could not click '" + label + "' at " + relX + "," + relY + " of the Forms window. "
                 + "The Forms agent did not click it: " + (agentSkip == null ? "the agent was not tried (window position unknown or no label)" : agentSkip)
-                + ". The screen fallback (OCR/SikuliX position click) then failed: " + fallback, fallback);
+                + ". The screen fallback (OCR/OculiX position click) then failed: " + fallback, fallback);
     }
 
     /**
@@ -691,17 +691,17 @@ public abstract class BaseFormsPage {
     public void clearField() {
         if (ReplayCapabilities.functionKeys()) {
             log.info("Clear field: F5");
-            sikuli.sendShortcut(null, FormsKey.CLEAR_FIELD.key(), FormsKey.CLEAR_FIELD.modifier());
+            oculix.sendShortcut(null, FormsKey.CLEAR_FIELD.key(), FormsKey.CLEAR_FIELD.modifier());
         } else {
             log.info("Clear field: Home, Shift+End, Backspace (function keys are off on this OS)");
-            sikuli.sendShortcut(null, "HOME", null);
-            sikuli.sendShortcut(null, "END", "SHIFT");
-            sikuli.sendShortcut(null, "BACKSPACE", null);
+            oculix.sendShortcut(null, "HOME", null);
+            oculix.sendShortcut(null, "END", "SHIFT");
+            oculix.sendShortcut(null, "BACKSPACE", null);
         }
     }
 
     protected void shortcut(FormsKey key) {
-        sikuli.sendShortcut(activeRegion(), key.key(), key.modifier());
+        oculix.sendShortcut(activeRegion(), key.key(), key.modifier());
     }
 
     private static URL resource(String key) {
@@ -715,7 +715,7 @@ public abstract class BaseFormsPage {
             if (url == null) {
                 throw new MissingVisualAnchorException("Visual anchor '" + imagesRoot() + "/" + k + "' is missing. "
                         + "Capture it from the target environment (profile '" + AnchorProfile.current() + "') into src/test/resources/" + imagesRoot() + "/<profile>/" + k
-                        + " following .agent/skills/forms-pattern-matcher/SKILL.md");
+                        + " (see README.md, Forms anchors)");
             }
             try {
                 if ("file".equals(url.getProtocol())) {

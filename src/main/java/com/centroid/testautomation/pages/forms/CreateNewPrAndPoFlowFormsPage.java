@@ -46,7 +46,7 @@ public class CreateNewPrAndPoFlowFormsPage extends BaseFormsPage implements Reco
         focus(window, label);
         SecretMasker.register(secret);
         try (AuditScreenshotManager.Suppression ignored = AuditScreenshotManager.suppress()) {
-            sikuli.typeIntoFocused(secret);
+            oculix.typeIntoFocused(secret);
         }
     }
 
@@ -86,7 +86,7 @@ public class CreateNewPrAndPoFlowFormsPage extends BaseFormsPage implements Reco
 
     public void press(String keyName) {
         KeyNames.Parsed key = KeyNames.parse(keyName);
-        sikuli.sendShortcut(null, key.key(), key.modifier());
+        oculix.sendShortcut(null, key.key(), key.modifier());
     }
 
     private void focus(String window, String label) {

@@ -8,7 +8,7 @@ import java.util.Map;
 /** Converts a key as people (and the Forms recorder) write it, e.g. {@code Ctrl+S} or {@code Page Down}, into key and modifier. */
 public final class KeyNames {
 
-    /** @param key SikuliX key name or single character; @param modifier {@code CTRL}, {@code SHIFT+ALT} ... or empty */
+    /** @param key OculiX key name or single character; @param modifier {@code CTRL}, {@code SHIFT+ALT} ... or empty */
     public record Parsed(String key, String modifier) {
     }
 

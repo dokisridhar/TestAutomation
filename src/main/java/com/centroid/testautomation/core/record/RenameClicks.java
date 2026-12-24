@@ -4,14 +4,12 @@ import com.centroid.testautomation.core.forms.OcrWords;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -156,31 +154,14 @@ public final class RenameClicks {
         g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         g.drawImage(img.getSubimage(0, 0, img.getWidth(), strip), 0, 0, big.getWidth(), big.getHeight(), null);
         g.dispose();
-        Path temp = null;
         try {
-            temp = Files.createTempFile("ebs-title-", ".png");
-            ImageIO.write(big, "png", temp.toFile());
-            Process p = new ProcessBuilder("tesseract", temp.toAbsolutePath().toString(), "stdout", "--psm", "11", "tsv")
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            byte[] out = p.getInputStream().readAllBytes();
-            if (!p.waitFor(30, TimeUnit.SECONDS) || p.exitValue() != 0) {
-                return -1;
-            }
-            List<int[]> hits = OcrWords.find(new String(out, StandardCharsets.UTF_8), "Oracle Applications");
+            List<int[]> hits = OcrWords.find(com.centroid.testautomation.core.forms.Ocr.tsv(big, 11, 30), "Oracle Applications");
             return hits.isEmpty() ? -1 : Math.max(0, (hits.get(0)[1] + hits.get(0)[3] / 2) / up - TITLE_CENTRE);
         } catch (IOException e) {
             return -1;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return -1;
-        } finally {
-            try {
-                if (temp != null) {
-                    Files.deleteIfExists(temp);
-                }
-            } catch (IOException ignored) {
-                // temp file left behind
-            }
         }
     }
 

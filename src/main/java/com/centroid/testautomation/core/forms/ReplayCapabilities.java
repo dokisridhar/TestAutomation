@@ -27,9 +27,9 @@ public final class ReplayCapabilities {
         return Platform.functionKeys();
     }
 
-    /** True when OCR clicking is switched on and the Tesseract command is installed. */
+    /** True when OCR clicking is switched on and Tesseract (installed or bundled) can run. */
     public static boolean ocr() {
-        return ConfigManager.getInstance().getBoolean("forms.ocr.click", true) && tesseractOnPath(System.getenv("PATH"));
+        return ConfigManager.getInstance().getBoolean("forms.ocr.click", true) && Ocr.available();
     }
 
     public static boolean agent() {

@@ -93,7 +93,7 @@ public final class FormsStatusWarnings {
         String where = step == null ? "" : step;
         String label = (severity == StatusBarMessage.Severity.ERROR ? "Forms status bar ERROR: " : "Forms status bar warning: ")
                 + message.describe();
-        if (SikuliManager.isInitialized()) {
+        if (OculixManager.isInitialized()) {
             AuditScreenshotManager.captureDesktop().ifPresent(png -> AuditScreenshotManager.attach(label, png));
         }
         if (severity == StatusBarMessage.Severity.ERROR) {

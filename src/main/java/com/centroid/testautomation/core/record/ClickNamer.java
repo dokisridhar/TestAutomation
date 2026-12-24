@@ -14,12 +14,10 @@ import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -355,22 +353,13 @@ final class ClickNamer {
             g.dispose();
             crop = big;
         }
-        Path temp = Files.createTempFile("ebs-name-", ".png");
         try {
-            ImageIO.write(crop, "png", temp.toFile());
-            Process p = new ProcessBuilder("tesseract", temp.toAbsolutePath().toString(), "stdout", "--psm", "11", "tsv")
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            byte[] out = p.getInputStream().readAllBytes();
-            if (!p.waitFor(10, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                LOG.warn("Tesseract did not finish within 10 s: Forms clicks cannot be named");
+            String tsv = com.centroid.testautomation.core.forms.Ocr.tsv(crop, 11, 10);
+            if (tsv.isEmpty()) {
+                LOG.warn("Tesseract returned nothing: Forms clicks cannot be named");
                 return "";
             }
-            if (p.exitValue() != 0 || out.length == 0) {
-                LOG.warn("Tesseract failed (exit {}, {} bytes): Forms clicks cannot be named", p.exitValue(), out.length);
-                return "";
-            }
-            String phrase = OcrWords.phraseAt(new String(out, StandardCharsets.UTF_8), (px - x0) * up, (py - y0) * up);
+            String phrase = OcrWords.phraseAt(tsv, (px - x0) * up, (py - y0) * up);
             if (phrase.isBlank() && last && debugDir != null) {
                 dumpCrop(crop, ts, sx, sy, window, img, scale, (px - x0) * up, (py - y0) * up, debugDir);
             }
@@ -378,8 +367,6 @@ final class ClickNamer {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "";
-        } finally {
-            Files.deleteIfExists(temp);
         }
     }
 

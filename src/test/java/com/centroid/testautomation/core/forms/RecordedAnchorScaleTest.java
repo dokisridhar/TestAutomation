@@ -3,7 +3,6 @@ package com.centroid.testautomation.core.forms;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -14,7 +13,6 @@ import java.nio.file.Path;
 
 import javax.imageio.ImageIO;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.sikuli.script.Finder;
 import org.sikuli.script.Match;
@@ -25,11 +23,6 @@ import org.sikuli.script.Pattern;
  * window is drawn natively at both scales, the way a real display renders it, so this is not just a resize of one image.
  */
 public class RecordedAnchorScaleTest {
-
-    @BeforeAll
-    static void needsOpenCv() {
-        assumeFalse(SikuliManager.isUnsupportedAppleSilicon(), SikuliManager.APPLE_SILICON_HINT);
-    }
 
     private static BufferedImage window(double scale) {
         int w = (int) (500 * scale);

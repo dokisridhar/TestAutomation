@@ -163,7 +163,7 @@ public final class RecordingGenerator {
     /** Menu paths and their keys come from {@code forms.menu.shortcuts.default} and {@code forms.menu.shortcuts} (path=key;path=key). */
 
     /**
-     * Keyboard first (AGENTS.md rule 5): a run of menu clicks whose path is a known menu command (for example
+     * Keyboard first: a run of menu clicks whose path is a known menu command (for example
      * View, Query By Example, Run) becomes the key press (Ctrl+F11), so replay does not depend on where a menu opens.
      * The longest known path ending at each click wins; clicks it consumes are removed.
      */
@@ -535,7 +535,7 @@ public final class RecordingGenerator {
                         focus(window, label);
                         SecretMasker.register(secret);
                         try (AuditScreenshotManager.Suppression ignored = AuditScreenshotManager.suppress()) {
-                            sikuli.typeIntoFocused(secret);
+                            oculix.typeIntoFocused(secret);
                         }
                     }
 
@@ -575,7 +575,7 @@ public final class RecordingGenerator {
 
                     public void press(String keyName) {
                         KeyNames.Parsed key = KeyNames.parse(keyName);
-                        sikuli.sendShortcut(null, key.key(), key.modifier());
+                        oculix.sendShortcut(null, key.key(), key.modifier());
                     }
 
                     private void focus(String window, String label) {

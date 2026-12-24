@@ -17,7 +17,7 @@ import com.centroid.testautomation.core.learn.Learned;
 
 /**
  * Finds out which Java and which launcher the Forms client really uses, so nobody has to configure it by hand
- * (AGENTS.md rule 12). Facts come from three places: the Forms JVM itself (through the agent), the JNLP the
+ *. Facts come from three places: the Forms JVM itself (through the agent), the JNLP the
  * server sent, and the JVM running the tests. {@link #build} is pure so it can be tested.
  */
 public final class ClientProbe {

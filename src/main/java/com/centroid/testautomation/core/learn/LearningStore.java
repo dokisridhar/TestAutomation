@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
 import com.centroid.testautomation.core.learn.LearnedEntry.State;
 
 /**
- * Persistent knowledge the framework discovers about the client and the UI (AGENTS.md rule 12).
+ * Persistent knowledge the framework discovers about the client and the UI.
  *
  * <p>Entries are keyed by {@code fingerprint|category|key}. A different fingerprint (new JRE, new Forms
  * version...) simply never matches old entries, so they are set aside rather than deleted. Writes are atomic

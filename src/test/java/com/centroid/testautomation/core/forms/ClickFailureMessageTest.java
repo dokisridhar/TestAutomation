@@ -10,14 +10,14 @@ class ClickFailureMessageTest {
 
     @Test
     void showsTheAgentReasonAndTheFallbackFailure() {
-        Throwable sikuli = new IllegalStateException("SikuliX 2.0.5 ships Intel-only OpenCV libraries");
+        Throwable oculix = new IllegalStateException("OpenCV failed to load");
         IllegalStateException e = BaseFormsPage.clickFailure("OK", 839, 567,
-                "nearest agent control is 299 px from the recorded position (limit 250 px)", sikuli);
+                "nearest agent control is 299 px from the recorded position (limit 250 px)", oculix);
         String m = e.getMessage();
         assertTrue(m.contains("Could not click 'OK' at 839,567"), m);
         assertTrue(m.contains("299 px from the recorded position"), m);
-        assertTrue(m.contains("Intel-only OpenCV"), m);
-        assertSame(sikuli, e.getCause());
+        assertTrue(m.contains("OpenCV failed to load"), m);
+        assertSame(oculix, e.getCause());
     }
 
     @Test
