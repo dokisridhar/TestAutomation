@@ -5,10 +5,8 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
@@ -24,8 +22,8 @@ import com.sun.jna.Pointer;
 import io.github.julienmerconsulting.legerix.Legerix;
 
 /**
- * Runs Tesseract on an image: the installed {@code tesseract} command when it is on the PATH, otherwise the copy
- * bundled with OculiX (Legerix), so a machine needs nothing installed. Both return the same text and TSV formats.
+ * Runs Tesseract on an image with the copy bundled with OculiX (Legerix), so a machine needs no Tesseract installed.
+ * An installed {@code tesseract} command is never used.
  */
 public final class Ocr {
 
@@ -50,55 +48,28 @@ public final class Ocr {
     }
 
     public static boolean available() {
-        return commandOnPath() || bundledReady();
+        return bundledReady();
     }
 
-    /** Word boxes as tab-separated rows (the {@code tesseract ... tsv} columns). Empty when OCR fails. */
-    public static String tsv(BufferedImage image, int psm, int timeoutSeconds) throws IOException, InterruptedException {
-        return read(image, psm, true, timeoutSeconds);
+    /** Word boxes as tab-separated rows (Tesseract's TSV columns). Empty when OCR fails. */
+    public static String tsv(BufferedImage image, int psm) {
+        return read(image, psm, true);
     }
 
     /** Plain text. Empty when OCR fails. */
-    public static String text(BufferedImage image, int psm, int timeoutSeconds) throws IOException, InterruptedException {
-        return read(image, psm, false, timeoutSeconds).trim();
+    public static String text(BufferedImage image, int psm) {
+        return read(image, psm, false).trim();
     }
 
-    private static boolean commandOnPath() {
-        return ReplayCapabilities.tesseractOnPath(System.getenv("PATH"));
-    }
-
-    private static String read(BufferedImage image, int psm, boolean tsv, int timeoutSeconds)
-            throws IOException, InterruptedException {
-        if (!commandOnPath()) {
-            return bundledReady() ? readBundled(image, psm, tsv) : "";
-        }
-        Path temp = Files.createTempFile("ebs-ocr-", ".png");
-        Path result = Files.createTempFile("ebs-ocr-", ".out");
-        try {
-            ImageIO.write(image, "png", temp.toFile());
-            ProcessBuilder command = new ProcessBuilder("tesseract", temp.toAbsolutePath().toString(), "stdout",
-                    "--psm", Integer.toString(psm));
-            if (tsv) {
-                command.command().add("tsv");
-            }
-            Process process = command.redirectOutput(result.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                LOG.warn("Tesseract did not finish within {} s", timeoutSeconds);
-                return "";
-            }
-            return process.exitValue() == 0 ? Files.readString(result, StandardCharsets.UTF_8) : "";
-        } finally {
-            Files.deleteIfExists(temp);
-            Files.deleteIfExists(result);
-        }
+    private static String read(BufferedImage image, int psm, boolean tsv) {
+        return bundledReady() ? readBundled(image, psm, tsv) : "";
     }
 
     private static synchronized boolean bundledReady() {
         if (bundledLoaded == null) {
             try {
                 // Load by full path: the files are versioned (libtesseract.5.dylib), so a lookup by name would skip
-                // them and silently pick up an installed Tesseract instead.
+                // them and could silently pick up a system Tesseract instead.
                 Path folder = Legerix.loadNatives();
                 NativeLibrary.getInstance(library(folder, "leptonica"));
                 bundled = Native.load(library(folder, "tesseract"), Tesseract.class);

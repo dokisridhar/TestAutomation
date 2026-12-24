@@ -116,7 +116,7 @@ For example, [po_item_search.feature](src/test/resources/features/po_item_search
 | **JDK 17+** (OpenJDK) | Runs the tests. The Maven build fails on older versions. The code targets Java 17; this project and CI run it on JDK 26. | [Eclipse Temurin 26](https://adoptium.net) |
 | **Forms client launcher** | Java 17 and later have no `javaws`; the Forms client runs in its **own** JVM | [OpenWebStart](https://openwebstart.com) (OpenJDK-based). Oracle JRE 8 `javaws` works as a fallback. |
 | **A JDK, not a JRE** (the JDK above) | The optional Forms UI agent attaches to the Forms JVM through the JDK Attach API (module `jdk.attach`) | Already covered by the JDK above |
-| **OCR (Tesseract)** | Reads on-screen text when the Forms UI agent cannot answer. A copy is bundled with OculiX, so installing Tesseract is optional. | macOS: the bundled copy needs `brew install libpng jpeg-turbo libtiff`. Windows and Linux: not tested with the bundled copy; if OCR reports unavailable, install Tesseract and add it to the `PATH`. |
+| **OCR (Tesseract)** | Reads on-screen text when the Forms UI agent cannot answer. Only the copy bundled with OculiX is used; an installed Tesseract is ignored. | macOS: the bundled copy needs `brew install libpng jpeg-turbo libtiff`. Windows and Linux: not tested with the bundled copy; look for `Bundled Tesseract is unavailable` in the log if OCR does not work. |
 | Chrome or Edge | OAF tier | Latest stable |
 | An interactive desktop session | OculiX needs a real, unlocked screen | Windows is recommended for Forms runs |
 
@@ -282,7 +282,7 @@ Settings are read in this order; the first one found wins:
   4. Confirm with `scripts/desktop-helper.sh find src/test/resources/images/forms/<app>/<profile>/login/forms_window_anchor.png` while Forms is visible (expect a high score).
   5. Repeat for the anchors that fail on that machine. The rest keep using the generic set, and the scaled fallback covers small differences until you do.
 
-- **OCR (macOS and elsewhere):** the framework uses the `tesseract` command when it is on the `PATH`, and otherwise the copy bundled with OculiX. If neither can run, the text comes back empty and steps that read results fail with `No text read from ... (Forms agent and OCR)`.
+- **OCR (macOS and elsewhere):** the framework uses the copy of Tesseract bundled with OculiX. If it cannot run, the text comes back empty and steps that read results fail with `No text read from ... (Forms agent and OCR)`.
 - **Java 8 updates (macOS):** disable Java 8 auto-updates in System Settings → Java so update alerts don't steal focus during Forms runs.
 - **Linux:** use an X11 session; OculiX doesn't support Wayland.
 
@@ -313,9 +313,8 @@ order: the agent, OCR of the text, the recorded picture, the recorded position.
 | Forms exit and save alerts | The agent is off |
 | Error dialog text | After an error image matches, to add detail to the failure message |
 
-OCR uses the installed `tesseract` command when it is on the PATH, and the copy bundled with OculiX otherwise, so
-Tesseract itself does not have
-to be installed (on macOS the bundled copy still needs `libpng`, `jpeg-turbo` and `libtiff` from Homebrew).
+OCR uses the Tesseract copy bundled with OculiX, so Tesseract itself does not have to be installed (on macOS the
+bundled copy still needs `libpng`, `jpeg-turbo` and `libtiff` from Homebrew).
 
 ### Running without the agent
 
@@ -344,6 +343,36 @@ With the agent fully off, expect many recorded Forms flows to fail:
 
 With `debug.decisions=true`, `target/logs/test-run.log` shows which path each step took (search for `DECISION`).
 
+### Checking the OculiX paths
+
+**Recording** needs nothing specific to OculiX. Keep `forms.agent.enabled=true` (it reports the events and the Forms
+window position), `record.screenshots=true` and `record.name.clicks=true` (all defaults). A picture is cut out only
+for a click that could not be named; the log then says `image anchor saved as ...`.
+
+**Playback:** clicks and keys already go through OculiX by default (`forms.agent.act.click` and `.key` are `false`).
+Add `-Dforms.agent.act.type=false` so typing does too, and `-Ddebug.decisions=true` to see what each step used:
+
+| `DECISION` layer | What happened |
+|---|---|
+| `oculix keys` | OculiX typed |
+| `agent` | The agent found the control and OculiX clicked it |
+| `ocr` | OculiX clicked text read from the screen |
+| `image` | OculiX matched the recorded picture |
+| `position (weakest)` | Nothing matched, so the recorded position was clicked |
+
+A passing run does not show that image matching works; only an `image` line does. Turning the agent off does not force
+it for recorded clicks, because they then lose the window position.
+
+**Resolution and scaling.** Record and play back with the same display scale, resolution and Forms window size (see
+[Display rules](#display-rules-mandatory)).
+
+| Method | Effect of a different display |
+|---|---|
+| Image | Most sensitive: scale, theme and fonts change the pixels. Recorded pictures are resized by the scale ratio and other sizes are retried, as a fallback only. |
+| OCR | Can misread with a different scale or font. |
+| Recorded position | Breaks if the Forms window size or layout changes. |
+| Agent lookup | Finds the control by name without pixels, so it is affected least. |
+
 ### How recorded actions are replayed (by OS)
 
 The framework detects the OS and what is installed at run time and logs one line per run (`Forms replay routes on ...`).
@@ -362,7 +391,7 @@ Nothing needs configuring; the settings below only override the detection.
   just before it (the menu is still open there). That text becomes the step's name (`clicks "Edit" at position ...`),
   which is what replay OCR looks for. Frames are never written to disk; nothing is named when OCR reads nothing or the
   text looks like a secret, and that click then replays by position only.
-- OCR uses `tesseract` from the PATH, or the copy bundled with OculiX. An OCR match is accepted only when it is within
+- OCR uses the Tesseract copy bundled with OculiX. An OCR match is accepted only when it is within
   `forms.ocr.max.distance` of the recorded position, so the same word elsewhere on screen is not clicked by mistake.
 - A position is stored relative to the main Forms window (never an absolute screen coordinate) and must lie inside it;
   re-record when the window size changes.

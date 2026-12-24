@@ -194,7 +194,7 @@ public final class ScreenScan implements AutoCloseable {
     private static List<Word> ocr(Path image, double scale) {
         List<Word> out = new ArrayList<>();
         try {
-            String tsv = com.centroid.testautomation.core.forms.Ocr.tsv(javax.imageio.ImageIO.read(image.toFile()), 11, 20);
+            String tsv = com.centroid.testautomation.core.forms.Ocr.tsv(javax.imageio.ImageIO.read(image.toFile()), 11);
             for (String row : tsv.split("\n")) {
                 String[] c = row.split("\t", -1);
                 if (c.length >= 12 && "5".equals(c[0]) && !c[11].isBlank() && c[11].matches(".*[\\p{L}\\p{N}].*")) {
@@ -204,8 +204,6 @@ public final class ScreenScan implements AutoCloseable {
             }
         } catch (IOException | NumberFormatException e) {
             LOG.debug("Screen prompts were not read: {}", e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
         return out;
     }

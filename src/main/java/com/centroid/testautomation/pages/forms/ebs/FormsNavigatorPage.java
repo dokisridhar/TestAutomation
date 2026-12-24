@@ -7,6 +7,10 @@ import com.centroid.testautomation.core.forms.BaseFormsPage;
 import com.centroid.testautomation.core.forms.FormsElementNotFoundException;
 import com.centroid.testautomation.core.forms.FormsKey;
 import com.centroid.testautomation.core.forms.JnlpLauncher;
+import com.centroid.testautomation.core.forms.AnchorProfile;
+import com.centroid.testautomation.core.Decisions;
+import com.centroid.testautomation.core.forms.MissingVisualAnchorException;
+import com.centroid.testautomation.core.forms.ReplayCapabilities;
 import com.centroid.testautomation.core.Waits;
 import com.centroid.testautomation.core.config.ConfigManager;
 
@@ -89,6 +93,9 @@ public class FormsNavigatorPage extends BaseFormsPage {
     /**
      * True when the Forms window is visible, the Navigator (or the launched function's first window) is shown,
      * no error dialog is present, and the window keeps focus after being activated for keyboard input.
+     * Looks through the Forms agent first, then the pictures, then OCR for the status bar's "Record" (a form is loaded).
+     *
+     * @throws MissingVisualAnchorException when nothing found it and the Navigator picture was never captured
      */
     public boolean isNavigatorActive() {
         if (!hasActiveRegion()) {
@@ -96,28 +103,56 @@ public class FormsNavigatorPage extends BaseFormsPage {
         }
         double poll = oculix.pollInterval().toSeconds();
         Instant deadline = Instant.now().plus(Duration.ofSeconds(formsTimeout()));
-        Optional<Match> navigator = Optional.empty();
-        Optional<Match> findProfile = Optional.empty();
 
         while (Instant.now().isBefore(deadline)) {
             errorDetector.assertNoError(activeRegion());
-            navigator = hasImage(NAVIGATOR) ? findInActive(NAVIGATOR, poll) : Optional.empty();
-            findProfile = hasImage(FIND_PROFILE) ? findInActive(FIND_PROFILE, poll) : Optional.empty();
-            if (navigator.isPresent() || findProfile.isPresent()) {
-                break;
+            if (agentReportsFirstWindow()) {
+                Decisions.replayForms("agent", "Navigator", "the applet reported an open Navigator or profile window");
+                JnlpLauncher.bringFormsToFront();
+                return true;
+            }
+            Optional<Match> findProfile = hasImage(FIND_PROFILE) ? findInActive(FIND_PROFILE, poll) : Optional.empty();
+            if (findProfile.isPresent()) {
+                return activate(findProfile.get(), poll);
+            }
+            Optional<Match> navigator = hasImage(NAVIGATOR) ? findInActive(NAVIGATOR, poll) : Optional.empty();
+            if (navigator.isPresent()) {
+                return activate(navigator.get(), poll);
+            }
+            if (ReplayCapabilities.ocr()) {
+                // The status bar, not the Navigator: other windows inside Forms can cover or grey out the Navigator.
+                var area = activeRegion();
+                var lowerHalf = new org.sikuli.script.Region(area.x, area.y + area.h / 2, area.w, area.h - area.h / 2);
+                if (!oculix.findTextRegions(lowerHalf, "Record").isEmpty()) {
+                    Decisions.replayForms("ocr", "Forms form", "neither the agent nor a picture found the Navigator; OCR read "
+                            + "'Record' in the status bar, so a form is loaded (not necessarily the Navigator)");
+                    JnlpLauncher.bringFormsToFront();
+                    return true;
+                }
             }
             securityDialogs.handleIfPresent(oculix.screen());
         }
 
-        if (navigator.isEmpty() && findProfile.isEmpty()) {
-            log.warn("Neither the Navigator nor the launched function window is visible in the Forms window");
-            return false;
+        if (!hasImage(NAVIGATOR)) {
+            throw new MissingVisualAnchorException("Visual anchor '" + imagesRoot() + "/" + imageKey(NAVIGATOR)
+                    + "' is missing (profile '" + AnchorProfile.current() + "'), and neither the Forms agent nor OCR found "
+                    + "the Navigator. Capture the picture of the Navigator title.");
         }
+        log.warn("Neither the Navigator nor the launched function window is visible in the Forms window");
+        return false;
+    }
 
-        Match focusTarget = findProfile.orElseGet(navigator::get);
-        oculix.click(focusTarget, "activate Forms window header");
+    private boolean agentReportsFirstWindow() {
+        return FormsAgentClient.getInstance().snapshot()
+                .map(s -> s.windows().stream().anyMatch(w -> w.startsWith("Navigator") || w.startsWith("Find System Profile")))
+                .orElse(false);
+    }
+
+    /** Clicks the matched title to give the window the keyboard, then confirms the Forms window is still on screen. */
+    private boolean activate(org.sikuli.script.Region title, double poll) {
+        oculix.click(title, "activate Forms window");
         errorDetector.assertNoError(activeRegion());
-        return findInActive(FORMS_WINDOW, poll).isPresent();
+        return FormsAgentClient.getInstance().windowBounds().isPresent() || findInActive(FORMS_WINDOW, poll).isPresent();
     }
 
     /** True when the "Find System Profile Values" window (Profile &gt; System) is shown. */
@@ -422,9 +457,16 @@ public class FormsNavigatorPage extends BaseFormsPage {
         }
     }
 
-    /** OCR fallback: an alert is on screen when both "Yes" and "No" are read; the alert text tells exit from save. Null = no alert. */
+    /** OCR fallback: reads the exit question, or a "Yes"/"No" alert whose text tells exit from save. Null = no alert. */
     private Boolean answerAlertByOcr() {
         var area = activeRegion();
+        // The exit prompt has OK and Cancel, whose underlined letters OCR cannot read. OK is its default button, so Enter
+        // answers it, and only after the whole question was read.
+        if (!oculix.findTextRegions(area, EXIT_QUESTION).isEmpty()) {
+            log.info("Forms alert (OCR) '{}' -> Enter (OK)", EXIT_QUESTION);
+            shortcut(FormsKey.ACCEPT);
+            return true;
+        }
         var yes = oculix.findTextRegions(area, "Yes");
         var no = oculix.findTextRegions(area, "No");
         if (yes.isEmpty() || no.isEmpty()) {
@@ -438,6 +480,8 @@ public class FormsNavigatorPage extends BaseFormsPage {
         return exit;
     }
 
+    private static final String EXIT_QUESTION = "Exit Oracle Applications";
+
     private record Alert(String title, String yes, String no, boolean exitPrompt) { }
 
     /** The open alert: a window holding both a Yes and a No button. Its text decides whether it is the exit prompt. */
@@ -447,6 +491,13 @@ public class FormsNavigatorPage extends BaseFormsPage {
             return null;
         }
         for (String window : snap.get().windows()) {
+            // The exit prompt has OK and Cancel, and the applet reports it inside the main window. The question must be a
+            // label: the File menu holds an entry with the same words.
+            String ok = buttonLabel(snap.get(), window, "ok");
+            if (ok != null && snap.get().elements().stream().anyMatch(e -> window.equals(e.window()) && "LABEL".equals(e.kind())
+                    && (e.label() + " " + e.text()).contains(EXIT_QUESTION + "?"))) {
+                return new Alert(window, ok, ok, true);
+            }
             String yes = buttonLabel(snap.get(), window, "yes");
             String no = buttonLabel(snap.get(), window, "no");
             if (yes != null && no != null) {

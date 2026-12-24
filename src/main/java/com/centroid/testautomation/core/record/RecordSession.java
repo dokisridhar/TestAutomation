@@ -590,7 +590,7 @@ public final class RecordSession {
         }
         if (!namer.canName()) {
             if (!namer.warnedOff()) {
-                LOG.warn("Unnamed Forms clicks will be recorded by position only: OCR is off (needs Tesseract on PATH, "
+                LOG.warn("Unnamed Forms clicks will be recorded by position only: OCR is off (needs the bundled Tesseract, "
                         + "forms.ocr.click=true and record.name.clicks=true)");
             }
             return captured;

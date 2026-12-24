@@ -154,15 +154,8 @@ public final class RenameClicks {
         g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         g.drawImage(img.getSubimage(0, 0, img.getWidth(), strip), 0, 0, big.getWidth(), big.getHeight(), null);
         g.dispose();
-        try {
-            List<int[]> hits = OcrWords.find(com.centroid.testautomation.core.forms.Ocr.tsv(big, 11, 30), "Oracle Applications");
-            return hits.isEmpty() ? -1 : Math.max(0, (hits.get(0)[1] + hits.get(0)[3] / 2) / up - TITLE_CENTRE);
-        } catch (IOException e) {
-            return -1;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return -1;
-        }
+        List<int[]> hits = OcrWords.find(com.centroid.testautomation.core.forms.Ocr.tsv(big, 11), "Oracle Applications");
+        return hits.isEmpty() ? -1 : Math.max(0, (hits.get(0)[1] + hits.get(0)[3] / 2) / up - TITLE_CENTRE);
     }
 
     private static int rewriteFeature(Path feature, Map<String, String> byPosition) throws IOException {

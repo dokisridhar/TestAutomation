@@ -353,21 +353,16 @@ final class ClickNamer {
             g.dispose();
             crop = big;
         }
-        try {
-            String tsv = com.centroid.testautomation.core.forms.Ocr.tsv(crop, 11, 10);
-            if (tsv.isEmpty()) {
-                LOG.warn("Tesseract returned nothing: Forms clicks cannot be named");
-                return "";
-            }
-            String phrase = OcrWords.phraseAt(tsv, (px - x0) * up, (py - y0) * up);
-            if (phrase.isBlank() && last && debugDir != null) {
-                dumpCrop(crop, ts, sx, sy, window, img, scale, (px - x0) * up, (py - y0) * up, debugDir);
-            }
-            return phrase;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        String tsv = com.centroid.testautomation.core.forms.Ocr.tsv(crop, 11);
+        if (tsv.isEmpty()) {
+            LOG.warn("Tesseract returned nothing: Forms clicks cannot be named");
             return "";
         }
+        String phrase = OcrWords.phraseAt(tsv, (px - x0) * up, (py - y0) * up);
+        if (phrase.isBlank() && last && debugDir != null) {
+            dumpCrop(crop, ts, sx, sy, window, img, scale, (px - x0) * up, (py - y0) * up, debugDir);
+        }
+        return phrase;
     }
 
     /**

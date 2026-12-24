@@ -3,7 +3,6 @@ package com.centroid.testautomation.core.forms;
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.config.Platform;
 
-import java.io.File;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +26,7 @@ public final class ReplayCapabilities {
         return Platform.functionKeys();
     }
 
-    /** True when OCR clicking is switched on and Tesseract (installed or bundled) can run. */
+    /** True when OCR clicking is switched on and the bundled Tesseract can run. */
     public static boolean ocr() {
         return ConfigManager.getInstance().getBoolean("forms.ocr.click", true) && Ocr.available();
     }
@@ -39,18 +38,6 @@ public final class ReplayCapabilities {
     /** Keys win where the OS lets Forms receive them and a key is known; otherwise the recorded clicks. */
     public static MenuRoute menuRoute(boolean functionKeys, boolean keyKnown) {
         return functionKeys && keyKnown ? MenuRoute.KEY : MenuRoute.CLICKS;
-    }
-
-    static boolean tesseractOnPath(String path) {
-        if (path == null) {
-            return false;
-        }
-        for (String dir : path.split(File.pathSeparator)) {
-            if (new File(dir, "tesseract").canExecute() || new File(dir, "tesseract.exe").canExecute()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** One INFO line per run: the OS and which routes are available. */

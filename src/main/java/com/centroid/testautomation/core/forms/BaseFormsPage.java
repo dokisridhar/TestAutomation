@@ -668,7 +668,7 @@ public abstract class BaseFormsPage {
             com.centroid.testautomation.core.Decisions.replayForms("ocr skipped", label, "no OCR hit for the text within " + max + " px of the recorded position");
             log.info("'{}' was not found by OCR near its recorded position; using the position", label);
         } else if (!label.isBlank()) {
-            com.centroid.testautomation.core.Decisions.replayForms("ocr skipped", label, b == null ? "the Forms window position is unknown" : "OCR is off or Tesseract is not installed");
+            com.centroid.testautomation.core.Decisions.replayForms("ocr skipped", label, b == null ? "the Forms window position is unknown" : "OCR is off or the bundled Tesseract did not load");
         }
         try {
             clickRelativeToWindow(relX, relY, label);

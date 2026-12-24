@@ -384,7 +384,7 @@ public final class OculixManager {
     public List<Region> findTextRegions(Region area, String label) {
         try {
             BufferedImage img = screen().capture(area).getImage();
-            String tsv = Ocr.tsv(img, 11, 15);
+            String tsv = Ocr.tsv(img, 11);
             double scale = img.getWidth() / (double) Math.max(1, area.w);
             List<Region> found = new java.util.ArrayList<>();
             for (int[] b : OcrWords.find(tsv, label)) {
@@ -392,21 +392,17 @@ public final class OculixManager {
                         Math.max(1, (int) (b[2] / scale)), Math.max(1, (int) (b[3] / scale))));
             }
             return found;
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             LOG.debug("OCR text search unavailable: {}", e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
         return List.of();
     }
 
     private String readTextViaTesseract(Region region) {
         try {
-            return Ocr.text(screen().capture(region).getImage(), 6, 10);
-        } catch (IOException | RuntimeException e) {
+            return Ocr.text(screen().capture(region).getImage(), 6);
+        } catch (RuntimeException e) {
             LOG.debug("Tesseract OCR unavailable: {}", e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
         return "";
     }
