@@ -20,11 +20,12 @@ import javax.swing.*;
  */
 public class VisionAgent {
     static final int MAX_ACTIONS = 70;
-    static String model = "gemma4:26b-mlx", ollama = "http://localhost:11434/api/chat", pid;
+    static String model = "gemma4:31b-mlx", ollama = "http://localhost:11434/api/chat", pid;
     static Rectangle win = new Rectangle(0, 28, 1025, 876);
     static Robot robot;
     static Path out;
     static volatile boolean stop;
+    static Progress progress;
     static final HttpClient http = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
@@ -44,7 +45,7 @@ public class VisionAgent {
         out = Path.of("target/vision-agent", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
         Files.createDirectories(out);
         robot = new Robot();
-        Progress ui = new Progress();
+        Progress ui = progress = new Progress();
         try {
             run(goal, skills, ui, dry);
         } catch (Exception e) {
@@ -67,13 +68,20 @@ public class VisionAgent {
 
                 Reply with ONLY one JSON object, the single next action:
                 {"step":<plan step number>,"why":"short","action":"key|type|click|doubleclick|menu|read|ask|done",
-                 "key":"e.g. Tab or Ctrl+S","target":"the field, button or row, described so it can be found","text":"text to type, menu path like File>Switch Responsibility, or question","header":true|false,"expect":"what the screen should show afterwards"}
+                 "key":"e.g. Tab or Ctrl+S","target":"the field, button or row, described so it can be found","text":"text to type, menu path like File>Switch Responsibility, or question","header":true|false,
+                 "column":"column heading, when text is typed into a row of a table; else empty","row":1}
                 header is true when a type action goes into a field in the header of a form (above the lines); the program clicks that field first.
-                After typing into a form field the program presses Tab itself, so do not press Tab again to leave that field. It does not do this in a list of values or its Find box.
-                type enters text where the cursor is now; target names the field you believe has the cursor. read returns the value of target.
+                The program does not press Tab after typing. To leave a field so that Forms validates it, press Tab as your next action (not in a list of values Find box).
+                The history says where the cursor is now. Choose the next action from that field: do not press a key to reach a field or block the cursor is already in.
+                To type into a row of a table (the lines), always give column and row; the program clicks that cell first, so send no separate click.
+                Any other type enters text where the cursor is now; target names that field. read returns the value of target.
                 done only when every step of the plan is complete and visible on screen.""";
         List<String> history = new ArrayList<>(), recent = new ArrayList<>();
         boolean approved = false;
+        int tabs = 0; // Tab presses since anything else was done
+        JsonObject cursor = look(0, "none, this is the screen before the first action");
+        ui.log("   " + where(cursor));
+        history.add("before the first action, " + where(cursor));
         for (int n = 1; n <= MAX_ACTIONS && !stop; n++) {
             ui.status("Action " + n + ": thinking");
             StringBuilder user = new StringBuilder("Instruction:\n" + goal + "\nPlan:\n");
@@ -83,9 +91,14 @@ public class VisionAgent {
             user.append("\nThe screenshot is the screen now. What is the next action?");
             JsonObject a = json(chat(system, user.toString(), shot(n), true));
             String action = str(a, "action"), key = str(a, "key"), target = str(a, "target"), text = str(a, "text");
+            // A small model may name the key as the action: {"action":"Tab"}.
+            if (action.matches("(?i)tab|enter|esc|up|down|pageup|pagedown|f\\d{1,2}|((ctrl|shift|alt)\\+)+\\w+")) {
+                key = action;
+                action = "key";
+            }
             String did = switch (action) {
                 case "key" -> "key " + key;
-                case "type" -> "type \"" + text + "\" in " + target;
+                case "type" -> "type \"" + text + "\" in " + (target.isEmpty() ? str(a, "column") : target);
                 case "menu" -> "menu " + text;
                 default -> action + " " + (target.isEmpty() ? text : target);
             };
@@ -95,6 +108,18 @@ public class VisionAgent {
 
             recent.add(did);
             if (recent.size() > 6) recent.removeFirst();
+            // Tab is exempt from the repeat guard, so a model hunting for a field with it needs its own limit.
+            if (action.equals("key") && key.equalsIgnoreCase("Tab")) tabs++;
+            else if (action.matches("type|click|doubleclick|menu")) tabs = 0;
+            if (tabs > 12) {
+                action = "ask";
+                text = "I keep pressing Tab and have not reached the field. What should I do?";
+                tabs = 0;
+            } else if (tabs > 10) {
+                history.add("REFUSED: Tab was pressed 10 times in a row without entering anything. Click the field you need directly.");
+                ui.log("   refused: too many Tabs in a row, click the field instead");
+                continue;
+            }
             if (!key.equalsIgnoreCase("Tab") && Collections.frequency(recent, did) >= 3) {
                 action = "ask";
                 text = "I have tried \"" + did + "\" three times. What should I do?";
@@ -119,6 +144,42 @@ public class VisionAgent {
                 ui.log("   refused: Approve was already clicked");
                 continue;
             }
+            // A save creates a real record, so the person checks the form first, including tabs not on screen.
+            boolean save = action.equals("key") && key.replace(" ", "").equalsIgnoreCase("Ctrl+S")
+                    || (action.equals("menu") && text.toLowerCase().contains("save"))
+                    || (action.endsWith("click") && target.toLowerCase().contains("save"));
+            if (save) {
+                String check = str(json(chat("Read values from the screenshot exactly. Do not guess.",
+                        "Instruction:\n" + goal + "\nList every filled field visible on the form with its value, then anything that differs from "
+                                + "the instruction or was not asked for. Reply ONLY JSON {\"values\":\"...\",\"differences\":\"... or none\"}.", shot(n), true)), "differences");
+                String typed = String.join("; ", history.stream().filter(h -> h.startsWith("type ") && !h.contains(" -> NOT DONE: ")).map(h -> h.substring(0, h.indexOf(" -> "))).toList());
+                String answer = ui.ask("About to save. Please check the form, including the other line tabs.\nEntered: " + typed
+                        + "\nThe model sees these differences: " + check + "\nType yes to save, or say what to fix.");
+                if (!answer.trim().equalsIgnoreCase("yes")) {
+                    history.add("NOT SAVED. asked the user to confirm the save -> user said: " + answer);
+                    recent.clear();
+                    continue;
+                }
+            }
+            if (action.equals("type") && text.isEmpty()) {
+                history.add("REFUSED: type with no text. Put the value from the instruction in \"text\".");
+                ui.log("   refused: nothing to type");
+                continue;
+            }
+            // Clicking the header field that already has the cursor changes nothing, and a model can repeat it for ever.
+            if (action.equals("click") && str(cursor, "area").equalsIgnoreCase("header")
+                    && target.toLowerCase().replaceAll("\\b(the|header|field|text box)\\b", "").trim().equalsIgnoreCase(str(cursor, "field"))) {
+                history.add("REFUSED: " + did + ". The cursor is already in that field, so this click step is complete. Go on to the next step: type the value.");
+                ui.log("   refused: the cursor is already there");
+                continue;
+            }
+            // Next Block from a line leaves the lines: in Requisitions it opens Distributions.
+            if (action.equals("key") && key.replace(" ", "").equalsIgnoreCase("Shift+PageDown") && str(cursor, "area").equalsIgnoreCase("lines")) {
+                history.add("REFUSED: " + did + ". The cursor is already in the lines; " + where(cursor) + ". Click the field you need, or Tab along this row.");
+                ui.log("   refused: the cursor is already in the lines");
+                continue;
+            }
+            String notDone = "target not found or unknown action";
             boolean sent = switch (action) {
                 case "key" -> { press(key); yield true; }
                 case "type" -> {
@@ -127,13 +188,22 @@ public class VisionAgent {
                         if (!click(headerBox(target), 1, ui)) yield false;
                         settle();
                     }
-                    type(text);
-                    // Leaving the field makes Forms validate it; a list of values must keep the cursor in Find.
-                    if (!target.toLowerCase().matches(".*(\\bfind\\b|list of values|\\blov\\b|search).*")) {
-                        robot.delay(300);
-                        press("Tab");
-                        did += ", then Tab";
-                        ui.log("   pressed Tab");
+                    // In a popup, Forms can pick the only match and open the form before the whole text is typed.
+                    boolean popupOpen = str(cursor, "area").equalsIgnoreCase("dialog") || !str(cursor, "popup").isEmpty();
+                    // Clicking the cell is more dependable than trusting where the model thinks the cursor is.
+                    String column = str(a, "column");
+                    if (!popupOpen && !column.isEmpty() && !headerField(a, target)) {
+                        if (!click(cell(column, str(a, "row")), 1, ui)) {
+                            recent.removeLast();
+                            notDone = "column " + column + " is not on screen. Press Tab to scroll the row until its heading shows, then type again.";
+                            yield false;
+                        }
+                        settle();
+                    }
+                    int typed = type(text, popupOpen);
+                    if (typed < text.length()) {
+                        did += " (only \"" + text.substring(0, typed) + "\" was typed: the window changed, so typing stopped. Do not type the rest.)";
+                        ui.log("   typing stopped after \"" + text.substring(0, typed) + "\": the window changed");
                     }
                     yield true;
                 }
@@ -142,27 +212,62 @@ public class VisionAgent {
                 case "menu" -> menu(text, ui);
                 default -> false;
             };
-            if (!sent) { history.add(did + " -> NOT DONE: target not found or unknown action"); continue; }
+            if (!sent) {
+                ui.log("   NOT DONE: " + notDone);
+                history.add(did + " -> NOT DONE: " + notDone);
+                continue;
+            }
             approved |= approveClick;
             settle();
-            String expect = str(a, "expect");
-            JsonObject c = json(chat("You check the result of one action in an Oracle Forms window. Report only what is visible. "
-                            + "Look for popup windows, dialogs, list of values windows, and error or FRM-/APP- messages, including the status bar at the bottom.",
-                    "Action performed: " + did + "\nExpected: " + expect + "\nReply ONLY JSON {\"ok\":true|false,\"popup\":\"title or empty\",\"error\":\"message or empty\",\"observed\":\"one sentence\"}.",
-                    shot(n), true));
-            String popup = str(c, "popup"), error = str(c, "error");
-            boolean ok = c.has("ok") && c.get("ok").getAsBoolean();
-            String seen = (ok ? "OK. " : "NOT AS EXPECTED. ") + str(c, "observed") + (popup.isEmpty() ? "" : " Popup: " + popup) + (error.isEmpty() ? "" : " ERROR: " + error);
+            cursor = look(n, did);
+            String popup = str(cursor, "popup"), error = str(cursor, "error");
+            boolean ok = cursor.has("ok") && cursor.get("ok").getAsBoolean();
+            String seen = (ok ? "OK. " : "NOT AS EXPECTED. ") + str(cursor, "observed") + (popup.isEmpty() ? "" : " Popup: " + popup) + (error.isEmpty() ? "" : " ERROR: " + error);
             ui.log("   " + seen);
-            history.add(did + " -> " + seen);
+            ui.log("   " + where(cursor));
+            history.add(did + " -> " + seen + " Now " + where(cursor) + ".");
         }
         ui.log(stop ? "Stopped by the user." : "Stopped: reached " + MAX_ACTIONS + " actions.");
+    }
+
+    static final String LOOK_SYSTEM = "You check an Oracle Forms window after an action. Report only what is visible, not what the action should have done. "
+            + "Find the input cursor: a thin vertical line inside one field, or text highlighted as selected. A yellow field is only a required field, "
+            + "and a dark blue marker is only the current record. Name the field that has the cursor. For a table, name the column from the heading "
+            + "straight above that field; otherwise use the label to its left. If you see no cursor and no highlight, the field is unknown; do not guess. "
+            + "Then look for popup windows, dialogs, list of values windows, and error or FRM-/APP- messages, including the status bar at the bottom.";
+    static final String LOOK_USER = "Reply ONLY JSON {\"window\":\"title of the active window\",\"area\":\"header|lines|below lines|dialog|menu|unknown\","
+            + "\"field\":\"label or column heading of the field with the cursor, or unknown\",\"value\":\"its text, empty if blank\",\"ok\":true|false,"
+            + "\"popup\":\"title or empty\",\"error\":\"message or empty\",\"observed\":\"one sentence\"}. "
+            + "ok is false if the action had no visible effect or caused an error.";
+
+    /** One look after an action: what happened, and where the cursor is now. */
+    static JsonObject look(int n, String did) throws Exception {
+        String question = "Action performed: " + did + "\n" + LOOK_USER;
+        BufferedImage image = shot(n);
+        long taken = System.currentTimeMillis();
+        JsonObject seen = json(chat(LOOK_SYSTEM, question, image, true));
+        if (!str(seen, "field").isEmpty() && !str(seen, "field").equalsIgnoreCase("unknown")) return seen;
+        // The cursor blinks every half second, so the second picture is taken in the other half of the blink.
+        front();
+        robot.delay((int) Math.floorMod(500 - (System.currentTimeMillis() - taken), 1000L));
+        image = robot.createScreenCapture(win);
+        if (n > 0) ImageIO.write(image, "png", out.resolve("%03d.png".formatted(n)).toFile());
+        return json(chat(LOOK_SYSTEM, question, image, true));
+    }
+
+    static String where(JsonObject c) {
+        return "the cursor is in field '" + str(c, "field") + "' (" + str(c, "area") + ") of window '" + str(c, "window")
+                + "', holding '" + str(c, "value") + "'";
     }
 
     static boolean headerField(JsonObject action, String target) {
         String t = target.toLowerCase();
         if (t.matches(".*\\b(lines?|column)\\b.*") && !t.contains("header")) return false;
         return str(action, "header").equals("true") || t.contains("header") || t.contains("description");
+    }
+
+    static String cell(String column, String row) {
+        return "the text box in line " + (row.isEmpty() ? "1" : row) + " of the table, directly below the column heading '" + column + "'";
     }
 
     static String headerBox(String target) {
@@ -236,12 +341,17 @@ public class VisionAgent {
         return s;
     }
 
+    /** Brings Forms to the front; if that fails, waits for the person, so the run and its entries are not lost. */
     static void front() throws Exception {
         String ask = "tell application \"System Events\" to unix id of first process whose frontmost is true";
         if (sh("osascript", "-e", ask).equals(pid)) return;
-        sh("osascript", "-e", "tell application \"System Events\" to set frontmost of (first process whose unix id is " + pid + ") to true");
-        Thread.sleep(900);
-        if (!sh("osascript", "-e", ask).equals(pid)) throw new IllegalStateException("the Forms window is not in front");
+        while (true) {
+            sh("osascript", "-e", "tell application \"System Events\" to set frontmost of (first process whose unix id is " + pid + ") to true");
+            Thread.sleep(900);
+            if (sh("osascript", "-e", ask).equals(pid)) return;
+            String answer = progress.ask("The Forms window is not in front. Make it visible, then type ok to continue, or stop.");
+            if (stop || answer.trim().equalsIgnoreCase("stop")) throw new IllegalStateException("stopped by the user");
+        }
     }
 
     static BufferedImage shot(int n) throws Exception {
@@ -315,9 +425,12 @@ public class VisionAgent {
         codes.reversed().forEach(robot::keyRelease);
     }
 
-    static void type(String text) throws Exception {
+    /** Types the text; when watching, stops as soon as another window becomes active. Returns the characters typed. */
+    static int type(String text, boolean watch) throws Exception {
         String shifted = "~!@#$%^&*()_+{}|:\"<>?", base = "`1234567890-=[]\\;',./";
         front();
+        Rectangle title = watch ? activeTitle(shot(0)) : null;
+        int typed = 0;
         for (char c : text.toCharArray()) {
             int i = shifted.indexOf(c);
             boolean shift = i >= 0 || Character.isUpperCase(c);
@@ -328,7 +441,27 @@ public class VisionAgent {
             robot.keyRelease(code);
             if (shift) robot.keyRelease(KeyEvent.VK_SHIFT);
             robot.delay(40);
+            typed++;
+            if (title != null) {
+                // Time for Forms to close the popup and open the form.
+                robot.delay(1200);
+                if (!title.equals(activeTitle(shot(0)))) break;
+            }
         }
+        return typed;
+    }
+
+    /** The top edge of the active window's blue title bar, or null. */
+    static Rectangle activeTitle(BufferedImage image) {
+        for (int y = 0; y < image.getHeight(); y++)
+            for (int x = 0, run = 0; x < image.getWidth(); x++) {
+                int rgb = image.getRGB(x, y);
+                boolean blue = (rgb >> 16 & 255) <= 25 && Math.abs((rgb >> 8 & 255) - 0x86) <= 20 && Math.abs((rgb & 255) - 0xcb) <= 20;
+                if (blue) run++;
+                if ((!blue || x == image.getWidth() - 1) && run >= 150) return new Rectangle(blue ? x - run + 1 : x - run, y, run, 1);
+                if (!blue) run = 0;
+            }
+        return null;
     }
 
     // ---- progress window, beside the applet ----

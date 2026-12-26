@@ -1,7 +1,7 @@
 # Skill: working in Oracle Forms (EBS R12.2)
 
 ## Keyboard first
-Use a keyboard shortcut whenever one exists. Use the mouse or a menu only when there is no shortcut.
+Moving between fields: click the field you need. To type into a line, give its column heading and the program clicks the cell. Tab is only advice: it helps to leave a field you just filled, and to scroll the row sideways to a column that is off screen (do not use the scrollbar). For a field in another block, click it or use block navigation. For other functions, use the keyboard shortcut.
 
 | Function | Key | Function | Key |
 |---|---|---|---|
@@ -26,37 +26,43 @@ Switching responsibility has no shortcut: use the menu File > Switch Responsibil
 
 ## Working rules
 - Structure is forms > block > record > item. Clear Field, Record, Block and Form clear different levels.
-- Before creating a new document, make sure the block is empty. Clear it (F7) only if it has data. Default values such as Operating Unit, Type and Status are not data: a form showing only those is already empty.
+- Default values such as Operating Unit, Type and Status are not data: a form showing only those is already empty. Clear a block (F7) only if it has data.
 - If a "save changes?" question appears, ask the user.
-- Before typing, read the field. If it already holds the value, do not type it again: typing adds to what is there. Go on to the next step.
-- If the field holds wrong text, clear it (F5) before typing.
-- After typing a value in a field, leave the field with Tab so Forms validates it. The program presses this Tab itself after typing, so do not press it again. In a list of values Find box it does not.
-- After every action, wait and look for popups, dialogs and status bar messages before the next step.
-- If there is an error, report it, then choose the next step based on what the error says. Do not repeat the same action blindly.
+- If there is an error, report it, then choose the next step based on what the error says.
 - If the instruction is unclear or more than one field matches, ask the user.
-- To fill a field with a list of values: put the cursor in the field, press Ctrl+L, pick the row (type part of the value in Find, or double click the row), and confirm it is in the field.
-- Do not click Approve before the requisition is saved and has a Number. Click Approve only once.
+- Do not click Approve before the requisition is saved and has a Number. Click Approve only once. After OK in the approval window the form clears to a blank requisition; that is expected, so do not retry.
+
+## How Forms behaves
+- The cursor shows as a thin caret or highlighted text. A yellow field is only a required field, and a dark blue marker is only the current record.
+- Tab validates the value and moves on. It can scroll the lines sideways or switch tab page; the value is still entered.
+- Forms fills some fields itself (record numbers, defaults, values derived from another field).
+- A list of values opens with Ctrl+L from its field. It has a Find box, a Find button, the rows and an OK button.
 
 ## Opening a form
-- To close an open form press F4, then look again. If it asks to save changes, ask the user.
-- When only the Navigator is showing, never press F4: it exits Oracle Applications.
-- Follow the hierarchy menu > submenu > submenu. "A->B" means menu A, then submenu B under it. They are two different rows, even when both have the same name.
-- Click menu A once to highlight it. If nothing is indented under it, press Enter to open it. Then move with Down to B among the indented rows and press Enter.
-- Do not double click a menu again and again: each double click opens or closes it.
-- Look for B only under A. If it is not there, report that it does not exist and ask the user. Never go on into another main menu.
-- Use Ctrl+L in the Navigator only when the instruction names a function without a menu.
+First rule: the instruction must name the function (a form name, a menu path, or the window that is already open). If it does not, never start the transaction: do not open a form, type or save anything. Ask the user which function to use. Do not guess it from the data.
+
+There are two ways, both from the Navigator. Use the one that matches the instruction.
+
+By menu path, when the instruction gives one such as "A->B->C":
+- Each name is a row in the function list, indented under the one before it. The last name is the function that opens the form.
+- Click A and press Enter to open it, then do the same for B under it. Click the function and press Enter to open the form.
+- A row with + is closed and a row with - is already open: do not press Enter on an open menu, it closes it. Double click also opens or closes a menu.
+- "A->B" means two different rows, even with the same name. If B is not under A, ask the user.
 - Use the function list on the left, not the Top Ten List.
-- After a form opens, click into it before any Tab or typing, so that the form has the keyboard. When the instruction enters a field in the header, click that field itself, so the form gets the keyboard and the cursor is in the right place. On the Requisitions window that is the header Description, never Operating Unit.
-- Before typing into any header field, click that field, even if the cursor seems to be there. The program does this click for a type action marked as header.
+
+By function name, when the instruction gives only a name such as "Requisitions":
+- Press Ctrl+L in the Navigator. The "Form Functions" window opens with a Find box that holds % and a list of functions.
+- Type the name in the Find box (header is false). The box then reads like "Requisitions%" and the list narrows. Do not press Tab.
+- The form can open by itself while the name is being typed, when only one row is left. If the window is already open, type nothing more and go to the next step.
+- Otherwise click the row whose text is exactly the name, then click OK. "Requisition Summary" and "Requisition Templates" are not "Requisitions".
+- If the exact name is not listed, click Find. If it is still not there, ask the user.
+
+Also:
+- F4 closes an open form. On the bare Navigator F4 exits Oracle Applications, so never press it there.
+- Switching responsibility has no shortcut (see above).
 
 ## Requisitions window
-- A new form starts with the cursor in Operating Unit. Never type the description there.
-- "Description" in an instruction means the header Description, below Number. It is not the Description column of the lines. Click that header field before typing.
-- Line columns in Tab order: Num, Type, Item, Rev, Category, Description, UOM, Quantity, Price, Need-By. Tab scrolls the lines sideways by itself, so never use the scrollbar.
-- To reach Item use the keyboard: from the header press Shift+PageDown (cursor lands on Num), then Tab to Type, then Tab to Item. Check that the cursor is in Item before typing.
-- Num is filled in by Forms. Never type in it or clear it. If text lands in Num, put 1 back.
-- After the Item is entered and you press Tab, Forms fills Description, UOM, Price. Keep pressing Tab to reach Quantity, then Need-By.
-- Tab from Need-By goes to the Source Details tab. That is normal.
-- Supplier and Site are below the lines, on the right.
-- A new requisition already has an empty line 1. Do not insert a record.
-- Supplier and Site are far from the lines in Tab order: click the field, then press Ctrl+L.
+- "Description" means the header Description below Number, not the lines column, and not Operating Unit, where a new form starts.
+- Line 1 already exists. Columns in Tab order: Num, Type, Item, Rev, Category, Description, UOM, Quantity, Price, Need-By.
+- Tab from the header Description lands on line 1 Num. Shift+PageDown from a line opens Distributions.
+- Supplier and Site are below the lines, on the right. They belong to the current line but Tab does not reach them. Never Tab to them. For each, click the field (this click is needed, because nothing is typed into the field itself), then press Ctrl+L.
