@@ -1008,7 +1008,7 @@ async function loadFeatures() {
     '<button class="btn secondary sm" onclick="exportZip(\'feature\', \'' + esc(f.file) + '\')">Export</button>' +
     '<button class="btn danger sm" data-file="' + esc(f.file) + '" onclick="removeFeature(event, this)">Remove</button>' +
     '</span></b>' + (stampText(f) ? '<div class="hint" style="margin:2px 0 6px">' + esc(stampText(f)) + '</div>' : '') + '<table class="scntbl">' +
-    f.scenarios.map(s => '<tr><td>' + esc(s.name) + '</td><td class="sctags">' + s.tags.map(t => '<span class="tag" onclick="useTag(\'' + esc(t) + '\')">' + esc(t) + '</span>').join('') +
+    f.scenarios.map(s => '<tr><td>' + esc(s.name) + needBadge(s) + '</td><td class="sctags">' + s.tags.map(t => '<span class="tag" onclick="useTag(\'' + esc(t) + '\')">' + esc(t) + '</span>').join('') +
       '</td><td class="scacts"><button class="btn sm runone" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="runOne(this)">Run</button> ' + (s.outline ? '' : '<button class="btn secondary sm" data-file="' + esc(f.file) + '" data-line="' + s.line + '" onclick="openData(this)">With data file</button> ') + '<button class="btn danger sm stopone" disabled onclick="post(\'stop\')">Stop</button></td></tr>' + (s.steps.length ? '<tr class="scdetail"><td colspan="3">' + stepsView(Object.assign({file: f.file}, s)) + '</td></tr>' : '')).join('') + '</table></div>'
   ).join('') || '<div class="empty">No features found.</div>';
   applyFilter();
@@ -1016,7 +1016,16 @@ async function loadFeatures() {
   document.querySelectorAll(".stopone").forEach(b => b.disabled = !isBusy);
 }
 let isBusy = false;
-function runOne(btn) {
+function needBadge(s) {
+  const needs = scenarioNeeds(s.steps);
+  return needs.length ? ' <span class="pending" title="' + esc(needs.map(m => m.step + '\n  needs: ' + needText(m)).join('\n')) + '">Missing steps: ' + needs.length + '</span>' : '';
+}
+async function runOne(btn) {
+  const feature = (await api('features')).features.find(f => f.file === btn.dataset.file);
+  const needs = (feature ? feature.scenarios : []).filter(s => !Number(btn.dataset.line) || s.line === Number(btn.dataset.line))
+    .flatMap(s => scenarioNeeds(s.steps));
+  if (needs.length && !confirm('Steps are missing:\n\n' + needs.map(m => '- ' + needText(m) + '\n    needed by: ' + m.step).join('\n')
+    + '\n\nAdd them in Project > Edit steps.\n\nRun anyway?')) return;
   post('run', {feature: btn.dataset.file, line: Number(btn.dataset.line || 0), env: $('env').value, headless: $('headless').checked, useOpen: $('useOpen').checked});
 }
 async function loadProject() {
@@ -1389,6 +1398,100 @@ function closeEdit() {
   window.scrollTo({top: 0});
   loadProject(); loadFeatures();
 }
+// Whether a step runs against Oracle Forms or a web page. A step that says neither (a variable, a wait) stays on the side of the step before it.
+const FORMS_STEP = /\bin Forms\b|\bForms (window|status bar|Navigator|function|keyboard|client)\b|launches the "|Master Items/;
+const WEB_STEP = /^(the user (logs in|selects|enters|chooses|presses|navigates|captures the (page message|".*" field|focused field))|the page |the .+ Home Page|the offline )|OAF function/;
+function onForms(text, before) {
+  const t = text.trim().replace(/^(Given|When|Then|And|But|\*)\s+/, '');
+  return FORMS_STEP.test(t) || (!WEB_STEP.test(t) && before);
+}
+// What a step needs from an earlier step in the same scenario or its Background: [needs, pattern of the dependent step].
+const STEP_NEEDS = [
+  ['login', /^(the .+ Home Page should be displayed$|the user (selects|enters|chooses|presses|captures the (page message|".*" field|focused field)|ends the EBS session)\b|the page )/],
+  ['responsibility', /^(launches|requests) the "/],
+  ['forms', /\bin Forms\b|\bForms (window "|status bar)|^the "[^"]*" field of "|organization "[^"]*"|in Master Items\b|^Master Items |Item Search results/],
+  ['organization', /^(changes organization to |the Item Search results )/],
+  ['query', /^Master Items should report /],
+  ['queryAll', /^every listed item /],
+  ['item', /^the user (finishes the item|skips the rest of the item)/]
+];
+// What a step gives the steps after it.
+const STEP_GIVES = [
+  [/^(the user logs in with |the user is signed in to )/, ['login']],
+  [/^(the user selects the responsibility |the user is signed in to )/, ['responsibility']],
+  [/^(the Oracle Forms window should be open|the Oracle Forms Navigator window should be active|the Forms window "|launches the "|selects organization )|opened the Forms function /, ['forms']],
+  [/^selects organization /, ['organization']],
+  [/^the user queries item /, ['query']],
+  [/^the user queries every item /, ['queryAll']],
+  [/^the user begins item /, ['item']]
+];
+// The lines that meet a need; <...> is a value only the user knows.
+const NEED_FIX = {
+  login: ['the user logs in with valid credentials'],
+  responsibility: ['the user selects the responsibility "<responsibility>"'],
+  forms: ['the Oracle Forms window should be open'],
+  organization: ['selects organization "<organization code>"'],
+  query: ['the user queries item "<item>" in Master Items'],
+  queryAll: ['the user queries every item of organization "<organization code>" listed in "<data file>" in Master Items'],
+  item: ['the user begins item "<item name>"']
+};
+const stepBody = text => text.trim().replace(/^(Given|When|Then|And|But|\*)\s+/, '');
+// Missing dependencies of one step, given what earlier steps provided (a Set, updated here). Returns [{what, lines}].
+function missingNeeds(text, have) {
+  const t = stepBody(text), out = [];
+  for (const [need, pattern] of STEP_NEEDS) {
+    if (pattern.test(t) && !have.has(need)) {
+      out.push({lines: NEED_FIX[need]});
+      have.add(need); // report it once, at the first step that needs it
+    }
+  }
+  // {name} reads a value that an earlier step saved
+  for (const m of t.matchAll(/\{([A-Za-z][A-Za-z0-9_.-]*?)(?:\.(?:severity|code|record))?(?:\[[A-Za-z0-9]+\])?\}/g)) {
+    if (!have.has('$' + m[1])) {
+      out.push({lines: ['the user sets the value "' + m[1] + '" to "<value>"'], note: 'ignore this if a data file or an earlier scenario provides it'});
+      have.add('$' + m[1]);
+    }
+  }
+  const saved = /(?:\bas|sets the value) "([^"]+)"/.exec(t);
+  if (saved && /captures |sets the value /.test(t)) have.add('$' + saved[1]);
+  STEP_GIVES.forEach(([pattern, gives]) => { if (pattern.test(t)) gives.forEach(g => have.add(g)); });
+  if (/^the user ends the EBS session/.test(t)) ['login', 'responsibility', 'forms', 'organization'].forEach(x => have.delete(x));
+  return out;
+}
+// Missing dependencies of a whole scenario as listed by the server, Background steps first.
+function scenarioNeeds(steps) {
+  const have = new Set();
+  return steps.flatMap(s => { const text = s.replace(/^\(Background\) /, ''); return missingNeeds(text, have).map(m => Object.assign({step: text}, m)); });
+}
+const needText = m => m.lines.join(' / ') + (m.note ? ' (' + m.note + ')' : '');
+// Inserts the missing lines above the step that needs them, asking for any value only the user knows.
+async function insertNeed(n, lines) {
+  const filled = [];
+  for (let line of lines) {
+    for (const blank of line.match(/<[^>]+>/g) || []) {
+      const value = prompt('Value for ' + blank.slice(1, -1) + ':');
+      if (!value) return;
+      if (value.includes('"')) { toast('Leave quotes out of the value', 'err'); return; }
+      line = line.replace(blank, () => value);
+    }
+    filled.push(line);
+  }
+  const given = /^Given /.test($('ed' + n).value.trim());
+  for (let i = 0; i < filled.length; i++) {
+    await saveStep(n + i, 'insert-before', (given && !i ? 'Given ' : 'And ') + filled[i]);
+  }
+}
+function needRow(n, m) {
+  return '<div class="hint" style="display:flex;gap:6px;align-items:center;margin:3px 0;padding:2px 6px;border-left:3px solid var(--warn)"><span style="flex:1">The next step needs this first: <code>' + esc(needText(m)) + '</code></span>'
+    + '<button class="btn sm" data-lines="' + esc(JSON.stringify(m.lines)) + '" onclick="insertNeed(' + n + ', JSON.parse(this.dataset.lines))">Insert</button></div>';
+}
+// The row's error checks: the status bar exists only in Forms; a web page has its own error check.
+function checkButtons(n, forms) {
+  const add = (label, title, step) => '<button class="btn secondary sm" title="' + title + '" onclick="saveStep(' + n + ',\'insert\',\'' + step + '\')">' + label + '</button>';
+  if (!forms) return add('Add stop-on-error check', 'Adds a step that fails here, so the later steps do not run, when the web page shows an error box or an APP-/ORA- message', 'And the page should show no error');
+  return add('Add status bar check', 'Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error', 'And the Forms status bar is checked')
+    + add('Add stop-on-error check', 'Adds a step that fails here, so the later steps do not run, when the status bar shows an error or no records', 'And the Forms status bar should show no error');
+}
 async function loadEditLines() {
   const j = await api('revision/lines?file=' + encodeURIComponent(editFile));
   let diff = [];
@@ -1400,7 +1503,8 @@ async function loadEditLines() {
   const rows = diff.length ? diff : j.lines.map(l => ({type: 'same', n: l.n, text: l.text, old: l.text}));
   const mark = {added: ['Added', 'var(--ok)'], changed: ['Changed', 'var(--warn)']};
   const badge = (t, old) => mark[t] ? '<span class="pending" style="margin:0;background:color-mix(in srgb,' + mark[t][1] + ' 17%,transparent);color:' + mark[t][1] + '" title="' + (t === 'changed' ? 'Live version: ' + esc(old.trim()) : 'Not in the live version') + '">' + mark[t][0] + '</span>' : '';
-  let stepNo = 0;
+  let stepNo = 0, forms = false, inBackground = false, afterBackground = false;
+  let have = new Set(), backgroundHave = new Set(), needCount = 0;
   const html = rows.map(r => {
     if (r.type === 'removed') {
       return '<div style="margin:3px 0;padding:2px 6px;border-left:3px solid var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent);font:12px var(--mono);white-space:pre-wrap"><span class="pending" style="margin:0 8px 0 0;background:color-mix(in srgb,var(--bad) 17%,transparent);color:var(--bad)">Deleted</span><s>' + esc(r.old.trim()) + '</s> <span class="hint" style="margin:0">(live line ' + r.oldN + '; removed on release)</span></div>';
@@ -1411,13 +1515,25 @@ async function loadEditLines() {
       return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><input type="checkbox" class="edsel" data-off="1" value="' + l.n + '" onclick="pickEditStep(this, event)" title="Select for the bulk actions (shift-click selects a range)"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)">off</span><s class="hint" style="flex:1;margin:0;font:12px var(--mono)">' + esc(l.text.trim().replace(/^# disabled: /, '')) + '</s><span class="pending" style="margin:0">Disabled</span><button class="btn sm" onclick="saveStep(' + l.n + ',\'enable\')">Enable</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
     }
     if (!l.step) {
-      if (/^\s*(Scenario|Scenario Outline|Background)\b/.test(l.text)) stepNo = 0;
+      if (/^\s*(Scenario|Scenario Outline|Background)\b/.test(l.text)) {
+        stepNo = 0;
+        // Each scenario starts on the web, or wherever the Background left off.
+        if (inBackground) afterBackground = forms;
+        inBackground = /^\s*Background\b/.test(l.text);
+        forms = !inBackground && afterBackground;
+        if (/^\s*Background\b/.test(l.text)) have = backgroundHave;
+        else have = new Set(backgroundHave);
+      }
       return '<div class="hint" style="' + tint + 'font:12px var(--mono);white-space:pre-wrap">' + esc(l.text) + (mark[r.type] ? ' ' + badge(r.type, r.old) : '') + '</div>';
     }
-    return '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><input type="checkbox" class="edsel" value="' + l.n + '" onclick="pickEditStep(this, event)" title="Select for Delete selected (shift-click selects a range)"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)" title="Step number in this scenario (feature line ' + l.n + ')">' + (++stepNo) + '.</span><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' + tabMark(l.text) + badge(r.type, r.old) +
-      '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" title="Move this step up" onclick="saveStep(' + l.n + ',\'move-up\')">Move up</button><button class="btn secondary sm" title="Move this step down" onclick="saveStep(' + l.n + ',\'move-down\')">Move down</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Pick a ready-made group of steps to add after this one" onclick="samplesFrom(' + l.n + ')">Add sample after</button><button class="btn secondary sm" title="Copy this step above it" onclick="saveStep(' + l.n + ',\'duplicate-above\')">Duplicate above</button><button class="btn secondary sm" title="Copy this step below it" onclick="saveStep(' + l.n + ',\'duplicate-below\')">Duplicate below</button><button class="btn secondary sm" title="Adds a step that reads the Forms status bar: no records = warning, any other FRM-/APP-/ORA- message = error" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar is checked\')">Add status bar check</button><button class="btn secondary sm" title="Adds a step that fails here, so the later steps do not run, when the status bar shows an error or no records" onclick="saveStep(' + l.n + ',\'insert\',\'And the Forms status bar should show no error\')">Add stop-on-error check</button><button class="btn secondary sm" title="Skip this step when the test runs; Enable brings it back" onclick="saveStep(' + l.n + ',\'disable\')">Disable</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
+    forms = onForms(l.text, forms);
+    const needs = missingNeeds(l.text, have);
+    needCount += needs.length;
+    return needs.map(m => needRow(l.n, m)).join('') + '<div class="steps" style="display:flex;gap:6px;align-items:center;margin:3px 0;' + tint + '"><input type="checkbox" class="edsel" value="' + l.n + '" onclick="pickEditStep(this, event)" title="Select for Delete selected (shift-click selects a range)"><span class="hint" style="margin:0;min-width:2.5em;text-align:right;font:12px var(--mono)" title="Step number in this scenario (feature line ' + l.n + ')">' + (++stepNo) + '.</span><input style="flex:1;font:12px var(--mono)" id="ed' + l.n + '" value="' + esc(l.text.trim()) + '">' + tabMark(l.text) + badge(r.type, r.old) +
+      '<button class="btn sm" onclick="saveStep(' + l.n + ',\'replace\')">Save</button><button class="btn secondary sm" title="Move this step up" onclick="saveStep(' + l.n + ',\'move-up\')">Move up</button><button class="btn secondary sm" title="Move this step down" onclick="saveStep(' + l.n + ',\'move-down\')">Move down</button><button class="btn secondary sm" onclick="addStep(' + l.n + ')">Add after</button><button class="btn secondary sm" title="Pick a ready-made group of steps to add after this one" onclick="samplesFrom(' + l.n + ')">Add sample after</button><button class="btn secondary sm" title="Copy this step above it" onclick="saveStep(' + l.n + ',\'duplicate-above\')">Duplicate above</button><button class="btn secondary sm" title="Copy this step below it" onclick="saveStep(' + l.n + ',\'duplicate-below\')">Duplicate below</button>' + checkButtons(l.n, forms) + '<button class="btn secondary sm" title="Skip this step when the test runs; Enable brings it back" onclick="saveStep(' + l.n + ',\'disable\')">Disable</button><button class="btn danger sm" onclick="saveStep(' + l.n + ',\'delete\')">Delete</button></div>';
   }).join('');
-  $('editLines').innerHTML = '<div class="hint" style="margin:0 0 8px">' + esc(diffSummary(diff)) + ' Highlighted rows differ from the live version.</div>' + html;
+  $('editLines').innerHTML = '<div class="hint" style="margin:0 0 8px">' + esc(diffSummary(diff)) + ' Highlighted rows differ from the live version.</div>'
+    + (needCount ? '<div class="hint" style="margin:0 0 8px;color:var(--warn)"><b>' + needCount + ' missing step(s).</b> Each is shown above the step that needs it, with an Insert button.</div>' : '') + html;
   $('editLines').insertAdjacentHTML('afterbegin', tabWarning([...document.querySelectorAll('#editLines input[id^=ed]')]
     .map(x => ({n: parseInt(x.previousElementSibling.textContent, 10), text: x.value}))));
   lastPicked = null; showPickedCount(); showInsertPoint();
@@ -1723,6 +1839,7 @@ async function removeRec(slug) {
   loadRecordings();
 }
 let stepsSlug = null, stepFrom = 0, stepTo = 0, stepFlow = null, stepMermaid = '', stepView = 'flow';
+let formsSteps = new Set(); // numbers of the recorded steps that run against Oracle Forms
 function setStepView(v) {
   stepView = v;
   $('flowView').style.display = v === 'flow' ? 'block' : 'none';
@@ -1805,6 +1922,7 @@ function tabWarning(steps) {
 async function showSteps(slug) {
   const j = await api('record/steps?slug=' + encodeURIComponent(slug));
   stepsSlug = slug; stepFrom = 0; stepTo = 0; selNode = null;
+  formsSteps = new Set(j.steps.filter(st => st.forms).map(st => st.n));
   await loadAutoTab();
   $('stepsTitle').textContent = 'Steps: ' + slug;
   $('stepList').innerHTML = '<table>' + j.steps.map(st => '<tr class="step" data-n="' + st.n + '" onclick="pickStep(' + st.n + ')" style="cursor:pointer"><td>' + st.n + '</td><td>'
@@ -1917,6 +2035,9 @@ function paintSteps() {
   ['dupABtn', 'dupBBtn'].forEach(id => $(id).disabled = !stepFrom);
   $('typeABtn').disabled = !stepFrom || !!stepTo;
   ['capBBtn', 'capABtn', 'dynBtn', 'setBtn', 'ifBtn', 'exitBtn', 'msgBtn', 'pmsgBtn', 'secBtn'].forEach(id => $(id).disabled = !stepFrom || !!stepTo);
+  // Only a Forms step has a status bar to read, and only a web step has a page message.
+  if (formsSteps.has(stepFrom)) $('pmsgBtn').disabled = true;
+  else $('msgBtn').disabled = true;
 }
 const FORMS_KEYS_HELP = 'Oracle Forms keys (type one, with + between parts):\n'
   + 'Tab / Shift+Tab  next / previous field      Enter  accept or next\n'

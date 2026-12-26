@@ -1,0 +1,9 @@
+The Requisitions window is open. Create a new requisition.
+
+1. The form is freshly opened and empty, so do not clear it. Click the header Description field.
+2. Enter the description "test vision" in the header Description.
+3. On line 1 enter item AS54888, quantity 1, need-by date 30-DEC-2026.
+4. Supplier: open the list of values and choose "Advanced Network Devices".
+5. Supplier Site: open the list of values and choose "SANTA CLARA-ERS".
+6. Save, and read the requisition Number from the Number field.
+7. When the Approve button is enabled, click Approve. An approval window opens: accept the defaults and click OK.

@@ -183,14 +183,14 @@ public final class Revisions {
             case "disable" -> disable(all, line - 1);
             case "duplicate-above" -> all.add(line - 1, old);
             case "duplicate-below" -> all.add(line, old);
-            case "replace", "insert" -> {
+            case "replace", "insert", "insert-before" -> {
                 if (!STEP.matcher(clean).matches() || clean.contains("\n") || clean.contains("\r")) {
                     throw new IOException("A step is one line starting with Given, When, Then, And or But");
                 }
                 if ("replace".equals(op)) {
                     all.set(line - 1, indent + clean);
                 } else {
-                    all.add(line, indent + clean);
+                    all.add("insert".equals(op) ? line : line - 1, indent + clean);
                 }
             }
             case "move-up" -> move(all, line - 1, -1);

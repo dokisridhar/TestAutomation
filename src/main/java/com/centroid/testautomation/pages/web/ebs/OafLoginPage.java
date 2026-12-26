@@ -76,6 +76,10 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
     }
 
     public void login(String user, String pass) {
+        // The step works on its own: without a "navigates to the login page" step before it, open the page here.
+        if (!sessionReused && !isDisplayed(usernameLocator(), Duration.ofSeconds(2))) {
+            openLoginPage();
+        }
         if (sessionReused) {
             log.info("Already signed in to the open EBS session - skipping login");
             return;

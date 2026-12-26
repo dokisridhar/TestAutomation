@@ -31,6 +31,10 @@ public class FusionLoginPage extends BaseWebPage implements AppLoginPage {
 
     @Override
     public void login(String user, String pass) {
+        // The step works on its own: open the sign-in page when no earlier step did.
+        if (!isDisplayed(USERNAME, java.time.Duration.ofSeconds(2))) {
+            openLoginPage();
+        }
         type(USERNAME, user, "username");
         typeSecret(PASSWORD, pass, "password");
         click(SUBMIT, "Sign In");
