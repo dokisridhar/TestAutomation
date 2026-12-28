@@ -446,7 +446,7 @@ public final class DriverManager {
         }
     }
 
-    static String preferencesJson(Path downloadDir) {
+    public static String preferencesJson(Path downloadDir) {
         com.google.gson.JsonObject root = new com.google.gson.JsonObject();
         com.google.gson.JsonObject download = new com.google.gson.JsonObject();
         download.addProperty("default_directory", downloadDir.toAbsolutePath().toString());

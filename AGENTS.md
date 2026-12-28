@@ -34,6 +34,14 @@ Every feature that works through the Forms agent must be done on all of these in
 4. **Sample.** An entry in `SAMPLES` in `src/main/resources/ui/index.html` for every phrase (self-test and diagnostic steps excepted).
 5. **Tests.** Recorded events to step text, and every phrase has a sample (`StepSyncTest`).
 
+## Standing rule: show progress
+
+Before each command, test run or live action against EBS or the browser, say in plain words what is being done and why. Afterwards, say what happened.
+
+- When something is run again, say so first: which attempt it is, what failed or is still unknown, and what is different this time.
+- Run long or repeated work one attempt at a time, not in a silent loop, and report each result before starting the next.
+- If the same failure happens twice, stop and report it instead of trying again.
+
 ## Status
 
 This file will be rebuilt later. Until then, "Current instruction" and the standing rules are the only instructions.

@@ -181,6 +181,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 case "KEYS+": keyDispatcher(true); break;
                 case "KEYS-": keyDispatcher(false); break;
                 case "SNAPSHOT": collect(); break;
+                case "CURSOR": collectCursors(); break;
                 default: done.countDown(); break;
             }
         }
@@ -291,6 +292,9 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
         if ("SNAPSHOT".equals(command)) {
             return snapshot() + "END\n";
+        }
+        if ("CURSOR".equals(command)) {
+            return runOnQueues("CURSOR", null, 500, false, false, null) + "END\n";
         }
         if ("INFO".equals(command)) {
             return info() + "END\n";
@@ -1471,6 +1475,35 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             }
         }
         return "";
+    }
+
+    /** Runs on a Forms event thread: the names of the mouse cursors set on the showing components (read-only). */
+    private void collectCursors() {
+        try {
+            java.util.Set<String> names = new java.util.TreeSet<String>();
+            for (Window window : Window.getWindows()) {
+                cursors(window, names);
+            }
+            for (String name : names) {
+                collected.append("CURSOR\t").append(sanitize(name)).append('\n');
+            }
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    private static void cursors(Component c, java.util.Set<String> names) {
+        if (!c.isShowing()) {
+            return;
+        }
+        names.add(c.getCursor().getName());
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                cursors(child, names);
+            }
+        }
     }
 
     /** Collects the visible components of every AWT context (Forms runs in its own applet context). */

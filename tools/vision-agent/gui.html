@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forms Assistant</title>
+<style>
+  :root { --bg:#f4f5f8; --card:#fff; --ink:#171a21; --muted:#667085; --line:#e4e7ec; --brand:#4f46e5; --soft:#eef0ff; --ok:#067647; --bad:#b42318; --warn:#b54708; --act:#2a78d6; --wait:#eb6834; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e1015; --card:#171a21; --ink:#eceef2; --muted:#98a2b3; --line:#2a2f3a; --brand:#818cf8; --soft:#23264a; --ok:#47cd89; --bad:#f97066; --warn:#fdb022; --act:#3987e5; --wait:#d95926; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { font-size:16px; margin:0 auto 0 0; }
+  .chip { border:1px solid var(--line); border-radius:99px; padding:3px 12px; font-size:12px; color:var(--muted); }
+  .chip.ok { color:var(--ok); } .chip.bad { color:var(--bad); }
+  main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; padding:20px 24px; max-width:1300px; margin:auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:20px; }
+  h2 { font-size:13px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  select { flex:1; min-width:180px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
+  textarea, input { width:100%; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:9px 11px; }
+  textarea { min-height:96px; resize:vertical; }
+  textarea:focus, input:focus { outline:2px solid var(--brand); border-color:transparent; }
+  input.need { border-color:var(--warn); }
+  button { font:inherit; font-weight:600; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:9px; padding:8px 16px; cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .hint { color:var(--muted); font-size:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
+  .block { margin-bottom:14px; } .block h3 { font-size:13px; margin:0 0 8px; display:flex; justify-content:space-between; }
+  .block h3 button { padding:0 8px; font-size:12px; }
+  .modes label.hidden { display:none; }
+  .modes label { display:flex; gap:9px; align-items:flex-start; border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin-bottom:6px; color:var(--ink); font-size:14px; cursor:pointer; }
+  .modes input { width:auto; margin-top:5px; }
+  .modes label:has(input:checked) { border-color:var(--brand); background:var(--soft); }
+  ol { margin:0; padding:0; list-style:none; }
+  li { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
+  li:last-child { border:0; }
+  .dot { flex:none; width:22px; height:22px; border-radius:50%; background:var(--soft); color:var(--brand); display:grid; place-items:center; font-size:11px; font-weight:700; }
+  li.done .dot { background:var(--ok); color:#fff; } li.failed .dot { background:var(--bad); color:#fff; }
+  .badge { font-size:11px; font-weight:700; border-radius:5px; padding:1px 6px; margin-left:6px; background:var(--soft); color:var(--brand); white-space:nowrap; }
+  .badge.vision { color:var(--warn); }
+  #question, #failure { border-color:var(--warn); }
+  #questionText, pre { white-space:pre-wrap; word-break:break-word; }
+  pre { font-size:12px; height:280px; overflow:auto; margin:0; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:9px; }
+  h2.split { display:flex; justify-content:space-between; align-items:center; } h2 button { padding:0 10px; font-size:12px; }
+  #error { display:none; color:var(--bad); margin-top:10px; }
+  .warn { color:var(--warn); margin-bottom:10px; }
+  .bar { display:flex; gap:2px; height:10px; margin:3px 0; }
+  .bar i { border-radius:0 4px 4px 0; min-width:1px; }
+  .act { background:var(--act); } .wait { background:var(--wait); }
+  .key i { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 5px 0 12px; }
+  #stats li, #stats .grow { display:block; } #tips { margin:10px 0 0; padding-left:18px; } #tips li { display:list-item; border:0; padding:2px 0; }
+  #draft { min-height:220px; font:12px/1.4 ui-monospace,monospace; }
+  button svg { width:18px; height:18px; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  button.icon { padding:9px 12px; }
+  button.icon.busy svg { animation:pulse 1s ease-in-out infinite alternate; } @keyframes pulse { to { opacity:.2; } }
+  .field { position:relative; } .field label { padding-right:26px; }
+  .field > button.icon, .block h3 button.icon, h2 button.icon { padding:2px 4px; border:0; background:none; }
+  .field > button.icon { position:absolute; top:-2px; right:0; color:var(--muted); }
+  .field > button.icon svg { width:15px; height:15px; }
+  .tabs { display:flex; gap:4px; }
+  h2 .tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--muted); padding:2px 8px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; }
+  h2 .tabs button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--brand); }
+  #plan { height:280px; overflow:auto; }
+  #result table { border-collapse:collapse; font-size:12px; margin-bottom:10px; } #result th, #result td { border:1px solid var(--line); padding:4px 8px; text-align:left; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Forms Assistant</h1>
+  <span class="chip" id="formsChip">Forms: checking</span>
+  <span class="chip" id="modelChip">Model</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Forms window</h2>
+      <div class="row" style="margin:0"><select id="session" aria-label="Forms window to use"></select><button id="openForms">Open Forms now</button></div>
+      <details id="connection">
+        <summary class="hint" style="margin-top:10px;cursor:pointer">Sign-in and menu, used when a new window is opened</summary>
+        <div class="grid" style="margin-top:10px">
+          <div><label for="url">EBS address</label><input id="url"></div>
+          <div><label for="username">User name</label><input id="username" autocomplete="off"></div>
+          <div><label for="password">Password</label><input id="password" type="password" autocomplete="new-password"></div>
+          <div><label for="responsibility">Default responsibility</label><input id="responsibility"></div>
+          <div><label for="menu">Default menu path</label><input id="menu"></div>
+        </div>
+        <div class="row"><button class="primary" id="saveSettings">Save settings</button>
+          <span class="hint">The password is kept only until the page's server stops. It is not written to disk.</span></div>
+      </details>
+    </section>
+    <section>
+      <h2>1 · Say what you want</h2>
+      <div class="row" style="margin:0 0 10px">
+        <select id="samples" aria-label="Sample requests"></select>
+        <button id="useSample">Use sample</button>
+        <button class="danger" id="removeSample">Delete</button>
+      </div>
+      <textarea id="text" placeholder="Raise a requisition for 1 of AS54888 from Advanced Network Devices, site SANTA CLARA-ERS, needed 30 December"></textarea>
+      <div class="grid" style="margin-top:10px">
+        <div><label for="ownResponsibility">Responsibility for this request</label><input id="ownResponsibility"></div>
+        <div><label for="ownMenu">Menu path for this request</label><input id="ownMenu"></div>
+      </div>
+      <div class="hint">Optional, saved with the sample. Blank uses the skill's own, else the default. It applies to web pages and to a newly opened Forms window, not to one already open.</div>
+      <div class="row">
+        <button class="primary" id="understand">Read my request</button>
+        <button id="manual">Fill in by hand</button>
+        <button id="teach">Teach a skill</button>
+        <button id="saveSample">Save as sample</button>
+        <button id="reset">New request</button>
+        <span class="hint" id="readTime">⌘/Ctrl + Enter. The local model reads it; nothing is typed yet.</span>
+      </div>
+      <div id="error"></div>
+    </section>
+    <section id="skillCard" class="hidden">
+      <h2>No skill for this yet</h2>
+      <div id="skillText"></div>
+      <div class="row"><input id="function" placeholder="Function name as the Navigator shows it" style="flex:1;width:auto">
+        <button class="primary" id="learn">Open it and draft a skill</button></div>
+      <div class="row"><button id="learnCurrent">Use the form that is open now</button></div>
+      <div class="hint">Reads the form's field names, then matches them to what you wrote in the request box. Nothing is typed into Forms.</div>
+      <div id="draftBox" class="hidden">
+        <div class="hint" style="margin:10px 0 4px">The draft. Check the fields and their order: fields are filled top to bottom as listed. Add "required": true where needed.</div>
+        <textarea id="draft" aria-label="Skill draft"></textarea>
+        <div class="hint" style="margin:10px 0 4px">Skill name. It must be new; two skills can use the same Forms function.</div>
+        <div class="row"><input id="skillName" aria-label="Skill name" style="flex:1;width:auto"></div>
+        <div class="row"><button class="primary" id="saveSkill">Save skill</button></div>
+      </div>
+    </section>
+    <section id="valuesCard" class="hidden">
+      <h2 id="valuesTitle">2 · Check the values</h2>
+      <div class="row" style="margin:0 0 10px"><span class="chip" id="appChip"></span></div>
+      <div id="other" class="warn hidden"></div>
+      <div id="values"></div>
+      <button id="addLine">Add line</button>
+      <div class="hint formsOnly" style="margin-top:8px">Use exact Forms values for item, supplier and site. More than one line has not been tried on the live form.</div>
+    </section>
+  </div>
+  <div>
+    <section id="runCard" class="hidden">
+      <h2>3 · Run</h2>
+      <div class="hint webOnly" style="margin-bottom:10px">Looks the record up on the web pages. Nothing is changed in EBS.</div>
+      <label class="hint formsOnly" style="display:flex;gap:8px;margin-bottom:10px"><input type="checkbox" id="canApprove" style="width:auto"> This transaction can be approved</label>
+      <div class="modes formsOnly">
+        <label><input type="radio" name="mode" value="check"><span>Check only<br><span class="hint">Opens the form and looks for the fields. Enters no values.</span></span></label>
+        <label><input type="radio" name="mode" value="fill" checked><span>Fill, do not save<br><span class="hint">Fills the form and stops for you to look.</span></span></label>
+        <label><input type="radio" name="mode" value="save"><span>Fill and save<br><span class="hint">Creates the record in EBS.</span></span></label>
+        <label><input type="radio" name="mode" value="approve"><span>Fill, save and approve<br><span class="hint">Submits it for approval.</span></span></label>
+      </div>
+      <div class="row">
+        <button class="primary" id="run">Run</button>
+        <button class="danger" id="stop" disabled>Stop</button>
+        <button id="resumeRun" disabled>Resume</button>
+        <button id="restartRun" disabled>Restart</button>
+        <span class="hint" id="problems"></span>
+      </div>
+    </section>
+    <section id="resultCard" class="hidden">
+      <h2>Result</h2>
+      <div id="result" style="overflow:auto;max-height:360px"></div>
+    </section>
+    <section id="failure" class="hidden">
+      <h2>Run failed</h2>
+      <p id="failStep"></p>
+      <pre id="failError"></pre>
+      <p class="hint" id="failHint"></p>
+      <div class="row"><button class="primary" id="resume">Resume</button><button class="danger" id="abort">Abort</button></div>
+    </section>
+    <section id="question" class="hidden">
+      <h2>The agent needs you</h2>
+      <div id="questionText"></div>
+      <div class="row"><input id="answer" placeholder="yes, done or stop"></div>
+      <div class="row"><button class="primary" id="send">Send</button></div>
+    </section>
+    <section>
+      <h2 class="split"><span class="tabs" role="tablist"><button role="tab" id="tabLog" aria-selected="true">Activity log</button><button role="tab" id="tabPlan" aria-selected="false">Plan</button></span> <button id="clearLog">Clear</button></h2>
+      <pre id="log">Nothing yet. Each thing the page and the agent do appears here.</pre>
+      <div id="plan" class="hidden"><div class="hint" id="progressTitle">No plan yet.</div><ol id="steps"></ol></div>
+    </section>
+    <section>
+      <h2>Run history and timing</h2>
+      <div class="row" style="margin:0 0 10px"><select id="runs" aria-label="Past runs"></select></div>
+      <div id="stats"></div>
+    </section>
+  </div>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get('t');
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let forms = {}, formId, form, values, learning = '', drafted = 0, steps = [], problems = [], running = false, run = 0, lines = [], planned = 0;
+let activity = [], logged = 0, loggedRun = 0;
+function note(text) {
+  activity.push(new Date().toLocaleTimeString([], { hour12: false }) + '  ' + text);
+  const box = $('log'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  box.textContent = activity.join('\n');
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+async function call(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify(body || {}) });
+  if (!r.ok) throw new Error('Reload the page from the address AgentGui printed.');
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+const fail = e => { if (e) note('ERROR: ' + (e.message || e)); $('error').textContent = e ? e.message || e : ''; $('error').style.display = e ? 'block' : 'none'; };
+const mode = () => document.querySelector('[name=mode]:checked').value;
+
+// Buttons show an icon; the words are the tooltip and the name read by screen readers.
+const ICONS = {
+  check: '<path d="M20 6 9 17l-5-5"/>', trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/>',
+  read: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16v5M16.5 18.5h5"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>', teach: '<path d="M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>', fresh: '<path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9M10 5H4v15h15v-6"/>', window: '<path d="M3 5h18v14H3zM3 9h18"/>',
+  save: '<path d="M5 3h11l5 5v13H3V3zM7 3v5h8V3M7 21v-7h10v7"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  lineAdd: '<path d="M3 6h18M3 12h9M3 18h9M18 12v8M14 16h8"/>', play: '<path d="M7 4l13 8-13 8z"/>',
+  resume: '<path d="M5 5v14M10 5l10 7-10 7z"/>', restart: '<path d="M4 4v7h7M5 11a8 8 0 1 1 2 7"/>',
+  stop: '<path d="M6 6h12v12H6z"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>', send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>'
+};
+function icon(button, name, label) {
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';
+  button.classList.add('icon');
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  return button;
+}
+for (const [id, name] of Object.entries({ useSample: 'check', removeSample: 'trash', understand: 'read', manual: 'pencil', teach: 'teach',
+  saveSample: 'bookmark', reset: 'fresh', learn: 'open', learnCurrent: 'window', saveSkill: 'save', addLine: 'lineAdd', run: 'play',
+  stop: 'stop', resumeRun: 'resume', restartRun: 'restart', resume: 'resume', abort: 'close', send: 'send', clearLog: 'trash' }))
+  icon($(id), name, $(id).textContent);
+
+function tab(plan) {
+  $('log').classList.toggle('hidden', plan);
+  $('clearLog').classList.toggle('hidden', plan);
+  $('plan').classList.toggle('hidden', !plan);
+  $('tabLog').setAttribute('aria-selected', !plan);
+  $('tabPlan').setAttribute('aria-selected', plan);
+}
+$('tabLog').onclick = () => tab(false);
+$('tabPlan').onclick = () => tab(true);
+
+// The Forms window to use: "" until the person chooses among several, "new" to log in and open one.
+let shown = '';
+const session = () => $('session').value;
+function showSessions(list, select) {
+  const key = JSON.stringify(list);
+  if (key === shown && !select) return;
+  const before = shown ? JSON.parse(shown) : [], was = select || session();
+  shown = key;
+  $('session').replaceChildren(
+    ...(list.length > 1 ? [el('option', { value: '', textContent: 'Choose a Forms window (' + list.length + ' are open)' })] : []),
+    ...list.map(s => el('option', { value: s.pid, textContent: 'Use ' + s.label })),
+    el('option', { value: 'new', textContent: 'Open a new one (reuses the browser sign-in when it is still valid)' }));
+  // Keep the choice. A first window is taken over from "open new"; a newly added one is not chosen silently.
+  const kept = was && !(was === 'new' && !before.length && list.length) && [...$('session').options].some(o => o.value === was);
+  $('session').value = kept ? was : list.length > 1 ? '' : list.length ? list[0].pid : 'new';
+}
+function showSettings(s) {
+  $('ownResponsibility').placeholder = s.responsibility; $('ownMenu').placeholder = s.menu;
+  for (const k of ['url', 'username', 'responsibility', 'menu']) $(k).value = s[k];
+  $('password').value = '';
+  $('password').placeholder = s.hasPassword ? 'already set' : 'required';
+  if (!s.hasPassword || !s.username) $('connection').open = true;
+}
+// What this request or sample sets for itself; blank leaves the default in force.
+const own = () => ({ responsibility: $('ownResponsibility').value.trim(), menu: $('ownMenu').value.trim() });
+function setOwn(s = {}) { $('ownResponsibility').value = s.responsibility || ''; $('ownMenu').value = s.menu || ''; }
+const settingsNow = () => Object.fromEntries(['url', 'username', 'password', 'responsibility', 'menu'].map(k => [k, $(k).value]));
+$('saveSettings').onclick = async () => {
+  fail();
+  try { showSettings(await call('/api/settings', { save: settingsNow() })); note('Settings saved.'); } catch (e) { fail(e); }
+};
+$('openForms').onclick = async () => {
+  fail();
+  try {
+    showSettings(await call('/api/settings', { save: settingsNow() }));
+    await call('/api/open', own());
+    const s = await call('/api/state');
+    planned = s.run; run = 0; lines = [];
+    note('Opening Forms…');
+  } catch (e) { fail(e); }
+};
+call('/api/settings').then(showSettings).catch(fail);
+
+function emptyLine() { return Object.fromEntries(Object.keys(form.line).map(k => [k, ''])); }
+
+function input(block, key, field, target) {
+  const box = el('input', { value: target[key] || '', placeholder: field.required ? 'required' : 'optional' });
+  if (field.type === 'date') box.placeholder = 'DD-MON-YYYY';
+  box.classList.toggle('need', !!field.required && !target[key]);
+  box.disabled = running;
+  box.oninput = () => { target[key] = box.value; box.classList.toggle('need', !!field.required && !box.value); replan(); };
+  return el('div', { className: 'field' }, el('label', { textContent: field.title }), box);
+}
+
+/* The skill's fields, then any the person added (keys "+Label"), then a button to add another. */
+function block(fields, target) {
+  const extras = Object.keys(target).filter(k => k.startsWith('+')).map(k => {
+    const box = input('', k, { title: k.slice(1) }, target);
+    box.append(icon(el('button', { disabled: running, onclick: () => { delete target[k]; showValues(); } }), 'close', 'Remove ' + k.slice(1)));
+    return box;
+  });
+  const add = icon(el('button', { disabled: running, onclick: () => {
+    const label = prompt('Field label, exactly as Forms shows it:')?.trim();
+    if (label) { target['+' + label] ??= ''; showValues(); }
+  } }), 'plus', 'Add field');
+  const own = Object.entries(fields).map(([k, f]) => {
+    const box = input('', k, f, target);
+    box.append(icon(el('button', { disabled: running, onclick: () => removeField(fields === form.header ? 'header' : 'line', k, f.title) }),
+      'trash', 'Remove ' + f.title + ' from the skill'));
+    return box;
+  });
+  return [el('div', { className: 'grid' }, ...own, ...extras), add];
+}
+
+async function removeField(part, key, title) {
+  if (!confirm('Remove "' + title + '" from the skill "' + form.about + '"? It will not be asked for again.')) return;
+  fail();
+  try { await call('/api/remove-field', { form: formId, block: part, key }); } catch (e) { return fail(e); }
+  delete forms[formId][part][key];
+  for (const target of part === 'header' ? [values.header] : values.lines) delete target[key];
+  note('Removed "' + title + '" from the skill.');
+  showValues();
+}
+
+/* The approve mode is offered only for a skill that says its record can be approved. */
+function showApproval() {
+  const allowed = form.approve === true, radio = document.querySelector('[value=approve]');
+  $('canApprove').checked = allowed;
+  radio.closest('label').classList.toggle('hidden', !allowed);
+  if (!allowed && radio.checked) document.querySelector('[value=fill]').checked = true;
+}
+$('canApprove').onchange = async () => {
+  const allowed = $('canApprove').checked;
+  fail();
+  try { await call('/api/approval', { form: formId, allowed }); } catch (e) { $('canApprove').checked = !allowed; return fail(e); }
+  forms[formId].approve = form.approve = allowed;
+  showApproval();
+  replan();
+};
+
+const isWeb = () => form?.app === 'web';
+function showApp() {
+  $('appChip').textContent = isWeb() ? 'Web pages (OAF)' : 'Oracle Forms';
+  document.querySelectorAll('.formsOnly').forEach(e => e.classList.toggle('hidden', isWeb()));
+  document.querySelectorAll('.webOnly').forEach(e => e.classList.toggle('hidden', !isWeb()));
+  $('addLine').classList.toggle('hidden', isWeb());
+}
+
+/* What a web task read off the page: rows of its tables, else its labelled values. */
+function showResult() {
+  const found = lines.filter(l => l.startsWith('RESULT ')).map(l => l.slice(7));
+  $('resultCard').classList.toggle('hidden', !found.length);
+  const rows = found.filter(l => l.startsWith('ROW ')).map(l => Object.fromEntries(l.slice(4).split(' | ')
+    .map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)])));
+  const heads = [...new Set(rows.flatMap(Object.keys))].filter(h => h !== 'View Details');
+  const pairs = found.filter(l => l.startsWith('PAIR ')).map(l => l.slice(5));
+  const tr = (cells, tag) => el('tr', {}, ...cells.map(c => el(tag, { textContent: c ?? '' })));
+  $('result').replaceChildren(
+    ...(rows.length ? [el('table', {}, tr(heads, 'th'), ...rows.map(r => tr(heads.map(h => r[h]), 'td')))] : []),
+    ...(rows.length ? [] : pairs.map(p => el('div', { textContent: p }))));
+}
+
+function showValues() {
+  form = forms[formId];
+  showApp();
+  showApproval();
+  $('valuesTitle').textContent = '2 · Check the values: ' + form.about
+    + (form.then ? ' (the whole chain runs only with ' + (form.finish === 'save' ? 'Fill and save' : 'Fill, save and approve') + ')' : '');
+  $('skillCard').classList.add('hidden');
+  $('valuesCard').classList.remove('hidden');
+  $('runCard').classList.remove('hidden');
+  const header = el('div', { className: 'block' }, el('h3', { textContent: 'Header' }),
+    ...block(form.header, values.header));
+  const blocks = values.lines.map((line, i) => {
+    const title = el('h3', {}, 'Line ' + (i + 1));
+    if (values.lines.length > 1) title.append(icon(el('button', { disabled: running, onclick: () => { values.lines.splice(i, 1); showValues(); } }), 'close', 'Remove line ' + (i + 1)));
+    return el('div', { className: 'block' }, title, ...block(form.line, line));
+  });
+  $('values').replaceChildren(header, ...(isWeb() ? [] : blocks));
+  replan();
+}
+
+let asked = 0;
+async function replan() {
+  const n = ++asked;
+  const p = await call('/api/plan', { form: formId, values, mode: mode() }).catch(fail);
+  if (!p || n !== asked) return;
+  steps = p.steps; problems = p.problems;
+  $('problems').textContent = problems.join(' · ');
+  $('run').disabled = running || problems.length > 0;
+  if (!running) { lines = []; planned = 0; showSteps(); }
+}
+
+const describe = s => s.op === 'set' ? `${s.field}${s.line ? ' (line ' + s.line + ')' : ''} = "${s.value}"`
+  : s.op === 'enter' || s.op === 'choose' ? `${s.field} = "${s.value}"` : s.op === 'select' ? 'Click ' + s.target
+  : s.op === 'expect' ? 'Wait for ' + s.target : s.op === 'report' ? 'Read the page' : s.op === 'open-result' ? 'Open the result for ' + s.value
+  : s.op === 'open' ? 'Open ' + s.name : s.op === 'read' ? 'Read the ' + s.field : s.op === 'save' ? 'Save'
+  : s.op === 'click' ? 'Click ' + s.target : s.op === 'key' ? 'Press ' + s.key : s.op === 'wait' ? 'Wait ' + s.seconds + ' s'
+  : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : 'Approve' + (s.record ? ' the ' + s.record : '');
+
+/* Before a run: the steps the page planned. During and after: the agent's own lines. */
+function showSteps() {
+  showResult();
+  if (!lines.length) {
+    $('progressTitle').textContent = 'Planned steps';
+    $('steps').replaceChildren(...steps.map((s, i) => el('li', {}, el('span', { className: 'dot', textContent: i + 1 }), describe(s))));
+    return;
+  }
+  $('progressTitle').textContent = running ? 'Running' : 'Result';
+  const names = lines.filter(l => l.startsWith('PLAN ')).map(l => l.slice(5));
+  const rows = [], done = [];
+  let finished = 0;
+  for (const l of lines) {
+    let m = l.match(/^\[(AGENT \+ VISION|AGENT)\](?: \(on vision's correction\))? (\d+)\. (.*?)\s{3}(ok|FAILED)(.*?)(?:\s\s<(.*)>)?$/);
+    if (m) {
+      const [, who, , what, result, rest, how] = m;
+      const fixed = l.includes("(on vision's correction)");
+      if (!fixed) finished++;
+      done.push(el('li', { className: result === 'ok' ? 'done' : 'failed' },
+        el('span', { className: 'dot', textContent: result === 'ok' ? '✓' : '!' }),
+        el('div', {}, what, el('span', { className: 'badge' + (who === 'AGENT' && !fixed ? '' : ' vision'), textContent: fixed ? 'AGENT, VISION FIX' : who }),
+          el('div', { className: 'hint', textContent: (result === 'ok' ? rest.replace(/^,\s*/, '') : rest.replace(/^:\s*/, '')) + (how ? ' · ' + how : '') }))));
+    } else if ((m = l.match(/^\[VISION REVIEW\] (.*)/)) && !rows.includes(l)) {
+      rows.push(l);
+      done.push(el('li', {}, el('span', { className: 'dot', textContent: '👁' }), el('div', {}, m[1], el('span', { className: 'badge vision', textContent: 'VISION REVIEW' }))));
+    } else if (l === 'Who did each step (planning was the model):') break;
+  }
+  const waiting = names.slice(finished).map((n, i) => el('li', {}, el('span', { className: 'dot', textContent: finished + i + 1 }), n));
+  const notes = lines.filter(l => /^(RUN FAILED|STOPPED|Stopped|Requisition \d|Stopping|All steps|Run ended|Time:| {3}saved| {3}set .* -> )/.test(l))
+    .map(l => el('li', {}, el('span', { className: 'dot', textContent: 'i' }), l.trim()));
+  $('steps').replaceChildren(...done, ...waiting, ...notes);
+}
+
+async function poll() {
+  try {
+    const s = await call('/api/state', { run, from: lines.length && run ? lines.length : 0 });
+    forms = s.forms;
+    const count = s.sessions.length;
+    $('formsChip').textContent = count > 1 ? count + ' Forms windows open' : count ? 'Forms open' : 'Forms not open';
+    $('formsChip').className = 'chip ' + (count ? 'ok' : 'bad');
+    showSessions(s.sessions);
+    $('modelChip').textContent = s.model;
+    const was = running;
+    running = s.running;
+    let changed = was !== running;
+    const ended = was && !running;
+    if (s.run && (s.run === planned || s.running)) {
+      if (s.run !== run) { run = s.run; lines = []; }
+      if (s.from === 0 && s.lines.length) lines = s.lines; else lines.push(...s.lines);
+      changed = changed || s.lines.length > 0;
+      if (s.run !== loggedRun) { loggedRun = s.run; logged = 0; }
+      // A window this run opened is the one to resume on.
+      const opened = lines.find(l => l.startsWith('FORMS_PID '))?.slice(10);
+      if (opened && session() === 'new' && s.sessions.some(x => x.pid === opened)) showSessions(s.sessions, opened);
+      lines.slice(logged).filter(l => !/^(SLF4J|WARNING:|FIELDS |WINDOW |FAILURE |FORMS_PID |RESULT )/.test(l)).forEach(note);
+      logged = Math.max(logged, lines.length);
+    }
+    $('stop').disabled = !running;
+    runButtons();
+    $('run').disabled = running || problems.length > 0 || !values;
+    for (const id of ['understand', 'manual', 'addLine', 'useSample', 'reset', 'teach', 'openForms', 'session']) $(id).disabled = running;
+    $('question').classList.toggle('hidden', !s.question);
+    $('questionText').textContent = s.question || '';
+    if (changed) {
+      document.querySelectorAll('#values input, #values button, [name=mode]').forEach(e => e.disabled = running);
+      if (lines.length) showSteps();
+    }
+    if (ended) { note('Run finished.'); loadHistory(); showFailure(); }
+    const found = lines.find(l => l.startsWith('FIELDS '));
+    if (ended && learning && found) draftSkill(JSON.parse(found.slice(7)));
+    else if (ended && learning) { learning = ''; fail('The form could not be opened. See the activity log.'); $('learn').disabled = $('learnCurrent').disabled = false; }
+  } catch (e) { fail(e); }
+  setTimeout(poll, 700);
+}
+
+$('understand').onclick = async () => {
+  fail(); $('understand').disabled = true; $('understand').classList.add('busy');
+  note('Reading your request with the model…');
+  try {
+    const r = await call('/api/understand', { text: $('text').value });
+    if (r.noSkill) { noSkill(r.function); return; }
+    formId = r.form; other(r.other);
+    values = { header: r.header, lines: r.lines };
+    $('readTime').textContent = 'Read in ' + r.seconds + ' s. Check the values before running.';
+    document.querySelector('[value=fill]').checked = true;
+    showValues();
+    note('Request read in ' + r.seconds + ' s.');
+  } catch (e) { fail(e); }
+  finally { $('understand').disabled = false; $('understand').classList.remove('busy'); }
+};
+$('text').onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('understand').click(); };
+$('manual').onclick = () => { fail(); formId = forms[formId] ? formId : Object.keys(forms)[0]; form = forms[formId]; other(); values = { header: Object.fromEntries(Object.keys(form.header).map(k => [k, ''])), lines: [emptyLine()] }; showValues(); };
+$('addLine').onclick = () => { values.lines.push(emptyLine()); showValues(); };
+document.querySelectorAll('[name=mode]').forEach(r => r.onchange = replan);
+let ranMode = 'fill'; // the mode of the last run, which Resume repeats
+
+function showFailure() {
+  const line = lines.find(l => l.startsWith('FAILURE '));
+  if (!line) return;
+  const f = JSON.parse(line.slice(8)), again = !['save', 'approve'].includes(f.op);
+  $('failStep').textContent = f.step;
+  $('failError').textContent = f.error;
+  $('resume').classList.toggle('hidden', !again);
+  $('failHint').textContent = again
+    ? 'Correct the value under "Check the values", then Resume. Fields that already hold their value are left as they are. Abort ends here; the form stays unsaved in Forms.'
+    : 'Check the record in Forms before doing anything else. It may already be saved, so this cannot be resumed.';
+  $('failure').classList.remove('hidden');
+  $('failure').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+$('resume').onclick = () => {
+  if (problems.length) return fail(problems.join(' · '));
+  document.querySelector('[value=' + ranMode + ']').checked = true;
+  $('run').disabled = false;
+  $('run').click();
+};
+// Resume: a run that ended early and never reached the save. Restart: any finished run.
+function runButtons() {
+  const ran = !running && !!values && lines.length > 0;
+  const saved = lines.some(l => /^Step \d+: (save|approve)/.test(l));
+  $('restartRun').disabled = !ran || problems.length > 0;
+  $('resumeRun').disabled = !ran || problems.length > 0 || saved || ranMode === 'check' || lines.includes('All steps done.');
+}
+$('resumeRun').onclick = () => $('resume').click();
+$('restartRun').onclick = () => {
+  if (confirm('Restart runs every step again. First clear or close the form in Forms without saving, or the values already there are kept. Restart now?'))
+    $('resume').click();
+};
+$('abort').onclick = () => {
+  $('failure').classList.add('hidden');
+  lines = []; planned = 0; showSteps();
+  note('Aborted. Nothing more is entered; clear the form in Forms (F8) if you do not want what is there.');
+};
+$('run').onclick = async () => {
+  fail();
+  const m = isWeb() ? 'check' : mode();
+  const chain = form.then && m === (form.finish || 'approve');
+  if (chain && !confirm('Run the whole chain (' + form.about + ')? It creates real records in EBS.')) return;
+  if (!chain && m === 'save' && !confirm('Save this ' + form.record + ' in EBS?')) return;
+  if (!chain && m === 'approve' && !confirm('Save this ' + form.record + ' and submit it for approval in EBS?')) return;
+  $('run').disabled = true;
+  ranMode = m;
+  $('failure').classList.add('hidden');
+  note(isWeb() ? 'Run pressed. Looking it up on the web pages…' : 'Run pressed: ' + { check: 'check only', fill: 'fill, do not save', save: 'fill and save', approve: 'fill, save and approve' }[m] + '. Starting the agent…');
+  try {
+    await call('/api/run', { form: formId, values, mode: m, session: session(), ...own() });
+    const s = await call('/api/state');
+    planned = s.run; run = 0; lines = [];
+  } catch (e) { fail(e); $('run').disabled = false; }
+};
+$('stop').onclick = () => call('/api/input', { line: 'stop' }).catch(fail);
+const answer = () => { const line = $('answer').value.trim(); if (line) call('/api/input', { line }).then(() => $('answer').value = '').catch(fail); };
+$('send').onclick = answer;
+$('answer').onkeydown = e => { if (e.key === 'Enter') answer(); };
+let samples = [];
+const chosen = () => samples.find(s => s.name === $('samples').value);
+function showSamples(list, select) {
+  samples = list;
+  $('samples').replaceChildren(...(list.length ? list.map(s => el('option', { value: s.name, textContent: s.name }))
+    : [el('option', { value: '', textContent: 'No samples yet' })]));
+  if (select) $('samples').value = list.find(s => s.name.toLowerCase() === select.toLowerCase())?.name ?? $('samples').value;
+  $('removeSample').disabled = !list.length;
+}
+$('useSample').onclick = () => {
+  const s = chosen();
+  if (!s || running) return;
+  fail();
+  $('text').value = s.text;
+  setOwn(s);
+  document.querySelector('[value=fill]').checked = true;
+  clearCards();
+  if (s.values) {
+    formId = s.form;
+    values = structuredClone(s.values);
+    showValues();
+    note('Sample "' + s.name + '" filled in with its values. Check them, the dates especially, before running.');
+  } else {
+    note('Sample "' + s.name + '" filled in. Press Read my request.');
+  }
+};
+$('saveSample').onclick = async () => {
+  fail();
+  const text = $('text').value.trim();
+  if (!text && !values) return fail('Type a request or fill in the values first.');
+  const name = prompt('Name for this sample (an existing name is replaced):', text.slice(0, 40) || 'My sample')?.trim();
+  if (!name) return;
+  try {
+    showSamples((await call('/api/samples', { save: { name, text, values, form: formId, ...own() } })).samples, name);
+    note('Saved sample "' + name + '".');
+  } catch (e) { fail(e); }
+};
+$('removeSample').onclick = async () => {
+  const s = chosen();
+  if (!s || !confirm('Delete the sample "' + s.name + '"?')) return;
+  try { showSamples((await call('/api/samples', { remove: s.name })).samples); note('Deleted sample "' + s.name + '".'); }
+  catch (e) { fail(e); }
+};
+call('/api/samples').then(r => showSamples(r.samples)).catch(fail);
+function clearCards() {
+  values = undefined; steps = []; problems = []; lines = []; planned = 0; learning = '';
+  for (const id of ['valuesCard', 'runCard', 'skillCard', 'draftBox']) $(id).classList.add('hidden');
+  other();
+  $('progressTitle').textContent = 'No plan yet.'; $('steps').replaceChildren();
+}
+function other(list) {
+  $('other').classList.toggle('hidden', !list?.length);
+  $('other').textContent = list?.length ? 'Not entered, because this skill has no field for it: ' + list.join('; ') : '';
+}
+$('reset').onclick = () => {
+  if (running) return;
+  fail(); clearCards(); setOwn(); $('text').value = ''; $('readTime').textContent = '⌘/Ctrl + Enter. The local model reads it; nothing is typed yet.';
+  document.querySelector('[value=fill]').checked = true; $('text').focus();
+};
+
+// ---- a new skill ----
+function noSkill(name, why) {
+  clearCards();
+  $('skillCard').classList.remove('hidden');
+  const have = 'Skills so far: ' + Object.values(forms).map(f => f.about).join(', ') + '.';
+  $('skillText').textContent = (why || 'No skill matches this request.') + ' ' + have;
+  $('function').value = name || '';
+  $('learn').disabled = $('learnCurrent').disabled = false;
+  if (!why) note('No skill matches this request. Nothing will be run.');
+}
+$('teach').onclick = () => { if (!running) { fail(); noSkill('', 'Write an example request above, with the details you want entered.'); } };
+async function learn(current) {
+  fail();
+  const name = $('function').value.trim();
+  if (!$('text').value.trim()) return fail('Write an example request first, so the fields can be matched to it.');
+  try {
+    await call('/api/learn', current ? { current: true, session: session(), ...own() } : { function: name, session: session(), ...own() });
+    learning = current ? '*' : name; $('learn').disabled = $('learnCurrent').disabled = true;
+    const s = await call('/api/state');
+    planned = s.run; run = 0; lines = [];
+    note(current ? 'Reading the fields of the open form…' : 'Opening ' + name + ' to read its fields…');
+  } catch (e) { fail(e); }
+}
+$('learn').onclick = () => learn(false);
+$('learnCurrent').onclick = () => learn(true);
+const skillId = name => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/* The function name, or when a skill has it already, what this one creates, numbered if need be. */
+function freeName(d) {
+  if (!forms[skillId(d.function)]) return d.function;
+  const base = (d.about || d.function).replace(/^create\s+(an?\s+)?/i, '').trim();
+  let name = base;
+  for (let n = 2; forms[skillId(name)]; n++) name = base + ' ' + n;
+  return name;
+}
+async function draftSkill(fields) {
+  const title = lines.find(l => l.startsWith('WINDOW '))?.slice(7).replace(/\s+-\s+.*$/, '');
+  const name = learning === '*' ? title : learning; learning = '';
+  note('Drafting the skill from ' + fields.length + ' fields…');
+  try {
+    const d = await call('/api/draft', { function: name, fields, text: $('text').value });
+    drafted = d.values;
+    $('draft').value = JSON.stringify(d.dictionary, null, 2);
+    $('skillName').value = freeName(d.dictionary);
+    $('draftBox').classList.remove('hidden');
+    note('Draft ready. Check it, then press Save skill.');
+  } catch (e) { fail(e); }
+  $('learn').disabled = $('learnCurrent').disabled = false;
+}
+$('saveSkill').onclick = async () => {
+  fail();
+  try {
+    const dictionary = JSON.parse($('draft').value);
+    Object.assign(dictionary, Object.fromEntries(Object.entries(own()).filter(([, v]) => v))); // the new skill keeps them
+    const r = await call('/api/skill', { dictionary, name: $('skillName').value });
+    forms[r.form] = dictionary; formId = r.form; values = drafted;
+    $('draftBox').classList.add('hidden');
+    showValues();
+    note('Skill "' + r.form + '" saved. Try Check only first.');
+  } catch (e) { fail(e); }
+};
+
+// ---- past runs ----
+let runs = [];
+const secs = n => (n ?? 0).toFixed(1) + ' s';
+const when = id => id.replace(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d).*/, '$1-$2-$3 $4:$5');
+async function loadHistory() {
+  try { runs = (await call('/api/history')).runs; } catch (e) { return fail(e); }
+  $('runs').replaceChildren(...runs.map(r => el('option', { value: r.id,
+    textContent: when(r.id) + ' · ' + (r.task?.replace(' | ', ', ') || 'older run') + ' · ' + secs(r.total) })));
+  showRun();
+}
+function showRun() {
+  const r = runs.find(x => x.id === $('runs').value);
+  if (!r) return $('stats').replaceChildren(el('div', { className: 'hint', textContent: 'No runs yet.' }));
+  const longest = Math.max(1, ...r.steps.map(s => s.seconds || 0));
+  // The same step in the other runs, so that a slow one stands out.
+  const usual = what => { const t = runs.filter(x => x !== r).flatMap(x => x.steps).filter(s => s.what === what && s.ok).map(s => s.seconds);
+    return t.length ? t.reduce((a, b) => a + b, 0) / t.length : null; };
+  const rows = r.steps.map(s => {
+    const wait = Math.min(s.waiting || 0, s.seconds || 0), act = (s.seconds || 0) - wait, u = usual(s.what);
+    const bar = el('div', { className: 'bar', title: `${s.what}: ${secs(s.seconds)}` + (s.waiting === undefined ? '' : `, of which ${secs(wait)} waiting for Forms`) + (s.how ? '\n' + s.how : '') });
+    for (const [kind, t] of [['act', act], ['wait', wait]]) if (t > 0) bar.append(el('i', { className: kind, style: `width:${t / longest * 100}%` }));
+    return el('li', {}, el('div', {}, (s.ok ? '' : '✗ ') + s.what, el('span', { className: 'hint', textContent: '  ' + secs(s.seconds) + (u === null ? '' : ' (usually ' + secs(u) + ')') })), bar);
+  });
+  const summary = el('div', { textContent: `${r.result} · ${secs(r.total)} total · ${r.reviews ?? 0} vision reviews` });
+  const key = el('div', { className: 'hint key' }, 'Bars:', el('i', { className: 'act' }), 'agent working', el('i', { className: 'wait' }), 'waiting for Forms');
+  const file = el('div', { className: 'hint', textContent: 'Full log: ' + r.file });
+  $('stats').replaceChildren(summary, key, el('ol', {}, ...rows), el('ul', { id: 'tips' }, ...tips(r).map(t => el('li', { textContent: t }))), file);
+}
+/* Fixed rules over the run's own numbers; no model. */
+function tips(r) {
+  const out = [];
+  if (!r.steps.length) return ['No step times: this was a check-only run, or it stopped before the first step.'];
+  const slow = r.steps.reduce((a, b) => (b.seconds > a.seconds ? b : a));
+  const sum = r.steps.reduce((a, s) => a + (s.seconds || 0), 0);
+  out.push(`Slowest: ${slow.what}, ${secs(slow.seconds)} (${Math.round(slow.seconds / sum * 100)}% of step time).`);
+  if (slow.what.startsWith('open ')) out.push('Opening a form is mostly Forms itself. Leave a blank form open and the next run skips it.');
+  if (r.waiting && r.total && r.waiting / r.total > 0.4) out.push(`Waiting for Forms took ${secs(r.waiting)} of ${secs(r.total)}. The wait in HybridAgent.await() (two equal reads, 250 ms apart) is the place to tune.`);
+  const tabbing = r.steps.filter(s => /Tab x([3-9]|1\d) /.test(s.how || ''));
+  if (tabbing.length) out.push('Many Tab presses to reach: ' + tabbing.map(s => s.what.split(' =')[0].replace('set ', '')).join(', ') + '. Fill line columns left to right in the skill to shorten them.');
+  if (r.reviews) out.push('Vision was needed. Read the failed step and add what it taught you to the skill file.');
+  return out;
+}
+$('runs').onchange = showRun;
+loadHistory();
+$('clearLog').onclick = () => { activity = []; $('log').textContent = ''; };
+poll();
+</script>
+</body>
+</html>

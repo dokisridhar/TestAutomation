@@ -1,0 +1,73 @@
+{
+  "responsibility": "Purchasing, Vision Operations (USA)",
+  "menu": "Requisitions > Requisitions",
+  "function": "Requisitions",
+  "about": "create a purchase requisition",
+  "record": "requisition",
+  "number": "Number",
+  "header": {
+    "description": {
+      "title": "Description",
+      "label": "Description",
+      "aliases": [
+        "purpose",
+        "reason",
+        "header description"
+      ]
+    }
+  },
+  "line": {
+    "item": {
+      "title": "Item",
+      "label": "Item",
+      "required": true,
+      "aliases": [
+        "part",
+        "item number",
+        "product"
+      ]
+    },
+    "quantity": {
+      "title": "Quantity",
+      "label": "Quantity",
+      "required": true,
+      "type": "number",
+      "aliases": [
+        "qty",
+        "units",
+        "how many"
+      ]
+    },
+    "needBy": {
+      "title": "Need-By",
+      "label": "Need-By",
+      "required": true,
+      "type": "date",
+      "aliases": [
+        "need by date",
+        "deliver by",
+        "needed on",
+        "required date"
+      ]
+    },
+    "supplier": {
+      "title": "Supplier",
+      "label": "Supplier",
+      "current": true,
+      "aliases": [
+        "vendor",
+        "from"
+      ]
+    },
+    "site": {
+      "title": "Supplier Site",
+      "label": "Supplier Site",
+      "current": true,
+      "aliases": [
+        "site",
+        "vendor site"
+      ]
+    }
+  },
+  "approve": true
+}

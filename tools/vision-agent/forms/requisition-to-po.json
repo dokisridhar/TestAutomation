@@ -1,0 +1,66 @@
+{
+  "uses": "requisitions",
+  "about": "create a requisition, AutoCreate a standard purchase order from it and approve both",
+  "approve": true,
+  "capture": "requisition_number",
+  "then": [
+    {
+      "op": "key",
+      "key": "F4"
+    },
+    {
+      "op": "wait",
+      "seconds": "20"
+    },
+    {
+      "op": "open",
+      "name": "AutoCreate",
+      "window": "Find Requisition Lines"
+    },
+    {
+      "op": "key",
+      "key": "Tab"
+    },
+    {
+      "op": "key",
+      "key": "Tab"
+    },
+    {
+      "op": "key",
+      "key": "Back_Space"
+    },
+    {
+      "op": "set",
+      "field": "Requisition",
+      "line": 0,
+      "value": "{requisition_number}"
+    },
+    {
+      "op": "click",
+      "target": "Find"
+    },
+    {
+      "op": "selectall",
+      "window": "AutoCreate Documents"
+    },
+    {
+      "op": "click",
+      "target": "Automatic"
+    },
+    {
+      "op": "click",
+      "target": "Create"
+    },
+    {
+      "op": "read",
+      "field": "Purchase Order Number",
+      "as": "po_number"
+    },
+    {
+      "op": "approve",
+      "again": "true",
+      "number": "Purchase Order Number",
+      "record": "purchase order"
+    }
+  ]
+}

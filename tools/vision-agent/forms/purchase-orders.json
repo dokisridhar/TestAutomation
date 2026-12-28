@@ -1,0 +1,81 @@
+{
+  "function": "Purchase Orders",
+  "about": "create a standard purchase order",
+  "record": "purchase order",
+  "number": "Purchase Order Number",
+  "header": {
+    "supplier": {
+      "title": "Supplier",
+      "label": "Supplier",
+      "required": true,
+      "aliases": [
+        "vendor",
+        "from"
+      ]
+    },
+    "site": {
+      "title": "Supplier Site",
+      "label": "Site",
+      "required": true,
+      "aliases": [
+        "site",
+        "vendor site"
+      ]
+    },
+    "description": {
+      "title": "Description",
+      "label": "Description",
+      "aliases": [
+        "purpose",
+        "reason",
+        "header description"
+      ]
+    }
+  },
+  "line": {
+    "item": {
+      "title": "Item",
+      "label": "Item",
+      "required": true,
+      "aliases": [
+        "part",
+        "item number",
+        "product"
+      ]
+    },
+    "quantity": {
+      "title": "Quantity",
+      "label": "Quantity",
+      "required": true,
+      "type": "number",
+      "aliases": [
+        "qty",
+        "units",
+        "how many"
+      ]
+    },
+    "price": {
+      "title": "Price",
+      "label": "Price",
+      "type": "number",
+      "aliases": [
+        "unit price",
+        "rate",
+        "cost"
+      ]
+    },
+    "needBy": {
+      "title": "Need-By",
+      "label": "Need-By",
+      "required": true,
+      "type": "date",
+      "aliases": [
+        "need by date",
+        "deliver by",
+        "needed",
+        "required date"
+      ]
+    }
+  },
+  "approve": true
+}

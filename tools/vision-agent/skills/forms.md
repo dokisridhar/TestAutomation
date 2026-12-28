@@ -1,7 +1,7 @@
 # Skill: working in Oracle Forms (EBS R12.2)
 
 ## Keyboard first
-Moving between fields: click the field you need. To type into a line, give its column heading and the program clicks the cell. Tab is only advice: it helps to leave a field you just filled, and to scroll the row sideways to a column that is off screen (do not use the scrollbar). For a field in another block, click it or use block navigation. For other functions, use the keyboard shortcut.
+Moving between fields: click the field you need. To type into a line, give its column heading and the program clicks the cell. Tab is only advice: do not press it just to leave a field, because clicking the next field validates the value. Its use is to scroll the row sideways to a column that is off screen (do not use the scrollbar). For a field in another block, click it or use block navigation. For other functions, use the keyboard shortcut.
 
 | Function | Key | Function | Key |
 |---|---|---|---|
@@ -30,13 +30,15 @@ Switching responsibility has no shortcut: use the menu File > Switch Responsibil
 - If a "save changes?" question appears, ask the user.
 - If there is an error, report it, then choose the next step based on what the error says.
 - If the instruction is unclear or more than one field matches, ask the user.
-- Do not click Approve before the requisition is saved and has a Number. Click Approve only once. After OK in the approval window the form clears to a blank requisition; that is expected, so do not retry.
 
 ## How Forms behaves
 - The cursor shows as a thin caret or highlighted text. A yellow field is only a required field, and a dark blue marker is only the current record.
 - Tab validates the value and moves on. It can scroll the lines sideways or switch tab page; the value is still entered.
 - Forms fills some fields itself (record numbers, defaults, values derived from another field).
+- A field with a list of values (Item, Supplier, Site and the like): when the instruction gives the complete value, use the action fill. Open the list only when the value is partial or the instruction asks for the list.
 - A list of values opens with Ctrl+L from its field. It has a Find box, a Find button, the rows and an OK button.
+- Some lists open empty (Suppliers): type the name in the Find box, then click Find. Others open with the rows already listed (Supplier Sites): type nothing.
+- In both kinds of list, once the row you need is listed, use the action pick on that row, even if it is already highlighted: it selects the row and clicks OK.
 
 ## Opening a form
 First rule: the instruction must name the function (a form name, a menu path, or the window that is already open). If it does not, never start the transaction: do not open a form, type or save anything. Ask the user which function to use. Do not guess it from the data.
@@ -60,9 +62,3 @@ By function name, when the instruction gives only a name such as "Requisitions":
 Also:
 - F4 closes an open form. On the bare Navigator F4 exits Oracle Applications, so never press it there.
 - Switching responsibility has no shortcut (see above).
-
-## Requisitions window
-- "Description" means the header Description below Number, not the lines column, and not Operating Unit, where a new form starts.
-- Line 1 already exists. Columns in Tab order: Num, Type, Item, Rev, Category, Description, UOM, Quantity, Price, Need-By.
-- Tab from the header Description lands on line 1 Num. Shift+PageDown from a line opens Distributions.
-- Supplier and Site are below the lines, on the right. They belong to the current line but Tab does not reach them. Never Tab to them. For each, click the field (this click is needed, because nothing is typed into the field itself), then press Ctrl+L.

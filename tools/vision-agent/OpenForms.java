@@ -1,0 +1,243 @@
+import com.centroid.testautomation.core.config.ConfigManager;
+import com.centroid.testautomation.core.forms.FormsAgentClient;
+import com.centroid.testautomation.core.forms.JnlpLauncher;
+import com.centroid.testautomation.core.web.DriverManager;
+import com.centroid.testautomation.pages.forms.ebs.JavaSecurityDialogHandler;
+import com.centroid.testautomation.pages.web.ebs.OafLoginPage;
+import com.sun.tools.attach.VirtualMachine;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Robot;
+import java.awt.event.InputEvent;
+import java.awt.image.BufferedImage;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.file.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.List;
+
+/**
+ * Opens a new Oracle Forms client from nothing: browser, EBS login, responsibility, menu function, Java security
+ * prompt. The web part is the framework's own Playwright pages. The browser is left running with a debugging port,
+ * so the next call reuses its sign-in. Prints "FORMS_PID n" when the Forms window is ready.
+ *
+ * <p>Run from the project root after "mvn compile":
+ * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/OpenForms.java [--responsibility name] [--menu "A > B"]
+ * The address and sign-in come from the usual configuration (APP_EBS_BASE_URL, APP_EBS_USERNAME, APP_EBS_PASSWORD,
+ * or config.local.properties).
+ */
+public class OpenForms {
+    static final int BROWSER_PORT = 9333;
+    static final Path PROFILE = Path.of(".ta-profile/forms-browser").toAbsolutePath();
+
+    static final String PROMPT_SYSTEM = "You find Java security prompts in a screenshot of a computer screen.";
+
+    public static void main(String[] args) {
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        String responsibility = "Purchasing, Vision Operations (USA)", menu = "Requisitions > Requisitions";
+        for (int i = 0; i + 1 < args.length; i += 2) {
+            if (args[i].equals("--responsibility")) responsibility = args[i + 1];
+            else if (args[i].equals("--menu")) menu = args[i + 1];
+            else if (args[i].equals("--model")) VisionAgent.model = args[i + 1];
+        }
+        configure();
+        stopOnRequest();
+        try {
+            open(responsibility, menu);
+            System.exit(0);
+        } catch (Exception e) {
+            System.out.println("STOPPED: could not open Forms: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    static void stopOnRequest() {
+        Thread reader = new Thread(() -> new java.io.BufferedReader(new java.io.InputStreamReader(System.in)).lines().forEach(line -> {
+            if (line.equals("stop")) {
+                System.out.println("Stopped by the user.");
+                System.exit(2);
+            }
+        }));
+        reader.setDaemon(true);
+        reader.start();
+    }
+
+    static void open(String responsibility, String menu) throws Exception {
+        OafLoginPage web = signIn(responsibility);
+        Set<String> before = clients();
+        Instant since = Instant.now();
+        System.out.println("Menu: " + menu);
+        web.launchFunction(menu);
+        waitForForms(before, since);
+    }
+
+    /** Signs in, or takes over the browser's sign-in, and expands the responsibility. WebTask.java uses this too. */
+    static OafLoginPage signIn(String responsibility) throws Exception {
+        ConfigManager config = ConfigManager.getInstance();
+        String user = config.getRequired("app.username"), password = config.getRequired("app.password");
+        startBrowser(config);
+        DriverManager.getPage(); // attaches now, so that the login page can find an existing signed-in tab
+        OafLoginPage web = new OafLoginPage();
+        System.out.println("Opening " + config.getRequired("app.base.url"));
+        web.openLoginPage(); // goes straight to the Home Page when the browser is still signed in
+        web.login(user, password);
+        if (!web.isHomePageDisplayed())
+            throw new IllegalStateException("the Home Page did not appear" + web.loginErrorMessage().map(m -> ": " + m).orElse(""));
+        System.out.println("Signed in. Responsibility: " + responsibility);
+        web.selectResponsibility(responsibility);
+        return web;
+    }
+
+    /** The settings every program that signs in needs. */
+    static void configure() {
+        System.setProperty("app.id", "ebs");
+        System.setProperty("reuse.oaf.session", "true");
+        System.setProperty("reuse.oaf.debugger.address", "localhost:" + BROWSER_PORT);
+        System.setProperty("reuse.forms.session", "false"); // reusing an open client is chosen on the page, not here
+    }
+
+    /** Waits for the new client's window, accepting the Java prompts that only some launches show. */
+    static void waitForForms(Set<String> before, Instant since) throws Exception {
+        JavaSecurityDialogHandler prompts = null;
+        try {
+            prompts = new JavaSecurityDialogHandler();
+        } catch (RuntimeException | LinkageError e) {
+            System.out.println("Cannot watch for Java prompts (" + e.getMessage() + "). If one appears, accept it yourself.");
+        }
+        FormsAgentClient agent = FormsAgentClient.getInstance();
+        boolean launched = false;
+        long look = System.currentTimeMillis() + 1000L * ConfigManager.getInstance().getInt("vision.prompt.after.seconds", 20);
+        int looks = 0;
+        long end = System.currentTimeMillis() + Duration.ofSeconds(ConfigManager.getInstance().getInt("forms.timeout.seconds", 120)).toMillis();
+        System.out.println("Waiting for the Forms window");
+        while (System.currentTimeMillis() < end) {
+            DriverManager.getPage().waitForTimeout(1000); // Playwright delivers downloads only while it is called
+            Set<String> added = clients();
+            added.removeAll(before);
+            if (added.isEmpty()) {
+                // With another client already open, a downloaded launcher file is still waiting to be started.
+                var jnlp = DriverManager.pollJnlpDownload(since);
+                if (!launched && !before.isEmpty() && jnlp.isPresent()) {
+                    JnlpLauncher.launch(jnlp.get());
+                    launched = true;
+                }
+            } else {
+                String pid = added.stream().max(Comparator.comparingLong(Long::parseLong)).get();
+                System.setProperty("forms.agent.pid", pid);
+                var windows = agent.snapshot().map(s -> s.windows()).orElse(List.of());
+                if (windows.stream().anyMatch(w -> !w.equals("Forms main frame")) && windows.contains("Forms main frame")) {
+                    System.out.println("Forms is open: " + String.join(", ", windows));
+                    System.out.println("FORMS_PID " + pid);
+                    return;
+                }
+            }
+            if (prompts != null) {
+                try {
+                    prompts.handleIfPresent(new org.sikuli.script.Screen());
+                } catch (RuntimeException | LinkageError e) {
+                    System.out.println("Cannot watch for Java prompts (" + e.getMessage() + "). If one appears, accept it yourself.");
+                    prompts = null;
+                }
+            }
+            // Still no Forms window: a prompt the stored images do not match may be on screen.
+            if (System.currentTimeMillis() > look && looks < 5) {
+                looks = answerPrompt() ? looks + 1 : looks + 2;
+                look = System.currentTimeMillis() + 15_000;
+            }
+        }
+        throw new IllegalStateException("the Forms window did not appear. Look for a Java prompt or error on screen.");
+    }
+
+    /** What to click on a Java prompt, in the image's 0-1000 coordinates. */
+    record Prompt(String says, String button, Point accept, Point press) {}
+
+    /** The model's reading of the screen; null when it sees no Java prompt with a Continue or Run button. */
+    static Prompt prompt(BufferedImage screen) throws Exception {
+        var r = VisionAgent.json(VisionAgent.chat(PROMPT_SYSTEM,
+                "Is a Java or Java Web Start security prompt open (a warning about a certificate, a connection or running an application)? "
+                        + "Reply with ONLY JSON {\"prompt\":true or false,\"says\":\"its title and first sentence\","
+                        + "\"button\":\"the label of the button that lets it go on\",\"box\":[ymin,xmin,ymax,xmax] of that button,"
+                        + "\"checkbox\":[ymin,xmin,ymax,xmax] of an unticked box that must be ticked first, else []}. "
+                        + "Coordinates are 0-1000.", screen, true));
+        String button = VisionAgent.str(r, "button").strip();
+        Point press = centre(r.get("box"));
+        // Nothing else is ever clicked: not an update, an install, a password box or another program's dialog.
+        if (!VisionAgent.str(r, "prompt").equals("true") || !button.matches("(?i)continue|run") || press == null) return null;
+        return new Prompt(VisionAgent.str(r, "says"), button, centre(r.get("checkbox")), press);
+    }
+
+    static Point centre(com.google.gson.JsonElement box) {
+        if (box == null || !box.isJsonArray() || box.getAsJsonArray().size() != 4) return null;
+        var b = box.getAsJsonArray();
+        return new Point((b.get(1).getAsInt() + b.get(3).getAsInt()) / 2, (b.get(0).getAsInt() + b.get(2).getAsInt()) / 2);
+    }
+
+    /** False when the model could not be asked, so that it is asked less often. */
+    static boolean answerPrompt() {
+        try {
+            Robot robot = new Robot();
+            Rectangle all = new Rectangle(java.awt.Toolkit.getDefaultToolkit().getScreenSize());
+            System.out.println("No Forms window yet. The model is looking for a Java prompt");
+            Prompt found = prompt(robot.createScreenCapture(all));
+            if (found == null) return true;
+            System.out.println("Java prompt: " + found.says() + " -> clicking " + found.button() + " (found by vision)");
+            if (found.accept() != null) click(robot, all, found.accept());
+            click(robot, all, found.press());
+            return true;
+        } catch (Exception e) {
+            System.out.println("The model could not look at the screen: " + e.getMessage());
+            return false;
+        }
+    }
+
+    static void click(Robot robot, Rectangle screen, Point at) {
+        robot.mouseMove(screen.x + at.x * screen.width / 1000, screen.y + at.y * screen.height / 1000);
+        robot.delay(150);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        robot.delay(60);
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+        robot.delay(500);
+    }
+
+    /** Process ids of the open Forms clients. */
+    static Set<String> clients() {
+        List<String> patterns = ConfigManager.getInstance().getList("forms.agent.vm.patterns");
+        Set<String> pids = new HashSet<>();
+        VirtualMachine.list().forEach(vm -> {
+            if (patterns.stream().anyMatch(vm.displayName()::contains)) pids.add(vm.id());
+        });
+        return pids;
+    }
+
+    static boolean browserRunning() {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("localhost", BROWSER_PORT), 500);
+            return true;
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    /** A browser of its own that outlives this program, which keeps the EBS sign-in for the next time. */
+    static void startBrowser(ConfigManager config) throws Exception {
+        if (browserRunning()) return;
+        String app = config.get("browser", "chrome").equalsIgnoreCase("edge") ? "Microsoft Edge" : "Google Chrome";
+        Path binary = Path.of("/Applications/" + app + ".app/Contents/MacOS/" + app);
+        if (!Files.isExecutable(binary)) throw new IllegalStateException(app + " is not installed");
+        Path preferences = PROFILE.resolve("Default/Preferences");
+        if (!Files.exists(preferences)) { // lets the launcher file and the jnlps link through without a prompt
+            Files.createDirectories(preferences.getParent());
+            Files.writeString(preferences, DriverManager.preferencesJson(DriverManager.downloadDirectory()));
+        }
+        List<String> command = new ArrayList<>(List.of(binary.toString(), "--remote-debugging-port=" + BROWSER_PORT,
+                "--user-data-dir=" + PROFILE, "--no-first-run", "--no-default-browser-check",
+                "--safebrowsing-disable-download-protection", "--disable-features=DownloadBubble,DownloadBubbleV2,InsecureDownloadWarnings"));
+        if (config.getBoolean("browser.accept.insecure.certs", true)) command.add("--ignore-certificate-errors");
+        System.out.println("Starting " + app);
+        new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        for (int i = 0; i < 40 && !browserRunning(); i++) Thread.sleep(500);
+        if (!browserRunning()) throw new IllegalStateException(app + " did not start");
+    }
+}

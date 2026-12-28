@@ -116,6 +116,30 @@ public final class FormsAgentClient {
         }
     }
 
+    /**
+     * The mouse cursors Forms is showing, read-only. An empty list means the Forms event thread did not answer;
+     * empty optional means the agent is unavailable or an older one without this command is still loaded.
+     */
+    public synchronized Optional<List<String>> cursors() {
+        if (!isEnabled()) {
+            return Optional.empty();
+        }
+        try {
+            Optional<Connection> conn = connect();
+            if (conn.isEmpty()) {
+                return Optional.empty();
+            }
+            List<String> reply = request(conn.get(), "CURSOR");
+            if (reply.stream().anyMatch(line -> line.startsWith("ERROR"))) {
+                return Optional.empty();
+            }
+            return Optional.of(reply.stream().filter(line -> line.startsWith("CURSOR\t")).map(line -> line.substring(7)).toList());
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent CURSOR failed", e);
+            return Optional.empty();
+        }
+    }
+
     /** What the Forms JVM reports about itself; legacy when an older agent is still loaded; empty when not attached. */
     public synchronized Optional<AgentInfo> info() {
         if (!isEnabled()) {
@@ -393,7 +417,9 @@ public final class FormsAgentClient {
         List<String> patterns = config.getList("forms.agent.vm.patterns").stream()
                 .map(p -> p.toLowerCase(Locale.ROOT)).toList();
         long self = ProcessHandle.current().pid();
+        String wanted = config.get("forms.agent.pid", ""); // set when several Forms clients are open
         return VirtualMachine.list().stream()
+                .filter(d -> wanted.isEmpty() || d.id().equals(wanted))
                 .filter(d -> !d.id().equals(Long.toString(self)))
                 .filter(d -> {
                     String name = d.displayName().toLowerCase(Locale.ROOT);

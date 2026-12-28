@@ -1,0 +1,21 @@
+{
+  "app": "web",
+  "about": "check or look up the status of an installed base item instance, by instance number or item (read only)",
+  "record": "item instance",
+  "responsibility": "Install Base User",
+  "menu": "Oracle Installed Base",
+  "requireOne": ["instance", "item"],
+  "header": {
+    "instance": { "title": "Instance number", "aliases": ["instance", "item instance", "instance id"] },
+    "item": { "title": "Item", "aliases": ["item number", "part", "product"] }
+  },
+  "line": {},
+  "steps": [
+    { "op": "select", "target": "Advanced Search" },
+    { "op": "enter", "field": "Item Instance", "value": "{instance}" },
+    { "op": "enter", "field": "Item", "value": "{item}" },
+    { "op": "select", "target": "Search" },
+    { "op": "expect", "target": "Search Item Instances" },
+    { "op": "report" }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "function": "Purchase Orders",
+  "about": "create a blanket purchase order",
+  "record": "blanket purchase order",
+  "number": "Purchase Order Number",
+  "header": {
+    "type": {
+      "title": "Type",
+      "label": "Type",
+      "aliases": [],
+      "required": true
+    },
+    "supplier": {
+      "title": "Supplier",
+      "label": "Supplier",
+      "aliases": []
+    },
+    "site": {
+      "title": "Site",
+      "label": "Site",
+      "aliases": []
+    },
+    "description": {
+      "title": "Description",
+      "label": "Description",
+      "aliases": []
+    }
+  },
+  "line": {
+    "item": {
+      "title": "Item",
+      "label": "Item",
+      "aliases": []
+    }
+  },
+  "approve": true
+}

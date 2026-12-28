@@ -211,6 +211,11 @@ public class OafLoginPage extends BaseWebPage implements AppLoginPage {
             throw new IllegalArgumentException("Empty function path");
         }
         DriverManager.purgeJnlpDownloads();
+        // The responsibility link is a toggle, and a reused session can show it already expanded: the click that
+        // selected it then closed it.
+        if (!isDisplayed(menuPath(List.of(currentResponsibility, segments.get(0))), Duration.ofSeconds(5))) {
+            click(linkWithText(currentResponsibility), "responsibility '" + currentResponsibility + "' again, to expand it");
+        }
 
         List<String> chain = new ArrayList<>();
         chain.add(currentResponsibility);

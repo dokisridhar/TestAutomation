@@ -4,7 +4,7 @@ The Navigator is showing and no form is open. Open the function "Requisitions" f
 2. The form is freshly opened and empty, so do not clear it. Click the header Description field.
 3. Enter the description "test vision" in the header Description.
 4. On line 1 enter item AS54888, quantity 1, need-by date 30-DEC-2026.
-5. Supplier: open the list of values and choose "Advanced Network Devices".
-6. Supplier Site: open the list of values and choose "SANTA CLARA-ERS".
+5. Supplier: "Advanced Network Devices".
+6. Supplier Site: "SANTA CLARA-ERS".
 7. Save, and read the requisition Number from the Number field.
 8. When the Approve button is enabled, click Approve. An approval window opens: accept the defaults and click OK.
