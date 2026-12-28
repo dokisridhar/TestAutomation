@@ -1,0 +1,55 @@
+{
+  "about": "AutoCreate a standard purchase order from an approved purchase requisition",
+  "responsibility": "Purchasing, Vision Operations (USA)",
+  "menu": "Requisitions > Requisitions",
+  "function": "AutoCreate Documents",
+  "window": "Find Requisition Lines",
+  "record": "purchase order",
+  "number": "Purchase Order Number",
+  "approve": true,
+  "header": {
+    "requisition": {
+      "title": "Requisition number",
+      "label": "Requisition",
+      "required": true,
+      "aliases": [
+        "requisition",
+        "requisition number",
+        "req number"
+      ]
+    }
+  },
+  "line": {},
+  "before": [
+    {
+      "op": "clear",
+      "field": "Buyer"
+    }
+  ],
+  "after": [
+    {
+      "op": "click",
+      "target": "Find"
+    },
+    {
+      "op": "selectall",
+      "window": "AutoCreate Documents"
+    },
+    {
+      "op": "click",
+      "target": "Automatic"
+    },
+    {
+      "op": "click",
+      "target": "Create",
+      "commit": "true"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "revision",
+      "title": "Revision",
+      "field": "Purchase Order Revision"
+    }
+  ]
+}

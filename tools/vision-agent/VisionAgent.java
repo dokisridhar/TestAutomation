@@ -25,6 +25,7 @@ public class VisionAgent {
     static Robot robot;
     static Path out;
     static volatile boolean stop;
+    static boolean unattended; // nobody is there to answer: a question ends the run
     static Progress progress;
     static final Map<String, Long> spent = new LinkedHashMap<>(); // milliseconds by activity, for the summary
     static String result = "", number = ""; // outcome of the approval and the requisition it is about
@@ -43,7 +44,7 @@ public class VisionAgent {
             }
         }
         if (pid == null || task == null) throw new IllegalArgumentException("usage: --pid <forms pid> [--width n] [--dry-run] <task file>");
-        String goal = Files.readString(task), skills = Files.readString(home.resolve("skills/forms.md")) + "\n" + Files.readString(home.resolve("skills/requisitions.md"));
+        String goal = Files.readString(task), skills = Files.readString(Store.notes("forms")) + "\n" + Files.readString(Store.notes("requisitions"));
         out = Path.of("target/vision-agent", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
         Files.createDirectories(out);
         robot = new Robot();
@@ -372,7 +373,10 @@ public class VisionAgent {
 
     // ---- model ----
 
+    static boolean useAi = true; // "Use AI" on the page; off means no model call, even with the server running
+
     static String chat(String system, String user, BufferedImage image, boolean asJson) throws Exception {
+        if (!useAi) throw new IllegalStateException("AI is turned off (Use AI is not ticked)");
         JsonObject s = new JsonObject(), u = new JsonObject(), body = new JsonObject(), options = new JsonObject();
         s.addProperty("role", "system");
         s.addProperty("content", system);
@@ -446,10 +450,11 @@ public class VisionAgent {
     static void front() throws Exception {
         String ask = "tell application \"System Events\" to unix id of first process whose frontmost is true";
         if (sh("osascript", "-e", ask).equals(pid)) return;
-        while (true) {
+        for (int tries = 1; ; tries++) {
             sh("osascript", "-e", "tell application \"System Events\" to set frontmost of (first process whose unix id is " + pid + ") to true");
             Thread.sleep(900);
             if (sh("osascript", "-e", ask).equals(pid)) return;
+            if (unattended && tries < 3) continue; // focus can be lost for a moment
             String answer = progress.ask("The Forms window is not in front. Make it visible, then type ok to continue, or stop.");
             if (stop || answer.trim().equalsIgnoreCase("stop")) throw new IllegalStateException("stopped by the user");
         }
@@ -601,6 +606,7 @@ public class VisionAgent {
         final JTextField input = new JTextField();
         final BlockingQueue<String> answers = new LinkedBlockingQueue<>();
         List<String> plan = List.of();
+        String earlier = "", heading = ""; // a workflow keeps its finished steps on show
 
         Progress() throws Exception {
             SwingUtilities.invokeAndWait(() -> {
@@ -633,6 +639,19 @@ public class VisionAgent {
 
         void status(String s) { SwingUtilities.invokeLater(() -> status.setText(" " + s)); }
 
+        /** The next skill of a workflow starts in this same window. */
+        void begin(String title) {
+            if (!plan.isEmpty()) {
+                StringBuilder b = new StringBuilder(heading);
+                for (int i = 0; i < plan.size(); i++) b.append("[x] ").append(i + 1).append(". ").append(plan.get(i)).append('\n');
+                earlier += b.append('\n');
+            }
+            plan = List.of();
+            heading = title + "\n";
+            String line = "=== Now working on " + title + " ===\n";
+            SwingUtilities.invokeLater(() -> logArea.append(line));
+        }
+
         void plan(List<String> steps) {
             plan = steps;
             steps.forEach(s -> System.out.println("PLAN " + s));
@@ -640,10 +659,13 @@ public class VisionAgent {
         }
 
         void step(int current) {
-            StringBuilder b = new StringBuilder("Plan (made by " + model + ")\n");
+            StringBuilder b = new StringBuilder("Plan (made by " + model + ")\n").append(earlier).append(heading);
             for (int i = 0; i < plan.size(); i++)
                 b.append(i + 1 == current ? "> " : i + 1 < current ? "[x] " : "[ ] ").append(i + 1).append(". ").append(plan.get(i)).append('\n');
-            SwingUtilities.invokeLater(() -> planArea.setText(b.toString()));
+            SwingUtilities.invokeLater(() -> {
+                planArea.setText(b.toString());
+                if (!earlier.isEmpty()) planArea.setCaretPosition(planArea.getDocument().getLength());
+            });
         }
 
         void log(String line) {
@@ -661,6 +683,10 @@ public class VisionAgent {
 
         /** Asks the person in this window and waits up to 10 minutes. */
         String ask(String question) throws Exception {
+            if (unattended) {
+                log("NOT ASKED (unattended): " + question);
+                throw new IllegalStateException("unattended, so nobody can answer: " + question.lines().findFirst().orElse(""));
+            }
             log("QUESTION: " + question);
             answers.clear();
             status("Waiting for your answer (type below, press Enter)");

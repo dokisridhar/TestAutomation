@@ -62,3 +62,21 @@ By function name, when the instruction gives only a name such as "Requisitions":
 Also:
 - F4 closes an open form. On the bare Navigator F4 exits Oracle Applications, so never press it there.
 - Switching responsibility has no shortcut (see above).
+
+## Buttons
+- A button that is named is looked for on the form that has the cursor, and nowhere else. A dialog such as New Document has its own "Create"; the one on the window behind it is not the same button.
+- Several forms can have the same title. The one with the cursor is the one meant, not any window with that name.
+
+## Menu levels
+- "Menu > Submenu > Function" is followed one level at a time in the Navigator, also when the names repeat.
+- The program does this when a skill's Function is written as a path, or when its Menu ends in the Function's name.
+
+## Procedures
+The program runs these by itself before a skill's own steps. Start each with its name (### name), then a When: line, then one action per line starting with "- ".
+When: the responsibility contains "..."  |  When: the function contains "..."  |  When: a skill asks for it
+Actions: open "Function"  |  click "Button"  |  press Ctrl+L  |  menu "File > ..."  |  set "Field" to "value"  |  clear "Field"  |  pick {name} if a list opens  |  wait 5 seconds
+
+### Change organization
+When: the responsibility contains "Inventory"
+- open "Change Organization"
+- pick {organization} if a list opens

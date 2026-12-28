@@ -19,7 +19,7 @@ framework.
 |---|---|
 | `VisionAgent.java` | The vision-only agent: loop, prompts, guards, screen, mouse, keyboard, progress window |
 | `HybridAgent.java` | The hybrid agent. Reuses `VisionAgent.java` for the model, screen, keyboard and progress window |
-| `skills/forms.md` | Forms knowledge given to the model: keys, working rules, how to open forms, window notes |
+| `shared/forms.md` | Forms knowledge given to the model: keys, working rules, how to open forms, window notes |
 | `tasks/*.txt` | One plain-language task per file |
 | `BusyProbe.java` | Diagnostic only: logs the Forms mouse cursor through the Java Forms agent |
 | `target/vision-agent/<timestamp>/` | Output of each run: `run.log` and numbered screenshots |
@@ -48,7 +48,7 @@ to its right. Do not use the mouse or keyboard during a run.
 ## Flow
 
 ```
-task file + skills/forms.md
+task file + shared/forms.md
         |
    PLAN (once)          model: instruction -> numbered steps
         |
@@ -174,7 +174,7 @@ The model plans once. The Java Forms agent finds, fills and reads back the field
 when a step fails. No OCR is used.
 
 ```
-task file + skills/forms.md + window, field and button names from the Forms agent
+task file + shared/forms.md + window, field and button names from the Forms agent
         |
    PLAN (once)            model, text only -> list of steps
         |
@@ -212,6 +212,29 @@ java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/Hyb
 The window position and size come from the Forms agent, so no `--width` is needed. Each run writes `run.log` and any
 review screenshots to `target/vision-agent/hybrid-<timestamp>/`.
 
+### Screenshots and the vision summary
+
+Each value is pictured as it is typed, while its field has the cursor, so a field that later scrolls out of view is
+still covered (`Shots.java`). After the last action the fields are cut out of their pictures, put on numbered sheets of
+ten, and the model reads them without being told what was entered. The result is a `[VISION SUMMARY]` in the log:
+how many read as entered, what differs, and what was not checked. It never pauses or fails a run; the save
+confirmation shows the values the agent reads, not the model's opinion.
+
+Every picture is kept in the run folder under `.ta-profile/vision-runs/` and named by a `SHOT` line in the log, which
+the page shows as a link (also under Run history). The pictures show business data.
+
+Separately, before a save, an approval or a creating click, the Forms agent reads every entered supplier, quantity and
+price again (`[AGENT CHECK]`, no model involved). A different value stops the run without saving. A field no longer on
+screen, for example on another tab, is named in the log and does not stop it.
+
+**Use AI** at the top of the page turns every model call off, even with the server running (`--no-ai` for the programs
+the page starts). Read my request is then disabled, and a new Forms skill is drafted by **Draft without AI**: every
+field of the form is listed, to be cut down by hand. A web skill cannot be drafted without the model.
+
+When AI is off or the model server does not answer, the run does without the summary, the status bar reading, the review of a
+failed step and finding a button by sight. Message boxes are still seen by the agent. Planning from a typed
+instruction still needs the model.
+
 ### How the plan is made
 
 One model call, with no screenshot. It is given:
@@ -219,7 +242,7 @@ One model call, with no screenshot. It is given:
 | Input | What it contributes |
 |---|---|
 | The task file | What to do and which values to enter |
-| `skills/forms.md` | Forms knowledge: keys, opening a function, the Requisitions window |
+| `shared/forms.md` | Forms knowledge: keys, opening a function, the Requisitions window |
 | The step types below | The only things a plan may contain |
 | Window, field and button names from the Forms agent (no values) | Names to use for what is already open |
 
@@ -308,14 +331,14 @@ java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/Age
 ```
 
 ```
-your words -> model: values only -> you check them -> forms/requisitions.json: steps in form order -> HybridAgent --plan
+your words -> model: values only -> you check them -> skills/requisitions.json: steps in form order -> HybridAgent --plan
 ```
 
 | File | Purpose |
 |---|---|
 | `AgentGui.java` | Local server: reads the request with the model, builds the steps, starts the hybrid agent, relays questions and Stop |
 | `gui.html` | The page |
-| `forms/requisitions.json` | Field dictionary: value names, field labels, the words people use, and what is required. Its order is the fill order |
+| `skills/requisitions.json` | Field dictionary: value names, field labels, the words people use, and what is required. Its order is the fill order |
 
 The model never names a field or orders a step. "Check only" types nothing; "Fill, do not save" is the default.
 
@@ -323,7 +346,7 @@ Limits: only Requisitions is set up; a new form needs a dictionary and, at prese
 
 ## Skills, run history and timing
 
-- **One skill per transaction.** `forms/<id>.json` lists the values (in the order they are entered) and `skills/<id>.md` holds notes about that form. `skills/forms.md` is the general part, read for every task.
+- **One skill per transaction.** `skills/<id>.json` lists the values (in the order they are entered) and `skills/<id>.md` holds notes about that form. `shared/forms.md` is the general part, read for every task.
 - **Optional keys.** `before` and `after` in the dictionary are extra steps (`click`, `key`, `menu`, `open`) run before and after the fields. `number` is the field that holds the record's number; `record` is what is created.
 - **No skill.** The model answers "none" and nothing runs. The page can draft a skill from a function name or from the open form; the person checks it and saves it.
 - **Switching forms.** With another form in front, the Navigator is shown with View > Show Navigator. A "save changes?" question is never answered by the program: a run stops and can be resumed; teaching a skill waits for the person.
@@ -333,7 +356,9 @@ Limits: only Requisitions is set up; a new form needs a dictionary and, at prese
 
 ## Flows: several transactions in one run
 
-A flow is a file in `forms/`, next to the skills. No code is needed for a new one. See `forms/requisition-to-po.json`.
+A step of a workflow may name another workflow. When the files are loaded its steps take that step's place, so a run, the step list and Resume see only skills, and an edit to the linked workflow reaches every flow that uses it. In the file that links it, `2.3.number` is the number from step 3 of the workflow at step 2, and `"to": "1.header.po"` fills a field of its step 1. `end` and `wait` on the link apply to its last step. A workflow cannot contain itself.
+
+A workflow is a file in `workflows/`, with its notes beside it. No code is needed for a new one. See `workflows/requisition-to-autocreate-po.json`.
 
 | Key | Meaning |
 |---|---|
@@ -358,3 +383,20 @@ Steps in `then` (`{name}` in any text is replaced by a captured, asked or header
 | `wait` | `seconds` |
 | `ask` | `question`, `as`: asks the person during the run, or pauses for work done by hand |
 | `save`, `approve` | `number` (field holding the record's number), `record` |
+
+## Unattended runs
+
+```sh
+tools/vision-agent/run-unattended.sh forms --yes-save task.txt
+tools/vision-agent/run-unattended.sh web plan.json
+```
+
+`run-unattended.sh` without arguments lists the options. It checks that the screen is unlocked and Ollama answers (Forms only), keeps the Mac awake, opens Forms unless `--pid` is given, and runs the agent with `--unattended`.
+
+With `--unattended`, `HybridAgent` never asks. Whatever would have asked ends the run: a failed step that vision cannot correct, a save without `--yes-save`, a value that vision reads differently before saving, a list with no value to pick, an `ask` step, and a Forms window that stays behind after three tries.
+
+`HybridAgent` exit codes, with or without the option: 0 done (including a stop asked for by `--no-save` or `--no-approve`), 1 failed, 2 stopped, 3 approval not confirmed. A failed run can leave a saved record behind, so read the log before running it again.
+
+The script runs one task file, not a workflow from `workflows/`; those are still started from the web page.
+
+The web page has the same option as a tick box beside Run, for single runs and workflows.

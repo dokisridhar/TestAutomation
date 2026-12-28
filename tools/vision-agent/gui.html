@@ -9,12 +9,17 @@
   @media (prefers-color-scheme: dark) { :root { --bg:#0e1015; --card:#171a21; --ink:#eceef2; --muted:#98a2b3; --line:#2a2f3a; --brand:#818cf8; --soft:#23264a; --ok:#47cd89; --bad:#f97066; --warn:#fdb022; --act:#3987e5; --wait:#d95926; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
-  header { display:flex; gap:12px; align-items:center; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--card); }
-  header h1 { font-size:16px; margin:0 auto 0 0; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
   .chip { border:1px solid var(--line); border-radius:99px; padding:3px 12px; font-size:12px; color:var(--muted); }
   .chip.ok { color:var(--ok); } .chip.bad { color:var(--bad); }
   main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; padding:20px 24px; max-width:1300px; margin:auto; }
-  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  main.single { grid-template-columns:minmax(0,1fr); }
+  @media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } }
+  nav { display:flex; gap:4px; margin-right:auto; }
+  nav button { border-color:transparent; background:none; color:var(--muted); padding:4px 12px; }
+  nav button[aria-selected=true] { background:var(--soft); color:var(--brand); }
+  .pair { display:flex; flex-wrap:wrap; gap:14px; } .pair > div { flex:1; min-width:min(360px,100%); }
   section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:20px; }
   h2 { font-size:13px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
   select { flex:1; min-width:180px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
@@ -47,7 +52,7 @@
   #questionText, pre { white-space:pre-wrap; word-break:break-word; }
   pre { font-size:12px; height:280px; overflow:auto; margin:0; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:9px; }
   h2.split { display:flex; justify-content:space-between; align-items:center; } h2 button { padding:0 10px; font-size:12px; }
-  #error { display:none; color:var(--bad); margin-top:10px; }
+  #error { display:none; color:var(--bad); max-width:1300px; margin:12px auto 0; padding:0 24px; }
   .warn { color:var(--warn); margin-bottom:10px; }
   .bar { display:flex; gap:2px; height:10px; margin:3px 0; }
   .bar i { border-radius:0 4px 4px 0; min-width:1px; }
@@ -67,16 +72,32 @@
   h2 .tabs button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--brand); }
   #plan { height:280px; overflow:auto; }
   #result table { border-collapse:collapse; font-size:12px; margin-bottom:10px; } #result th, #result td { border:1px solid var(--line); padding:4px 8px; text-align:left; }
-  .hidden { display:none; }
+  .hidden { display:none !important; }
+  #comboParts .grid { grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); }
+  #outcomes table { border-collapse:collapse; width:100%; margin-bottom:12px; } #outcomes td, #outcomes th { border:1px solid var(--line); padding:5px 9px; text-align:left; vertical-align:top; }
+  #outcomes td.value { font-weight:700; font-size:15px; }
+  .node { border:2px solid var(--line); border-radius:10px; padding:8px 12px; display:flex; gap:10px; }
+  .node .dot { background:var(--soft); }
+  .node.done, .node.earlier { border-color:var(--ok); } .node.done .dot, .node.earlier .dot { background:var(--ok); color:#fff; }
+  .node.running { border-color:var(--act); } .node.running .dot { background:var(--act); color:#fff; }
+  .node.failed { border-color:var(--bad); } .node.failed .dot { background:var(--bad); color:#fff; }
+  .arrow { margin:2px 0 2px 22px; padding:4px 0 4px 14px; border-left:2px solid var(--line); font-size:12px; color:var(--muted); min-height:18px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Forms Assistant</h1>
+  <nav role="tablist">
+    <button role="tab" id="navRun" aria-selected="true">Run</button>
+    <button role="tab" id="navSkills" aria-selected="false">Skills</button>
+    <button role="tab" id="navHistory" aria-selected="false">History</button>
+  </nav>
   <span class="chip" id="formsChip">Forms: checking</span>
   <span class="chip" id="modelChip">Model</span>
+  <label class="chip" title="Off: no model is called, even when it is running"><input type="checkbox" id="useAi" checked> Use AI</label>
 </header>
-<main>
+<div id="error" role="alert"></div>
+<main id="runView">
   <div>
     <section>
       <h2>Forms window</h2>
@@ -87,8 +108,8 @@
           <div><label for="url">EBS address</label><input id="url"></div>
           <div><label for="username">User name</label><input id="username" autocomplete="off"></div>
           <div><label for="password">Password</label><input id="password" type="password" autocomplete="new-password"></div>
-          <div><label for="responsibility">Default responsibility</label><input id="responsibility"></div>
-          <div><label for="menu">Default menu path</label><input id="menu"></div>
+          <div><label for="responsibility">Default responsibility</label><input id="responsibility" placeholder="none: each request or skill names its own"></div>
+          <div><label for="menu">Default menu path</label><input id="menu" placeholder="none: each request or skill names its own"></div>
         </div>
         <div class="row"><button class="primary" id="saveSettings">Save settings</button>
           <span class="hint">The password is kept only until the page's server stops. It is not written to disk.</span></div>
@@ -115,18 +136,19 @@
         <button id="reset">New request</button>
         <span class="hint" id="readTime">⌘/Ctrl + Enter. The local model reads it; nothing is typed yet.</span>
       </div>
-      <div id="error"></div>
     </section>
     <section id="skillCard" class="hidden">
       <h2>No skill for this yet</h2>
       <div id="skillText"></div>
+      <label class="hint" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="webPage" style="width:auto"> It is a web (OAF) page, not a Forms window</label>
       <div class="row"><input id="function" placeholder="Function name as the Navigator shows it" style="flex:1;width:auto">
         <button class="primary" id="learn">Open it and draft a skill</button></div>
-      <div class="row"><button id="learnCurrent">Use the form that is open now</button></div>
-      <div class="hint">Reads the form's field names, then matches them to what you wrote in the request box. Nothing is typed into Forms.</div>
+      <div class="row hidden" id="firstRow"><input id="firstLinks" placeholder="Links to click first, if any: Advanced Search" style="flex:1;width:auto"></div>
+      <div class="row" id="currentRow"><button id="learnCurrent">Use the form that is open now</button><button id="learnPlain" title="Lists every field of the form; you delete the ones you do not need">Draft without AI</button></div>
+      <div class="hint">Reads the field names, then matches them to what you wrote in the request box. Nothing is typed. For a web page, the menu path goes in the box above and the responsibility comes from this request, else the default.</div>
       <div id="draftBox" class="hidden">
-        <div class="hint" style="margin:10px 0 4px">The draft. Check the fields and their order: fields are filled top to bottom as listed. Add "required": true where needed.</div>
-        <textarea id="draft" aria-label="Skill draft"></textarea>
+        <div class="hint" style="margin:10px 0 4px">The draft. Check the fields and their order: fields are filled top to bottom as listed. Add ", required" to a field that must be given.</div>
+        <textarea id="draft" aria-label="Skill draft" spellcheck="false"></textarea>
         <div class="hint" style="margin:10px 0 4px">Skill name. It must be new; two skills can use the same Forms function.</div>
         <div class="row"><input id="skillName" aria-label="Skill name" style="flex:1;width:auto"></div>
         <div class="row"><button class="primary" id="saveSkill">Save skill</button></div>
@@ -152,6 +174,7 @@
         <label><input type="radio" name="mode" value="save"><span>Fill and save<br><span class="hint">Creates the record in EBS.</span></span></label>
         <label><input type="radio" name="mode" value="approve"><span>Fill, save and approve<br><span class="hint">Submits it for approval.</span></span></label>
       </div>
+      <label class="hint formsOnly" style="display:flex;gap:8px;margin-bottom:10px"><input type="checkbox" id="unattended" style="width:auto"> Unattended: never ask me. If anything needs an answer, the run fails.</label>
       <div class="row">
         <button class="primary" id="run">Run</button>
         <button class="danger" id="stop" disabled>Stop</button>
@@ -159,6 +182,11 @@
         <button id="restartRun" disabled>Restart</button>
         <span class="hint" id="problems"></span>
       </div>
+    </section>
+    <section id="summaryCard" class="hidden">
+      <h2 id="summaryTitle">Summary</h2>
+      <div id="outcomes"></div>
+      <div id="diagram"></div>
     </section>
     <section id="resultCard" class="hidden">
       <h2>Result</h2>
@@ -169,11 +197,12 @@
       <p id="failStep"></p>
       <pre id="failError"></pre>
       <p class="hint" id="failHint"></p>
-      <div class="row"><button class="primary" id="resume">Resume</button><button class="danger" id="abort">Abort</button></div>
+      <div class="row"><button class="primary" id="resume">Resume</button><button id="skipStep" class="hidden">I finished that step by hand, go on</button><button class="danger" id="abort">Abort</button></div>
     </section>
     <section id="question" class="hidden">
       <h2>The agent needs you</h2>
       <div id="questionText"></div>
+      <div id="choices" class="row" style="flex-wrap:wrap"></div>
       <div class="row"><input id="answer" placeholder="yes, done or stop"></div>
       <div class="row"><button class="primary" id="send">Send</button></div>
     </section>
@@ -182,12 +211,51 @@
       <pre id="log">Nothing yet. Each thing the page and the agent do appears here.</pre>
       <div id="plan" class="hidden"><div class="hint" id="progressTitle">No plan yet.</div><ol id="steps"></ol></div>
     </section>
-    <section>
-      <h2>Run history and timing</h2>
-      <div class="row" style="margin:0 0 10px"><select id="runs" aria-label="Past runs"></select></div>
-      <div id="stats"></div>
-    </section>
   </div>
+</main>
+<main id="skillsView" class="single hidden">
+  <section>
+    <h2><span class="tabs" role="tablist"><button role="tab" data-kind="skills" aria-selected="true">Skills</button><button role="tab" data-kind="workflows" aria-selected="false">Workflows</button><button role="tab" data-kind="shared" aria-selected="false">Shared notes</button></span></h2>
+    <div class="row" style="margin:0"><select id="skillPick" aria-label="Skill to review"></select><button id="newSkill">Teach a new skill</button><button id="combine">New workflow</button><button id="probe">Check function names in Forms</button></div>
+    <div id="probeResult" style="margin-top:10px"></div>
+    <div id="skillEdit" class="hidden">
+      <div class="pair">
+        <div id="skillDetailsBox">
+          <div class="hint" style="margin:10px 0 4px">The skill: settings, fields, numbered steps and results. Runs follow this.</div>
+          <details class="hint" style="margin-bottom:6px"><summary style="cursor:pointer">What can be written here</summary>
+            <div style="white-space:pre-wrap">Field: - name: "Label on screen", shown as "Title", required, number or date, on the current line, also "other words"  (start with "line " for a table column)
+Forms steps: fill the fields · click "Button" · press Tab · set "Field" to {name} · open "Function" · menu "File > ..." · select all lines of "Window" · read "Field" · pick {name} if a list opens · wait 5 seconds · ask "question" · add "and create the record" to the step that creates it
+Web steps: click "Name" · set "Field" to {name} · choose {name} in "Field" · wait for "Title" · open the result for {name} · read the page
+Workflow steps: 1. run skill-name, save and approve, then wait 20 seconds   - take 1.number into header.name</div></details>
+          <textarea id="skillDetails" aria-label="Skill details" spellcheck="false" style="min-height:420px;font:12px/1.4 ui-monospace,monospace"></textarea>
+        </div>
+        <div>
+          <div class="hint" style="margin:10px 0 4px">Notes about the form. The model reads them when it looks into a failed step, and when it plans from a typed instruction.</div>
+          <textarea id="skillNotes" aria-label="Skill notes" style="min-height:420px"></textarea>
+        </div>
+      </div>
+      <div id="skillIssues" class="warn hidden" style="margin:10px 0 0"></div>
+      <div class="row"><button class="primary" id="saveEdit">Save changes</button><button id="saveAnyway" class="danger hidden">Save anyway</button><button id="reloadSkill">Discard changes</button></div>
+    </div>
+  </section>
+  <section id="comboCard" class="hidden">
+    <h2>Combine skills</h2>
+    <div class="hint">The steps run in this order, each as its own run, in Forms or on the web pages. The responsibility is switched when a step needs another. Anything a step creates, reads or was given can fill fields of later steps.</div>
+    <div id="comboParts"></div>
+    <div class="row"><button id="comboAdd">Add a step</button></div>
+    <div class="grid" style="margin-top:12px">
+      <div><label for="comboName">Skill name (new)</label><input id="comboName"></div>
+      <div><label for="comboAbout">What it does, in words a request would use</label><input id="comboAbout"></div>
+    </div>
+    <div class="row"><button class="primary" id="comboSave">Save combined skill</button><button id="comboCancel">Cancel</button></div>
+  </section>
+</main>
+<main id="historyView" class="single hidden">
+  <section>
+    <h2>Run history and timing</h2>
+    <div class="row" style="margin:0 0 10px"><select id="runs" aria-label="Past runs"></select></div>
+    <div id="stats"></div>
+  </section>
 </main>
 <script>
 const token = new URLSearchParams(location.search).get('t');
@@ -198,8 +266,23 @@ let activity = [], logged = 0, loggedRun = 0;
 function note(text) {
   activity.push(new Date().toLocaleTimeString([], { hour12: false }) + '  ' + text);
   const box = $('log'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
-  box.textContent = activity.join('\n');
+  if (activity.length === 1) box.textContent = '';
+  const shot = /^(\S+  )SHOT (\S+)  (.*)$/s.exec(activity.at(-1));
+  box.append(activity.length === 1 ? '' : '\n', ...shot ? [shot[1] + 'screenshot: ', shotLink(shot[2], shot[3])] : [activity.at(-1)]);
   if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+// A screenshot opens over the page; a click closes it.
+function shotLink(file, about) {
+  return el('a', { href: '#', textContent: about, onclick: async e => {
+    e.preventDefault();
+    try {
+      const view = el('dialog', { style: 'max-width:96vw;max-height:96vh', onclick: () => view.remove() },
+        el('div', { className: 'hint', textContent: about }), el('img', { src: (await call('/api/shot', { file })).image, alt: about, style: 'max-width:100%' }));
+      document.body.append(view);
+      view.showModal();
+    } catch (err) { fail(err); }
+  } });
 }
 
 async function call(path, body) {
@@ -232,7 +315,7 @@ function icon(button, name, label) {
   return button;
 }
 for (const [id, name] of Object.entries({ useSample: 'check', removeSample: 'trash', understand: 'read', manual: 'pencil', teach: 'teach',
-  saveSample: 'bookmark', reset: 'fresh', learn: 'open', learnCurrent: 'window', saveSkill: 'save', addLine: 'lineAdd', run: 'play',
+  saveSample: 'bookmark', reset: 'fresh', learn: 'open', learnCurrent: 'window', saveSkill: 'save', saveEdit: 'save', reloadSkill: 'restart', comboSave: 'save', comboAdd: 'plus', comboCancel: 'close', saveAnyway: 'check', addLine: 'lineAdd', run: 'play',
   stop: 'stop', resumeRun: 'resume', restartRun: 'restart', resume: 'resume', abort: 'close', send: 'send', clearLog: 'trash' }))
   icon($(id), name, $(id).textContent);
 
@@ -245,6 +328,18 @@ function tab(plan) {
 }
 $('tabLog').onclick = () => tab(false);
 $('tabPlan').onclick = () => tab(true);
+
+// Run, Skills and History are one page; only one shows.
+function view(name) {
+  for (const n of ['run', 'skills', 'history']) {
+    $(n + 'View').classList.toggle('hidden', n !== name);
+    $('nav' + n[0].toUpperCase() + n.slice(1)).setAttribute('aria-selected', n === name);
+  }
+}
+$('navRun').onclick = () => view('run');
+$('navSkills').onclick = () => view('skills');
+$('navHistory').onclick = () => view('history');
+$('newSkill').onclick = () => { view('run'); $('teach').click(); };
 
 // The Forms window to use: "" until the person chooses among several, "new" to log in and open one.
 let shown = '';
@@ -265,6 +360,8 @@ function showSessions(list, select) {
 function showSettings(s) {
   $('ownResponsibility').placeholder = s.responsibility; $('ownMenu').placeholder = s.menu;
   for (const k of ['url', 'username', 'responsibility', 'menu']) $(k).value = s[k];
+  $('useAi').checked = s.useAi;
+  $('understand').disabled = running || !s.useAi;
   $('password').value = '';
   $('password').placeholder = s.hasPassword ? 'already set' : 'required';
   if (!s.hasPassword || !s.username) $('connection').open = true;
@@ -272,7 +369,11 @@ function showSettings(s) {
 // What this request or sample sets for itself; blank leaves the default in force.
 const own = () => ({ responsibility: $('ownResponsibility').value.trim(), menu: $('ownMenu').value.trim() });
 function setOwn(s = {}) { $('ownResponsibility').value = s.responsibility || ''; $('ownMenu').value = s.menu || ''; }
-const settingsNow = () => Object.fromEntries(['url', 'username', 'password', 'responsibility', 'menu'].map(k => [k, $(k).value]));
+const settingsNow = () => Object.fromEntries(['url', 'username', 'password', 'responsibility', 'menu'].map(k => [k, $(k).value]).concat([['useAi', String($('useAi').checked)]]));
+$('useAi').onchange = async () => {
+  fail();
+  try { showSettings(await call('/api/settings', { save: settingsNow() })); note($('useAi').checked ? 'AI is on.' : 'AI is off: no model will be called.'); } catch (e) { fail(e); }
+};
 $('saveSettings').onclick = async () => {
   fail();
   try { showSettings(await call('/api/settings', { save: settingsNow() })); note('Settings saved.'); } catch (e) { fail(e); }
@@ -289,7 +390,11 @@ $('openForms').onclick = async () => {
 };
 call('/api/settings').then(showSettings).catch(fail);
 
-function emptyLine() { return Object.fromEntries(Object.keys(form.line).map(k => [k, ''])); }
+function emptyLine(f = form) { return Object.fromEntries(Object.keys(f.line).map(k => [k, ''])); }
+function blankValues(f) {
+  const one = x => ({ header: Object.fromEntries(Object.keys(x.header).map(k => [k, ''])), lines: [emptyLine(x)] });
+  return f.parts ? { parts: f.parts.map(p => one(forms[p.skill])) } : one(f);
+}
 
 function input(block, key, field, target) {
   const box = el('input', { value: target[key] || '', placeholder: field.required ? 'required' : 'optional' });
@@ -300,8 +405,10 @@ function input(block, key, field, target) {
   return el('div', { className: 'field' }, el('label', { textContent: field.title }), box);
 }
 
-/* The skill's fields, then any the person added (keys "+Label"), then a button to add another. */
-function block(fields, target) {
+/* The skill's fields, then any the person added (keys "+Label"), then a button to add another.
+   passed maps the fields an earlier step of a workflow fills to what fills them. */
+function block(skill, part, target, passed = {}) {
+  const fields = forms[skill][part];
   const extras = Object.keys(target).filter(k => k.startsWith('+')).map(k => {
     const box = input('', k, { title: k.slice(1) }, target);
     box.append(icon(el('button', { disabled: running, onclick: () => { delete target[k]; showValues(); } }), 'close', 'Remove ' + k.slice(1)));
@@ -313,19 +420,36 @@ function block(fields, target) {
   } }), 'plus', 'Add field');
   const own = Object.entries(fields).map(([k, f]) => {
     const box = input('', k, f, target);
-    box.append(icon(el('button', { disabled: running, onclick: () => removeField(fields === form.header ? 'header' : 'line', k, f.title) }),
+    if (passed[k]) {
+      const field = box.querySelector('input');
+      Object.assign(field, { readOnly: true, value: '', placeholder: 'from ' + passed[k] });
+      field.classList.remove('need');
+      return box;
+    }
+    box.append(icon(el('button', { disabled: running, onclick: () => removeField(skill, part, k, f.title) }),
       'trash', 'Remove ' + f.title + ' from the skill'));
     return box;
   });
   return [el('div', { className: 'grid' }, ...own, ...extras), add];
 }
 
-async function removeField(part, key, title) {
-  if (!confirm('Remove "' + title + '" from the skill "' + form.about + '"? It will not be asked for again.')) return;
+/* "1.number" in words: step 1's requisition number. */
+function sourceName(from, parts = form.parts) {
+  const [n, a, b] = from.split('.'), skill = forms[parts[n - 1]?.skill];
+  if (!skill) return from;
+  // A linked workflow in the builder: "2.3.number" is its step 3's number.
+  if (skill.parts && /^\d+$/.test(a)) return 'step ' + n + ', its ' + sourceName(from.slice(n.length + 1), skill.parts);
+  if (b) return 'step ' + n + ': ' + (skill[a]?.[b]?.title || b);
+  return 'step ' + n + ': ' + (a === 'number' ? skill.record + ' number' : skill.outputs?.find(o => o.name === a)?.title || a);
+}
+
+async function removeField(skill, part, key, title) {
+  if (!confirm('Remove "' + title + '" from the skill "' + forms[skill].about + '"? It will not be asked for again.')) return;
   fail();
-  try { await call('/api/remove-field', { form: formId, block: part, key }); } catch (e) { return fail(e); }
-  delete forms[formId][part][key];
-  for (const target of part === 'header' ? [values.header] : values.lines) delete target[key];
+  try { await call('/api/remove-field', { form: skill, block: part, key }); } catch (e) { return fail(e); }
+  delete forms[skill][part][key];
+  for (const v of values.parts ? values.parts.filter((_, i) => form.parts[i].skill === skill) : [values])
+    for (const target of part === 'header' ? [v.header] : v.lines) delete target[key];
   note('Removed "' + title + '" from the skill.');
   showValues();
 }
@@ -335,6 +459,8 @@ function showApproval() {
   const allowed = form.approve === true, radio = document.querySelector('[value=approve]');
   $('canApprove').checked = allowed;
   radio.closest('label').classList.toggle('hidden', !allowed);
+  // A combined skill may approve when its parts may; that is set on them.
+  $('canApprove').closest('label').classList.toggle('hidden', !!form.parts || isWeb());
   if (!allowed && radio.checked) document.querySelector('[value=fill]').checked = true;
 }
 $('canApprove').onchange = async () => {
@@ -348,7 +474,8 @@ $('canApprove').onchange = async () => {
 
 const isWeb = () => form?.app === 'web';
 function showApp() {
-  $('appChip').textContent = isWeb() ? 'Web pages (OAF)' : 'Oracle Forms';
+  const apps = [...new Set((form.parts || []).map(p => forms[p.skill]?.app === 'web' ? 'web pages' : 'Oracle Forms'))];
+  $('appChip').textContent = form.parts ? 'Workflow · ' + apps.join(' and ') : isWeb() ? 'Web pages (OAF)' : 'Oracle Forms';
   document.querySelectorAll('.formsOnly').forEach(e => e.classList.toggle('hidden', isWeb()));
   document.querySelectorAll('.webOnly').forEach(e => e.classList.toggle('hidden', !isWeb()));
   $('addLine').classList.toggle('hidden', isWeb());
@@ -372,20 +499,37 @@ function showValues() {
   form = forms[formId];
   showApp();
   showApproval();
-  $('valuesTitle').textContent = '2 · Check the values: ' + form.about
-    + (form.then ? ' (the whole chain runs only with ' + (form.finish === 'save' ? 'Fill and save' : 'Fill, save and approve') + ')' : '');
+  $('valuesTitle').textContent = '2 · Check the values: ' + form.about;
   $('skillCard').classList.add('hidden');
   $('valuesCard').classList.remove('hidden');
   $('runCard').classList.remove('hidden');
-  const header = el('div', { className: 'block' }, el('h3', { textContent: 'Header' }),
-    ...block(form.header, values.header));
-  const blocks = values.lines.map((line, i) => {
-    const title = el('h3', {}, 'Line ' + (i + 1));
-    if (values.lines.length > 1) title.append(icon(el('button', { disabled: running, onclick: () => { values.lines.splice(i, 1); showValues(); } }), 'close', 'Remove line ' + (i + 1)));
-    return el('div', { className: 'block' }, title, ...block(form.line, line));
+  const nodes = [];
+  if (form.parts && !isWeb()) nodes.push(el('div', { className: 'hint', style: 'margin-bottom:10px',
+    textContent: 'Every step runs only with Fill and save, or Fill, save and approve. The other choices run step 1 only.' }));
+  if (form.parts) form.parts.forEach((p, n) => {
+    const skill = forms[p.skill];
+    if (!skill) return nodes.push(el('div', { className: 'warn', textContent: 'Step ' + (n + 1) + ': there is no skill called ' + p.skill + '.' }));
+    values.parts ??= [];
+    const v = values.parts[n] ??= blankValues(skill);
+    nodes.push(el('h3', { textContent: 'Step ' + (n + 1) + ' · ' + skill.about, style: 'margin:6px 0 8px;font-size:13px' }));
+    showSection(nodes, p.skill, v, p.pass || []);
   });
-  $('values').replaceChildren(header, ...(isWeb() ? [] : blocks));
+  else showSection(nodes, formId, values, []);
+  $('values').replaceChildren(...nodes);
+  $('addLine').classList.toggle('hidden', isWeb() || !!form.parts || !Object.keys(form.line).length);
   replan();
+}
+function showSection(nodes, skill, v, pass) {
+  const f = forms[skill];
+  const filled = part => Object.fromEntries(pass.filter(p => p.to.startsWith(part + '.')).map(p => [p.to.split('.')[1], sourceName(p.from)]));
+  nodes.push(el('div', { className: 'block' }, el('h3', { textContent: 'Header' }), ...block(skill, 'header', v.header, filled('header'))));
+  if (f.app === 'web' || !Object.keys(f.line).length) return;
+  v.lines.forEach((line, i) => {
+    const title = el('h3', {}, 'Line ' + (i + 1));
+    if (v.lines.length > 1) title.append(icon(el('button', { disabled: running, onclick: () => { v.lines.splice(i, 1); showValues(); } }), 'close', 'Remove line ' + (i + 1)));
+    nodes.push(el('div', { className: 'block' }, title, ...block(skill, 'line', line, i ? {} : filled('line'))));
+  });
+  if (form.parts) nodes.push(icon(el('button', { disabled: running, onclick: () => { v.lines.push(emptyLine(f)); showValues(); } }), 'lineAdd', 'Add line'));
 }
 
 let asked = 0;
@@ -399,26 +543,96 @@ async function replan() {
   if (!running) { lines = []; planned = 0; showSteps(); }
 }
 
-const describe = s => s.op === 'set' ? `${s.field}${s.line ? ' (line ' + s.line + ')' : ''} = "${s.value}"`
+const describe = s => s.op === 'set' ? `${s.field}${s.line ? ' (line ' + s.line + ')' : ''} = "${s.value}"`.replace(/"\{(\d+)_(\w+)\}"/, '(from step $1: $2)')
   : s.op === 'enter' || s.op === 'choose' ? `${s.field} = "${s.value}"` : s.op === 'select' ? 'Click ' + s.target
   : s.op === 'expect' ? 'Wait for ' + s.target : s.op === 'report' ? 'Read the page' : s.op === 'open-result' ? 'Open the result for ' + s.value
   : s.op === 'open' ? 'Open ' + s.name : s.op === 'read' ? 'Read the ' + s.field : s.op === 'save' ? 'Save'
-  : s.op === 'click' ? 'Click ' + s.target : s.op === 'key' ? 'Press ' + s.key : s.op === 'wait' ? 'Wait ' + s.seconds + ' s'
-  : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : 'Approve' + (s.record ? ' the ' + s.record : '');
+  : s.op === 'clear' ? 'Clear ' + s.field : s.op === 'click' ? 'Click ' + s.target : s.op === 'key' ? 'Press ' + s.key : s.op === 'wait' ? 'Wait ' + s.seconds + ' s'
+  : s.op === 'part' ? '— ' + s.name : s.op === 'responsibility' ? 'Responsibility: ' + s.name : s.op === 'function' ? 'Run ' + s.name
+  : s.op === 'pick' ? 'Pick ' + s.value + ' if a list opens' : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : 'Approve' + (s.record ? ' the ' + s.record : '');
 
 /* Before a run: the steps the page planned. During and after: the agent's own lines. */
+/* The last state a workflow reported: {steps:[...], have:{}}. */
+function flowState() {
+  const line = lines.findLast(l => l.startsWith('FLOW '));
+  if (line && ['save', 'approve'].includes(ranMode)) kept = { form: formId, state: JSON.parse(line.slice(5)) };
+  if (line) return JSON.parse(line.slice(5));
+  // The lines are cleared when a value is edited; a workflow that stopped is still there to resume.
+  return kept && kept.form === formId ? kept.state : null;
+}
+
+/* What the run produced, and for a workflow how far it got. Before a run: the workflow as it will go. */
+function showSummary() {
+  const flow = form?.parts && values ? flowState() || { steps: form.parts.map(p => ({ title: forms[p.skill]?.about || p.skill,
+    app: forms[p.skill]?.app === 'web' ? 'web' : 'forms', status: 'pending', outcomes: [],
+    gets: (p.pass || []).map(x => ({ from: x.from, to: forms[p.skill]?.[x.to.split('.')[0]]?.[x.to.split('.')[1]]?.title || x.to })) })) } : null;
+  const results = flow ? flow.steps.flatMap((s, i) => s.outcomes.map(o => ['Step ' + (i + 1), o.title, o.value]))
+    : [...new Map(lines.filter(l => l.startsWith('OUTCOME ')).map(l => JSON.parse(l.slice(8))).map(o => [o.title, ['', o.title, o.value]])).values()];
+  $('summaryCard').classList.toggle('hidden', !flow && !results.length);
+  $('summaryTitle').textContent = !flow ? 'Summary' : !lines.length && kept?.state !== flow ? 'Workflow' : running ? 'Workflow · running'
+    : flow.steps.every(s => s.status === 'done' || s.status === 'earlier') ? 'Workflow · completed' : 'Workflow · stopped';
+  $('outcomes').replaceChildren(...(results.length ? [el('table', {}, ...results.map(([step, title, value]) =>
+    el('tr', {}, el('td', { textContent: title + (step ? '  (' + step.toLowerCase() + ')' : '') }), el('td', { className: 'value', textContent: value }))))] : []));
+  const mark = { done: '✓', earlier: '✓', running: '▶', failed: '✗' };
+  $('diagram').replaceChildren(...(flow ? flow.steps.flatMap((s, i) => {
+    const box = el('div', { className: 'node ' + s.status }, el('span', { className: 'dot', textContent: mark[s.status] || i + 1 }),
+      el('div', {}, el('b', { textContent: s.title }), el('span', { className: 'badge', textContent: s.app === 'web' ? 'Web' : 'Forms' }),
+        el('div', { className: 'hint', textContent: [s.status === 'earlier' ? 'completed in an earlier run' : s.status === 'pending' ? (lines.length ? 'not run' : '') : s.status,
+          s.responsibility].filter(Boolean).join(' · ') }),
+        ...(s.error ? [el('div', { style: 'color:var(--bad);font-size:12px', textContent: 'Stopped here: ' + s.error.replace(/^(RUN FAILED|STOPPED): /, '') })] : [])));
+    if (!i) return [box];
+    const arrow = el('div', { className: 'arrow' }, ...(s.gets || []).map(g =>
+      el('div', { textContent: sourceName(g.from) + (g.value ? ' = ' + g.value : '') + '  →  ' + g.to })));
+    return [arrow, box];
+  }) : []));
+}
+
 function showSteps() {
   showResult();
+  showSummary();
+  if (form?.parts && lines.length && flowState()) return showWorkflowSteps();
   if (!lines.length) {
     $('progressTitle').textContent = 'Planned steps';
-    $('steps').replaceChildren(...steps.map((s, i) => el('li', {}, el('span', { className: 'dot', textContent: i + 1 }), describe(s))));
+    let n = 0;
+    $('steps').replaceChildren(...steps.map(s => s.op === 'part'
+      ? el('li', {}, el('span', { className: 'dot', textContent: '▸' }), el('b', { textContent: s.name })) : todo(++n, describe(s))));
     return;
   }
   $('progressTitle').textContent = running ? 'Running' : 'Result';
-  const names = lines.filter(l => l.startsWith('PLAN ')).map(l => l.slice(5));
+  const { done, waiting } = progress(lines);
+  const notes = lines.filter(l => /^(WORKFLOW|RUN FAILED|STOPPED|Stopped|Requisition \d|Stopping|All steps|Run ended|Time:| {3}saved| {3}set .* -> )/.test(l))
+    .map(l => el('li', {}, el('span', { className: 'dot', textContent: 'i' }), l.trim()));
+  $('steps').replaceChildren(...done, ...waiting.map((n, i) => todo(done.length + i + 1, n)), ...notes);
+}
+const todo = (n, text) => el('li', {}, el('span', { className: 'dot', textContent: n }), text);
+
+/* A workflow is one list: every step of every skill from the start, filled in as the run reaches it. */
+function showWorkflowSteps() {
+  $('progressTitle').textContent = running ? 'Running' : 'Result';
+  const planned = [];
+  for (const s of steps) if (s.op === 'part') planned.push([]); else planned.at(-1)?.push(describe(s));
+  const starts = lines.flatMap((l, i) => { const m = l.match(/^WORKFLOW step (\d+) of /); return m ? [[m[1] - 1, i]] : []; });
+  let number = 0;
+  const rows = flowState().steps.flatMap((part, k) => {
+    const at = starts.findIndex(([p]) => p === k);
+    const head = el('li', {}, el('span', { className: 'dot', textContent: '▸' }), el('b', { textContent: 'Step ' + (k + 1) + ': ' + part.title }));
+    if (at < 0 && (part.status === 'earlier' || part.status === 'done')) return [head, el('li', { className: 'done' }, el('span', { className: 'dot', textContent: '✓' }), 'completed in an earlier run')];
+    const { done, waiting } = at < 0 ? { done: [], waiting: planned[k] || [] } : progress(lines.slice(starts[at][1], starts[at + 1]?.[1]));
+    // Until the step's own run says what it will do, what was planned stands in.
+    const left = done.length || waiting.length ? waiting : planned[k] || [];
+    number += done.length;
+    return [head, ...done, ...left.map(text => todo(++number, text))];
+  });
+  const notes = lines.filter(l => /^(WORKFLOW (complete|stopped)|RUN FAILED|STOPPED|Stopped|Stopping|Run ended)/.test(l)).map(l => todo('i', l));
+  $('steps').replaceChildren(...rows, ...notes);
+}
+
+/* One run's lines as the rows of the steps it has done, and the names of those still to do. */
+function progress(said) {
+  const names = said.filter(l => l.startsWith('PLAN ')).map(l => l.slice(5));
   const rows = [], done = [];
   let finished = 0;
-  for (const l of lines) {
+  for (const l of said) {
     let m = l.match(/^\[(AGENT \+ VISION|AGENT)\](?: \(on vision's correction\))? (\d+)\. (.*?)\s{3}(ok|FAILED)(.*?)(?:\s\s<(.*)>)?$/);
     if (m) {
       const [, who, , what, result, rest, how] = m;
@@ -433,16 +647,24 @@ function showSteps() {
       done.push(el('li', {}, el('span', { className: 'dot', textContent: '👁' }), el('div', {}, m[1], el('span', { className: 'badge vision', textContent: 'VISION REVIEW' }))));
     } else if (l === 'Who did each step (planning was the model):') break;
   }
-  const waiting = names.slice(finished).map((n, i) => el('li', {}, el('span', { className: 'dot', textContent: finished + i + 1 }), n));
-  const notes = lines.filter(l => /^(RUN FAILED|STOPPED|Stopped|Requisition \d|Stopping|All steps|Run ended|Time:| {3}saved| {3}set .* -> )/.test(l))
-    .map(l => el('li', {}, el('span', { className: 'dot', textContent: 'i' }), l.trim()));
-  $('steps').replaceChildren(...done, ...waiting, ...notes);
+  return { done, waiting: names.slice(finished) };
+}
+
+/* In a workflow each skill's run ends with its own summary; in the log of the whole flow those lines are left out. */
+function inFlow(all) {
+  let summary = false;
+  return all.map(l => {
+    if (l.startsWith('WORKFLOW')) summary = false;
+    else if (l.startsWith('Who did each step')) summary = true;
+    return summary || /^(All steps done|Time:)/.test(l) ? '' : l;
+  });
 }
 
 async function poll() {
   try {
     const s = await call('/api/state', { run, from: lines.length && run ? lines.length : 0 });
     forms = s.forms;
+    listSkills();
     const count = s.sessions.length;
     $('formsChip').textContent = count > 1 ? count + ' Forms windows open' : count ? 'Forms open' : 'Forms not open';
     $('formsChip').className = 'chip ' + (count ? 'ok' : 'bad');
@@ -460,23 +682,35 @@ async function poll() {
       // A window this run opened is the one to resume on.
       const opened = lines.find(l => l.startsWith('FORMS_PID '))?.slice(10);
       if (opened && session() === 'new' && s.sessions.some(x => x.pid === opened)) showSessions(s.sessions, opened);
-      lines.slice(logged).filter(l => !/^(SLF4J|WARNING:|FIELDS |WINDOW |FAILURE |FORMS_PID |RESULT )/.test(l)).forEach(note);
+      (form?.parts ? inFlow(lines) : lines).slice(logged).filter(l => l && !/^(SLF4J|WARNING:|FIELDS |PAGE_FIELDS |WINDOW |FLOW |OUTCOME |COMMIT |CAPTURED |FUNCTIONS |FAILURE |FORMS_PID |RESULT |CHOICES )/.test(l)).forEach(note);
       logged = Math.max(logged, lines.length);
     }
     $('stop').disabled = !running;
     runButtons();
     $('run').disabled = running || problems.length > 0 || !values;
-    for (const id of ['understand', 'manual', 'addLine', 'useSample', 'reset', 'teach', 'openForms', 'session']) $(id).disabled = running;
+    for (const id of ['understand', 'manual', 'addLine', 'useSample', 'reset', 'teach', 'openForms', 'session', 'saveEdit', 'saveAnyway', 'useAi']) $(id).disabled = running;
+    if (!$('useAi').checked) $('understand').disabled = true;
+    if (s.question && $('question').classList.contains('hidden')) view('run');
     $('question').classList.toggle('hidden', !s.question);
-    $('questionText').textContent = s.question || '';
+    // With buttons, the numbered list in the text would only repeat them.
+    $('questionText').textContent = (s.choices ? s.question?.split('\n  1. ')[0] : s.question) || '';
+    const offered = JSON.stringify(s.choices || []);
+    if ($('choices').dataset.shown !== offered) {
+      $('choices').dataset.shown = offered;
+      $('choices').replaceChildren(...(s.choices || []).map((label, i) => el('button', { textContent: label,
+        onclick: () => call('/api/input', { line: String(i + 1) }).catch(fail) })));
+    }
     if (changed) {
       document.querySelectorAll('#values input, #values button, [name=mode]').forEach(e => e.disabled = running);
       if (lines.length) showSteps();
     }
+    if (changed) showSummary();
+    if (ended && probing) showProbe();
     if (ended) { note('Run finished.'); loadHistory(); showFailure(); }
-    const found = lines.find(l => l.startsWith('FIELDS '));
-    if (ended && learning && found) draftSkill(JSON.parse(found.slice(7)));
-    else if (ended && learning) { learning = ''; fail('The form could not be opened. See the activity log.'); $('learn').disabled = $('learnCurrent').disabled = false; }
+    const found = lines.find(l => l.startsWith('FIELDS ')), page = lines.find(l => l.startsWith('PAGE_FIELDS '));
+    if (ended && learning === 'web' && page) draftWebSkill(JSON.parse(page.slice(12)));
+    else if (ended && learning && found) draftSkill(JSON.parse(found.slice(7)));
+    else if (ended && learning) { learning = ''; fail('The form could not be opened. See the activity log.'); $('learn').disabled = $('learnCurrent').disabled = $('learnPlain').disabled = false; }
   } catch (e) { fail(e); }
   setTimeout(poll, 700);
 }
@@ -488,61 +722,117 @@ $('understand').onclick = async () => {
     const r = await call('/api/understand', { text: $('text').value });
     if (r.noSkill) { noSkill(r.function); return; }
     formId = r.form; other(r.other);
-    values = { header: r.header, lines: r.lines };
+    values = r.parts ? { parts: r.parts } : { header: r.header, lines: r.lines };
     $('readTime').textContent = 'Read in ' + r.seconds + ' s. Check the values before running.';
     document.querySelector('[value=fill]').checked = true;
     showValues();
     note('Request read in ' + r.seconds + ' s.');
   } catch (e) { fail(e); }
-  finally { $('understand').disabled = false; $('understand').classList.remove('busy'); }
+  finally { $('understand').disabled = !$('useAi').checked; $('understand').classList.remove('busy'); }
 };
 $('text').onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('understand').click(); };
-$('manual').onclick = () => { fail(); formId = forms[formId] ? formId : Object.keys(forms)[0]; form = forms[formId]; other(); values = { header: Object.fromEntries(Object.keys(form.header).map(k => [k, ''])), lines: [emptyLine()] }; showValues(); };
+$('manual').onclick = () => { fail(); formId = forms[formId] ? formId : Object.keys(forms)[0]; form = forms[formId]; other(); values = blankValues(form); showValues(); };
 $('addLine').onclick = () => { values.lines.push(emptyLine()); showValues(); };
 document.querySelectorAll('[name=mode]').forEach(r => r.onchange = replan);
 let ranMode = 'fill'; // the mode of the last run, which Resume repeats
+let resumeFrom = null; // where the next run of a workflow will start
+
+/* Where a workflow that stopped can go on: {done: steps complete, have: what they handed on, saved: the step that
+   stopped had already pressed save or create, so it may have made its record}. Null when there is nothing to go on with. */
+let kept = null; // the last workflow that creates records: {form, state}
+function resumePoint() {
+  const flow = flowState();
+  if (!form?.parts || !flow || !(['save', 'approve'].includes(ranMode) || isWeb())) return null;
+  const k = flow.steps.findIndex(s => s.status !== 'done' && s.status !== 'earlier');
+  if (k < 0) return null;
+  // A step still "running" when nothing runs was cut off: what it saved is not known.
+  const saved = !!flow.steps[k].saved || flow.steps[k].status === 'running';
+  return { done: k, have: flow.have || {}, saved };
+}
+const committed = () => lines.some(l => l.startsWith('COMMIT '));
 
 function showFailure() {
   const line = lines.find(l => l.startsWith('FAILURE '));
-  if (!line) return;
-  const f = JSON.parse(line.slice(8)), again = !['save', 'approve'].includes(f.op);
+  const stopped = form?.parts && flowState()?.steps.find(s => s.status === 'failed');
+  if (!line && !stopped) return;
+  const f = line ? JSON.parse(line.slice(8)) : { step: stopped.title, error: stopped.error }, point = resumePoint();
+  // A single skill is run again from the top, which is only safe while nothing has been saved.
+  const again = form?.parts ? !!point : !['save', 'approve'].includes(f.op) && !committed();
   $('failStep').textContent = f.step;
   $('failError').textContent = f.error;
   $('resume').classList.toggle('hidden', !again);
-  $('failHint').textContent = again
-    ? 'Correct the value under "Check the values", then Resume. Fields that already hold their value are left as they are. Abort ends here; the form stays unsaved in Forms.'
-    : 'Check the record in Forms before doing anything else. It may already be saved, so this cannot be resumed.';
+  $('failHint').textContent = !again ? 'Check the record in Forms before doing anything else. It may already be saved, so this cannot be resumed.'
+    : point?.saved ? 'Step ' + (point.done + 1) + ' may already have saved its record, so check in EBS first. If it did not, close its windows back to the Navigator, then Resume runs step ' + (point.done + 1) + ' again. Earlier steps are not run again.'
+    : point ? 'Correct the value under "Check the values", close the failed step\'s windows back to the Navigator, then Resume. It goes on from step ' + (point.done + 1) + '; earlier steps are not run again.'
+    : 'Correct the value under "Check the values", then Resume. Fields that already hold their value are left as they are. Abort ends here; the form stays unsaved in Forms.';
+  $('skipStep').classList.toggle('hidden', !(point?.saved && point.done + 1 < form.parts?.length));
+  view('run');
   $('failure').classList.remove('hidden');
   $('failure').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 $('resume').onclick = () => {
   if (problems.length) return fail(problems.join(' · '));
+  const point = resumePoint();
+  if (form?.parts && (['save', 'approve'].includes(ranMode) || isWeb())) {
+    if (!point) return fail('There is nothing to resume. Check the records in Forms.');
+    if (point.saved && !confirm('Step ' + (point.done + 1) + ' had already pressed save or create. Press OK only if you checked that it made NO record. Running it again when it did makes a second one.')) return;
+    resumeFrom = point;
+  }
   document.querySelector('[value=' + ranMode + ']').checked = true;
   $('run').disabled = false;
   $('run').click();
 };
+$('skipStep').onclick = () => {
+  const point = resumePoint();
+  if (!point || !confirm('Is step ' + (point.done + 1) + ' complete in Forms? It will not be run again. Go on with step ' + (point.done + 2) + '?')) return;
+  resumeFrom = { ...point, done: point.done + 1 };
+  document.querySelector('[value=' + ranMode + ']').checked = true;
+  $('run').disabled = false;
+  $('run').click();
+};
+/* After a reload or a restart of the program: the workflow that did not complete, ready to resume. */
+async function restore() {
+  const { flow } = await call('/api/last-flow', {});
+  if (!flow) return;
+  forms = (await call('/api/state')).forms;
+  if (!forms[flow.form] || values || running) return;
+  formId = flow.form; form = forms[formId]; values = flow.values; ranMode = flow.mode;
+  kept = { form: formId, state: flow.state };
+  document.querySelector('[value=' + ranMode + ']').checked = true;
+  showValues();
+  showSummary();
+  showFailure();
+  note('The workflow that stopped is loaded again. Resume goes on with it; Abort drops it.');
+}
+restore().catch(fail);
 // Resume: a run that ended early and never reached the save. Restart: any finished run.
 function runButtons() {
-  const ran = !running && !!values && lines.length > 0;
-  const saved = lines.some(l => /^Step \d+: (save|approve)/.test(l));
+  const ran = !running && !!values && (lines.length > 0 || kept?.form === formId);
   $('restartRun').disabled = !ran || problems.length > 0;
-  $('resumeRun').disabled = !ran || problems.length > 0 || saved || ranMode === 'check' || lines.includes('All steps done.');
+  const stuck = form?.parts ? !resumePoint() : committed() || ranMode === 'check' || lines.includes('All steps done.');
+  $('resumeRun').disabled = !ran || problems.length > 0 || stuck;
 }
 $('resumeRun').onclick = () => $('resume').click();
 $('restartRun').onclick = () => {
-  if (confirm('Restart runs every step again. First clear or close the form in Forms without saving, or the values already there are kept. Restart now?'))
-    $('resume').click();
+  if (!confirm('Restart runs every step again' + (committed() ? ', and creates again any record already saved' : '')
+    + '. First clear or close the form in Forms without saving, or the values already there are kept. Restart now?')) return;
+  document.querySelector('[value=' + ranMode + ']').checked = true;
+  $('run').disabled = false;
+  $('run').click();
 };
 $('abort').onclick = () => {
   $('failure').classList.add('hidden');
-  lines = []; planned = 0; showSteps();
+  lines = []; planned = 0; kept = null; showSteps(); showSummary();
+  call('/api/last-flow', { clear: 'true' }).catch(fail);
   note('Aborted. Nothing more is entered; clear the form in Forms (F8) if you do not want what is there.');
 };
 $('run').onclick = async () => {
   fail();
   const m = isWeb() ? 'check' : mode();
-  const chain = form.then && m === (form.finish || 'approve');
-  if (chain && !confirm('Run the whole chain (' + form.about + ')? It creates real records in EBS.')) return;
+  const chain = !!form.parts && ['save', 'approve'].includes(m);
+  const from = resumeFrom;
+  resumeFrom = null;
+  if (chain && !confirm((from?.done ? 'Go on from step ' + (from.done + 1) + ' of ' : 'Run the whole chain: ') + form.about + '? It creates real records in EBS.')) return;
   if (!chain && m === 'save' && !confirm('Save this ' + form.record + ' in EBS?')) return;
   if (!chain && m === 'approve' && !confirm('Save this ' + form.record + ' and submit it for approval in EBS?')) return;
   $('run').disabled = true;
@@ -550,9 +840,9 @@ $('run').onclick = async () => {
   $('failure').classList.add('hidden');
   note(isWeb() ? 'Run pressed. Looking it up on the web pages…' : 'Run pressed: ' + { check: 'check only', fill: 'fill, do not save', save: 'fill and save', approve: 'fill, save and approve' }[m] + '. Starting the agent…');
   try {
-    await call('/api/run', { form: formId, values, mode: m, session: session(), ...own() });
+    await call('/api/run', { form: formId, values, mode: m, session: session(), ...own(), unattended: $('unattended').checked, ...(from ? { resume: from } : {}) });
     const s = await call('/api/state');
-    planned = s.run; run = 0; lines = [];
+    planned = s.run; run = 0; lines = []; kept = null;
   } catch (e) { fail(e); $('run').disabled = false; }
 };
 $('stop').onclick = () => call('/api/input', { line: 'stop' }).catch(fail);
@@ -630,20 +920,57 @@ function noSkill(name, why) {
   if (!why) note('No skill matches this request. Nothing will be run.');
 }
 $('teach').onclick = () => { if (!running) { fail(); noSkill('', 'Write an example request above, with the details you want entered.'); } };
-async function learn(current) {
+let plain = false; // the draft being made lists every field, with no model
+async function learn(current, withoutAi = !$('useAi').checked) {
   fail();
+  plain = withoutAi;
   const name = $('function').value.trim();
-  if (!$('text').value.trim()) return fail('Write an example request first, so the fields can be matched to it.');
+  if (!plain && !$('text').value.trim()) return fail('Write an example request first, so the fields can be matched to it.');
   try {
+    $('learnPlain').disabled = true;
     await call('/api/learn', current ? { current: true, session: session(), ...own() } : { function: name, session: session(), ...own() });
     learning = current ? '*' : name; $('learn').disabled = $('learnCurrent').disabled = true;
     const s = await call('/api/state');
     planned = s.run; run = 0; lines = [];
     note(current ? 'Reading the fields of the open form…' : 'Opening ' + name + ' to read its fields…');
+  } catch (e) { fail(e); $('learnPlain').disabled = false; }
+}
+$('webPage').onchange = () => {
+  const web = $('webPage').checked;
+  $('firstRow').classList.toggle('hidden', !web);
+  $('currentRow').classList.toggle('hidden', web);
+  $('learnPlain').classList.toggle('hidden', web);
+  $('function').placeholder = web ? 'Menu path of the page, for example Oracle Installed Base' : 'Function name as the Navigator shows it';
+  if (web) $('function').value = $('ownMenu').value;
+};
+const webRequest = () => ({ function: $('function').value.trim(), first: $('firstLinks').value, responsibility: $('ownResponsibility').value.trim(), text: $('text').value });
+async function learnWeb() {
+  fail();
+  if (!$('text').value.trim()) return fail('Write an example request first, so the fields can be matched to it.');
+  try {
+    await call('/api/learn-web', webRequest());
+    learning = 'web'; $('learn').disabled = $('learnCurrent').disabled = true;
+    const s = await call('/api/state');
+    planned = s.run; run = 0; lines = [];
+    note('Opening the web page to read its fields…');
   } catch (e) { fail(e); }
 }
-$('learn').onclick = () => learn(false);
+async function draftWebSkill(page) {
+  learning = '';
+  note('Drafting the skill from ' + page.fields.length + ' fields…');
+  try {
+    const d = await call('/api/draft-web', { ...webRequest(), page });
+    drafted = d.values;
+    $('draft').value = d.sheet;
+    $('skillName').value = freeName({ function: d.name, about: d.dictionary.about });
+    $('draftBox').classList.remove('hidden');
+    note('Draft ready. Check it, then press Save skill.');
+  } catch (e) { fail(e); }
+  $('learn').disabled = $('learnCurrent').disabled = false;
+}
+$('learn').onclick = () => $('webPage').checked ? learnWeb() : learn(false);
 $('learnCurrent').onclick = () => learn(true);
+$('learnPlain').onclick = () => learn(!$('function').value.trim(), true);
 const skillId = name => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 /* The function name, or when a skill has it already, what this one creates, numbered if need be. */
 function freeName(d) {
@@ -658,25 +985,215 @@ async function draftSkill(fields) {
   const name = learning === '*' ? title : learning; learning = '';
   note('Drafting the skill from ' + fields.length + ' fields…');
   try {
-    const d = await call('/api/draft', { function: name, fields, text: $('text').value });
+    const d = await call('/api/draft', { function: name, fields, text: $('text').value, plain: String(plain) });
     drafted = d.values;
-    $('draft').value = JSON.stringify(d.dictionary, null, 2);
+    $('draft').value = d.sheet;
     $('skillName').value = freeName(d.dictionary);
     $('draftBox').classList.remove('hidden');
-    note('Draft ready. Check it, then press Save skill.');
+    note(plain ? 'Draft ready with every field. Delete the lines you do not need, add other names, then press Save skill.' : 'Draft ready. Check it, then press Save skill.');
   } catch (e) { fail(e); }
-  $('learn').disabled = $('learnCurrent').disabled = false;
+  $('learn').disabled = $('learnCurrent').disabled = $('learnPlain').disabled = false;
 }
 $('saveSkill').onclick = async () => {
   fail();
   try {
-    const dictionary = JSON.parse($('draft').value);
-    Object.assign(dictionary, Object.fromEntries(Object.entries(own()).filter(([, v]) => v))); // the new skill keeps them
-    const r = await call('/api/skill', { dictionary, name: $('skillName').value });
-    forms[r.form] = dictionary; formId = r.form; values = drafted;
+    const r = await call('/api/skill', { sheet: $('draft').value, name: $('skillName').value, own: own() });
+    forms = (await call('/api/state')).forms; formId = r.form; values = drafted;
     $('draftBox').classList.add('hidden');
     showValues();
     note('Skill "' + r.form + '" saved. Try Check only first.');
+  } catch (e) { fail(e); }
+};
+
+// ---- reviewing a saved skill ----
+/* The Skills page shows one kind at a time: single skills, workflows, or the notes they share. */
+let skillList = '', kind = 'skills';
+const KINDS = { skills: 'Choose a skill to review or change', workflows: 'Choose a workflow to review or change', shared: 'Choose the shared notes to change' };
+const kindOf = id => id === 'forms' || id === 'web' ? 'shared' : forms[id]?.parts ? 'workflows' : 'skills';
+function listSkills() {
+  const names = kind === 'shared' ? [['forms', 'forms.md · read by every Forms skill'], ['web', 'web.md · read by every web (OAF) skill']]
+    : Object.entries(forms).filter(([id]) => kindOf(id) === kind).map(([id, f]) => [id, id + ' · ' + f.about]);
+  if (JSON.stringify([kind, names]) === skillList) return;
+  skillList = JSON.stringify([kind, names]);
+  const was = $('skillPick').value;
+  $('skillPick').replaceChildren(el('option', { value: '', textContent: KINDS[kind] }),
+    ...names.map(([id, text]) => el('option', { value: id, textContent: text })));
+  $('skillPick').value = names.some(([id]) => id === was) ? was : '';
+}
+function showKind(next) {
+  kind = next;
+  document.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-selected', b.dataset.kind === kind));
+  for (const [id, of] of [['newSkill', 'skills'], ['probe', 'skills'], ['probeResult', 'skills'], ['combine', 'workflows']]) $(id).classList.toggle('hidden', kind !== of);
+  if (kind !== 'workflows') $('comboCard').classList.add('hidden');
+  listSkills();
+  openSkill();
+}
+document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => showKind(b.dataset.kind));
+showKind('skills');
+async function openSkill() {
+  fail();
+  showIssues();
+  const id = $('skillPick').value;
+  $('skillEdit').classList.toggle('hidden', !id);
+  if (!id) return;
+  try {
+    const s = await call('/api/skill-read', { form: id });
+    $('skillDetailsBox').classList.toggle('hidden', s.details === undefined);
+    $('skillDetails').value = s.details || '';
+    $('skillNotes').value = s.notes;
+  } catch (e) { $('skillEdit').classList.add('hidden'); fail(e); }
+}
+$('skillPick').onchange = $('reloadSkill').onclick = openSkill;
+// What the check before saving found; "Save anyway" shows only beside a list of it.
+function showIssues(issues = []) {
+  $('skillIssues').replaceChildren(...(issues.length ? [el('b', { textContent: 'Not saved yet. These are warnings: fix them, or press the tick button (Save anyway) if the change is what you meant.' })] : []),
+    ...issues.map(text => el('div', { textContent: '• ' + text })));
+  $('skillIssues').classList.toggle('hidden', !issues.length);
+  $('saveAnyway').classList.toggle('hidden', !issues.length);
+}
+const edited = () => ({ form: $('skillPick').value, details: $('skillDetails').value, notes: $('skillNotes').value });
+$('skillDetails').oninput = $('skillNotes').oninput = () => showIssues();
+async function saveEdit(skill) {
+  await call('/api/skill-update', skill);
+  showIssues();
+  forms = (await call('/api/state')).forms;
+  listSkills();
+  if (formId === skill.form && values) { form = forms[skill.form]; showValues(); }
+}
+$('saveEdit').onclick = async () => {
+  fail();
+  showIssues();
+  const skill = edited();
+  $('saveEdit').classList.add('busy');
+  $('saveEdit').disabled = true;
+  try {
+    note('Checking the changes to "' + skill.form + '"…');
+    const r = await call('/api/skill-review', skill);
+    if (JSON.stringify(skill) !== JSON.stringify(edited())) note('Edited during the check. Press Save changes again.');
+    else if (r.issues.length) { showIssues(r.issues); note('The check flagged ' + r.issues.length + '. Not saved yet.'); }
+    else { await saveEdit(skill); note('Skill "' + skill.form + '" saved.' + (r.ai ? ' The AI check found no issues.' : r.aiOff ? ' AI is off, so only the built-in checks ran.' : ' Nothing had changed.')); }
+  } catch (e) { fail(e); }
+  $('saveEdit').classList.remove('busy');
+  $('saveEdit').disabled = running;
+};
+$('saveAnyway').onclick = async () => {
+  fail();
+  const skill = edited();
+  try { await saveEdit(skill); note('Skill "' + skill.form + '" saved.'); } catch (e) { fail(e); }
+};
+
+// ---- do the skills' function names exist in Forms? ----
+let probing = false;
+$('probe').onclick = async () => {
+  fail();
+  try {
+    await call('/api/probe', { session: session() });
+    probing = true;
+    const s = await call('/api/state');
+    planned = s.run; run = 0; lines = [];
+    $('probeResult').textContent = 'Reading the function lists in Forms. Nothing is opened or typed into a form…';
+  } catch (e) { fail(e); }
+};
+/* Each Forms skill against the functions of its responsibility; a name that is not there gets the likeliest ones. */
+function showProbe() {
+  probing = false;
+  const lists = lines.filter(l => l.startsWith('FUNCTIONS ')).map(l => JSON.parse(l.slice(10)));
+  if (!lists.length) return $('probeResult').textContent = 'The function list could not be read. See the activity log.';
+  const rows = Object.entries(forms).filter(([, f]) => !f.parts && f.app !== 'web').map(([id, f]) => {
+    const where = lists.find(l => l.responsibility.toLowerCase() === (f.responsibility || $('responsibility').value).toLowerCase()) || (lists.length === 1 ? lists[0] : null);
+    const wanted = f.function.replace(/^.*>/, '').trim().toLowerCase();
+    if (!where) return el('div', { textContent: id + ': the list of its responsibility was not read.' });
+    if (where.names.some(n => n.toLowerCase() === wanted)) return el('div', { textContent: '✓ ' + id + ': "' + f.function + '"' });
+    const words = wanted.split(/\W+/).filter(w => w.length > 2);
+    const near = where.names.map(n => [n, words.filter(w => n.toLowerCase().includes(w)).length]).filter(([, k]) => k)
+      .sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).slice(0, 4);
+    return el('div', { className: 'warn' }, '✗ ' + id + ': there is no function "' + f.function + '". ', ...near.map(([name]) =>
+      el('button', { textContent: 'Use "' + name + '"', style: 'margin:2px 4px', onclick: async () => {
+        try { await call('/api/function', { form: id, name }); forms[id].function = name; note('Skill "' + id + '" now uses the function "' + name + '".'); showProbe(); }
+        catch (e) { fail(e); }
+      } })));
+  });
+  $('probeResult').replaceChildren(...rows, el('div', { className: 'hint', textContent: lists.map(l => l.responsibility + ': ' + l.names.length + ' functions').join(' · ') }));
+}
+
+// ---- a skill made of skills ----
+let combo = [], aboutTyped = false;
+const singles = () => Object.entries(forms).filter(([, f]) => !f.parts);
+const usable = () => [...singles(), ...Object.entries(forms).filter(([, f]) => f.parts && !f.problem)];
+const newStep = () => ({ skill: singles()[combo.length % singles().length][0], pass: [], end: 'approve', wait: 20 });
+/* The skills a step runs, each with what its values are prefixed by: one, or the steps of a linked workflow. */
+const within = p => forms[p.skill].parts?.map((q, m) => [(m + 1) + '.', forms[q.skill]]) || [['', forms[p.skill]]];
+/* What a step hands on to the ones after it: its record's number, its results and the values it was given. */
+function gives(p, n) {
+  return within(p).flatMap(([pre, skill]) => {
+    const at = (n + 1) + '.' + pre;
+    return [...(skill.app === 'web' ? [] : [at + 'number']), ...(skill.outputs || []).map(o => at + o.name),
+      ...['header', 'line'].flatMap(b => Object.keys(skill[b]).map(k => at + b + '.' + k))];
+  }).map(from => [from, sourceName(from, combo)]);
+}
+function choice(label, options, value, change) {
+  const box = el('select', { onchange: () => change(box.value) }, ...options.map(([v, t]) => el('option', { value: v, textContent: t })));
+  box.value = value;
+  box.style.cssText = 'width:100%;min-width:0';
+  return el('div', {}, el('label', { textContent: label }), box);
+}
+function showCombo() {
+  const clear = n => combo.slice(n).forEach(x => x.pass = []);
+  $('comboParts').replaceChildren(...combo.map((p, n) => {
+    const skill = forms[p.skill], last = n === combo.length - 1;
+    const title = el('h3', {}, 'Step ' + (n + 1));
+    if (combo.length > 2) title.append(icon(el('button', { onclick: () => { combo.splice(n, 1); clear(0); showCombo(); } }), 'close', 'Remove step ' + (n + 1)));
+    const cells = [choice('Skill', usable().map(([id, f]) => [id, id + ' · ' + f.about]), p.skill, v => { p.skill = v; clear(n); showCombo(); })];
+    if (!last && skill.app !== 'web') {
+      cells.push(choice('Before the next step', [['approve', 'save and approve'], ['save', 'save only']], p.end, v => p.end = v));
+      const wait = el('input', { value: p.wait, oninput: () => p.wait = wait.value });
+      cells.push(el('div', {}, el('label', { textContent: 'Then wait (seconds)' }), wait));
+    }
+    const nodes = [title, el('div', { className: 'grid' }, ...cells)];
+    if (n) {
+      const before = combo.slice(0, n).flatMap(gives);
+      const into = within(p).flatMap(([pre, s]) => ['header', 'line'].flatMap(b => Object.entries(s[b]).map(([k, f]) =>
+        [pre + b + '.' + k, (pre ? 'its step ' + pre.slice(0, -1) + ': ' : '') + f.title + (b === 'line' ? ' (line)' : '')])));
+      nodes.push(...p.pass.map((x, i) => {
+        const row = el('div', { className: 'grid', style: 'margin-top:6px;align-items:end' },
+          choice('Take', [['', 'choose a value'], ...before], x.from, v => x.from = v),
+          choice('and put it in the field', [['', 'choose a field'], ...into], x.to, v => x.to = v),
+          el('div', {}, icon(el('button', { onclick: () => { p.pass.splice(i, 1); showCombo(); } }), 'close', 'Remove this mapping')));
+        return row;
+      }));
+      nodes.push(el('div', { className: 'row' }, el('button', { textContent: '+ Pass a value into this step', onclick: () => { p.pass.push({ from: '', to: '' }); showCombo(); } })));
+    }
+    return el('div', { className: 'block', style: 'margin-top:12px' }, ...nodes);
+  }));
+  if (!aboutTyped) $('comboAbout').value = combo.map(p => forms[p.skill].about).join(', then ');
+}
+$('combine').onclick = () => {
+  fail();
+  if (!singles().length) return fail('Teach a skill first.');
+  combo = []; combo.push(newStep()); combo.push(newStep()); aboutTyped = false;
+  $('comboName').value = '';
+  $('comboCard').classList.remove('hidden');
+  showCombo();
+  $('comboCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+$('comboAdd').onclick = () => { combo.push(newStep()); showCombo(); };
+$('comboAbout').oninput = () => aboutTyped = true;
+$('comboCancel').onclick = () => $('comboCard').classList.add('hidden');
+$('comboSave').onclick = async () => {
+  fail();
+  const name = $('comboName').value.trim();
+  if (!name) return fail('Give the combined skill a name.');
+  if (combo.some(p => p.pass.some(x => !x.from || !x.to))) return fail('Choose both the value and the field of each mapping, or remove it.');
+  const parts = combo.map((p, n) => ({ skill: p.skill, ...(p.pass.length ? { pass: p.pass } : {}),
+    ...(n < combo.length - 1 && forms[p.skill].app !== 'web' ? { end: p.end, wait: Number(p.wait) || 0 } : {}) }));
+  try {
+    const r = await call('/api/skill', { dictionary: { about: $('comboAbout').value.trim(), parts }, name });
+    forms = (await call('/api/state')).forms;
+    listSkills();
+    $('comboCard').classList.add('hidden');
+    $('skillPick').value = r.form;
+    await openSkill();
+    note('Combined skill "' + r.form + '" saved.');
   } catch (e) { fail(e); }
 };
 
@@ -687,7 +1204,7 @@ const when = id => id.replace(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d).*/, '$1-$2-$3 $4
 async function loadHistory() {
   try { runs = (await call('/api/history')).runs; } catch (e) { return fail(e); }
   $('runs').replaceChildren(...runs.map(r => el('option', { value: r.id,
-    textContent: when(r.id) + ' · ' + (r.task?.replace(' | ', ', ') || 'older run') + ' · ' + secs(r.total) })));
+    textContent: when(r.id) + ' · ' + (r.task?.replace(' | ', ', ') || 'older run') + ' · ' + secs(r.total) + (r.numbers.length ? ' · ' + r.numbers.join('; ') : '') })));
   showRun();
 }
 function showRun() {
@@ -704,9 +1221,12 @@ function showRun() {
     return el('li', {}, el('div', {}, (s.ok ? '' : '✗ ') + s.what, el('span', { className: 'hint', textContent: '  ' + secs(s.seconds) + (u === null ? '' : ' (usually ' + secs(u) + ')') })), bar);
   });
   const summary = el('div', { textContent: `${r.result} · ${secs(r.total)} total · ${r.reviews ?? 0} vision reviews` });
+  const created = r.numbers.map(n => el('div', {}, el('b', { textContent: n })));
   const key = el('div', { className: 'hint key' }, 'Bars:', el('i', { className: 'act' }), 'agent working', el('i', { className: 'wait' }), 'waiting for Forms');
   const file = el('div', { className: 'hint', textContent: 'Full log: ' + r.file });
-  $('stats').replaceChildren(summary, key, el('ol', {}, ...rows), el('ul', { id: 'tips' }, ...tips(r).map(t => el('li', { textContent: t }))), file);
+  $('stats').replaceChildren(summary, ...created, key, el('ol', {}, ...rows), el('ul', { id: 'tips' }, ...tips(r).map(t => el('li', { textContent: t }))),
+    ...r.shots.length ? [el('details', {}, el('summary', { textContent: `Screenshots (${r.shots.length})` }),
+      ...r.shots.map(s => { const [f, ...about] = s.split('  '); return el('div', {}, shotLink(f, about.join('  '))); }))] : [], file);
 }
 /* Fixed rules over the run's own numbers; no model. */
 function tips(r) {

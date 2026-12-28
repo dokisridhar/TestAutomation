@@ -67,8 +67,38 @@ public class WebTask {
               return [...new Set(found.filter(t => t && t.length < 60))].slice(0, 150);
             }""";
 
+    static String notes = ""; // what is written about web pages and this task, for when a step fails
+
+    /** The fields that can be filled in and the names that can be clicked, for drafting a new skill. */
+    static final String LOOK = """
+            () => {
+              const clean = t => (t || '').replace(/\\s+/g, ' ').trim();
+              const seen = e => e.offsetParent !== null;
+              // OAF often leaves the label in the cell before the input's, not tied to the input.
+              const beside = e => {
+                for (let cell = e.closest('td, th'); cell; cell = null)
+                  for (let at = cell.previousElementSibling; at; at = at.previousElementSibling)
+                    if (!at.querySelector('input, select, textarea') && clean(at.innerText)) return at.innerText;
+                return '';
+              };
+              const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), select, textarea')]
+                .filter(seen).map(e => ({ label: clean((e.labels && e.labels[0] && e.labels[0].innerText) || e.title || e.getAttribute('aria-label') || beside(e))
+                  .replace(/^\\*\\s*|\\s*:$/g, ''), list: e.tagName === 'SELECT' })).filter(f => f.label && f.label.length < 60);
+              const buttons = [...document.querySelectorAll('a, button, input[type=button], input[type=submit], [role=button]')].filter(seen)
+                .map(e => clean(e.innerText || e.value || e.title)).filter(t => t && t.length < 40);
+              return JSON.stringify({ fields: fields.slice(0, 80), buttons: [...new Set(buttons)].slice(0, 100) });
+            }""";
+
+    static void readNotes(String skill) throws java.io.IOException {
+        for (String id : new String[] {"web", skill}) {
+            Path file = Store.notes(id);
+            if (!id.isEmpty() && Files.exists(file)) notes += "\n" + Files.readString(file);
+        }
+    }
+
     public static void main(String[] args) {
         for (int i = 0; i + 1 < args.length; i++) if (args[i].equals("--model")) VisionAgent.model = args[i + 1];
+        VisionAgent.useAi = !java.util.Arrays.asList(args).contains("--no-ai");
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         OpenForms.configure();
         OpenForms.stopOnRequest();
@@ -80,6 +110,16 @@ public class WebTask {
             web = OpenForms.signIn(text(plan, "responsibility"));
             page = new GenericWebPage();
             web.openOafFunction(text(plan, "menu"));
+            readNotes(text(plan, "skill"));
+            if (plan.has("look")) { // drafting a skill: go where the person said, then say what is there
+                settle();
+                for (JsonElement link : plan.getAsJsonArray("look")) {
+                    perform(step("select", link.getAsString()));
+                    System.out.println("Clicked " + link.getAsString());
+                }
+                System.out.println("PAGE_FIELDS " + DriverManager.getPage().evaluate(LOOK));
+                System.exit(0);
+            }
             int n = 0;
             for (JsonElement e : steps) {
                 JsonObject step = e.getAsJsonObject();
@@ -102,6 +142,7 @@ public class WebTask {
                 }
                 System.out.println(who + ++n + ". " + describe(step) + "   ok, %.1f s".formatted((System.currentTimeMillis() - since) / 1000.0));
             }
+            outcomes(plan);
             System.out.println("All steps done.");
             System.out.println("Time: %.0f s in total".formatted((System.currentTimeMillis() - begun) / 1000.0));
             System.exit(0);
@@ -111,12 +152,43 @@ public class WebTask {
         }
     }
 
+    /** The values the skill says matter, taken from what the page shows: "label: value" or a table column. */
+    @SuppressWarnings("unchecked")
+    static void outcomes(JsonObject plan) {
+        if (!plan.has("outputs")) return;
+        List<String> found = (List<String>) DriverManager.getPage().evaluate(READ);
+        for (JsonElement e : plan.getAsJsonArray("outputs")) {
+            JsonObject output = e.getAsJsonObject();
+            String label = text(output, "field");
+            String value = found.stream().flatMap(line -> line.startsWith("PAIR ")
+                            ? java.util.stream.Stream.of(line.substring(5).replaceFirst(": ", "=")) : Arrays.stream(line.substring(4).split(" \\| ")))
+                    .filter(cell -> cell.regionMatches(true, 0, label + "=", 0, label.length() + 1))
+                    .map(cell -> cell.substring(label.length() + 1)).findFirst().orElse("");
+            if (value.isEmpty()) {
+                System.out.println("The page shows no " + label);
+                continue;
+            }
+            JsonObject o = new JsonObject();
+            o.addProperty("name", text(output, "name"));
+            o.addProperty("title", text(output, "title"));
+            o.addProperty("value", value);
+            System.out.println("OUTCOME " + o);
+        }
+    }
+
+    static JsonObject step(String op, String target) {
+        JsonObject s = new JsonObject();
+        s.addProperty("op", op);
+        s.addProperty("target", target);
+        return s;
+    }
+
     static void perform(JsonObject step) throws Exception {
         String op = text(step, "op"), target = text(step, "target"), value = text(step, "value");
         switch (op) {
             case "select" -> {
                 if (target.matches(CHANGES)) throw new IllegalStateException("'" + target + "' would change data; web tasks only look things up");
-                page.select(target);
+                if (!selectInDialog(target)) page.select(target);
             }
             case "enter" -> page.enter(text(step, "field"), value);
             case "choose" -> page.choose(text(step, "field"), value);
@@ -129,6 +201,25 @@ public class WebTask {
             default -> throw new IllegalStateException("unknown step " + op);
         }
         settle();
+    }
+
+    /**
+     * While a dialog is open, a button or link is looked for in the dialog that has the focus (else the last opened)
+     * and nowhere else. False when no dialog is open, or for a menu path, which the page follows level by level.
+     */
+    static boolean selectInDialog(String target) {
+        Page now = DriverManager.getPage();
+        var dialogs = now.locator("[role=dialog]:visible, [role=alertdialog]:visible, dialog[open]");
+        if (target.contains(">") || dialogs.count() == 0) return false;
+        var focused = dialogs.filter(new com.microsoft.playwright.Locator.FilterOptions().setHas(now.locator(":focus")));
+        var dialog = focused.count() > 0 ? focused.last() : dialogs.last();
+        var found = dialog.getByRole(com.microsoft.playwright.options.AriaRole.BUTTON,
+                        new com.microsoft.playwright.Locator.GetByRoleOptions().setName(target).setExact(true))
+                .or(dialog.getByRole(com.microsoft.playwright.options.AriaRole.LINK,
+                        new com.microsoft.playwright.Locator.GetByRoleOptions().setName(target).setExact(true)));
+        if (found.count() == 0) throw new IllegalStateException("the open dialog has no " + target);
+        found.first().click();
+        return true;
     }
 
     /** The failed click or entry with another name from the page, or null. The value is never changed. */
@@ -154,7 +245,7 @@ public class WebTask {
 
     /** One of the names, chosen by the model; null when none fits or the choice could change data. */
     static String suggest(java.awt.image.BufferedImage page, String step, List<String> names) throws Exception {
-        JsonObject r = VisionAgent.json(VisionAgent.chat("You help a program that only looks things up on an Oracle web page.",
+        JsonObject r = VisionAgent.json(VisionAgent.chat("You help a program that only looks things up on an Oracle web page.\n\nNotes about these pages:\n" + notes,
                 "This step failed because the page has no such name: " + step + "\nNames on the page: " + new Gson().toJson(names)
                         + "\nWhich one of these names means the same thing? Reply with ONLY JSON {\"name\":\"exactly one of the names, or empty when none does\"}.",
                 page, true));

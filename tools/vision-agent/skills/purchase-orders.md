@@ -1,5 +1,8 @@
 # Skill: create a standard purchase order
 
+## Where it is
+- Responsibility "Purchasing, Vision Operations (USA)", home page menu Purchase Orders > Purchase Orders.
+
 ## Purchase Orders window
 - The function is "Purchase Orders". A new form has Type "Standard Purchase Order"; leave it.
 - Header first: Supplier, then Site, then Description (on the right side of the header, not the lines column).

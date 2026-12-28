@@ -24,6 +24,10 @@ When you hit one, stop and report it. Say what is blocked, the evidence, and the
 
 Do not raise or enforce anything else: style, conventions, process, naming, documentation, or checklists. Use your own judgment for the rest.
 
+## Standing rule: change only `tools/vision-agent`
+
+From now on, make changes only inside the `tools/vision-agent/` folder. The rest of the repository, including the Cucumber and framework code under `src/` and `pom.xml`, works and must not be edited. Reading and running that code is fine. If something cannot be done without changing it, stop and say so instead of editing it. Edit a file outside the folder only when asked to by name.
+
 ## Standing rule: recording, step phrases and playback stay in sync
 
 Every feature that works through the Forms agent must be done on all of these in the same change:
