@@ -23,6 +23,7 @@ class Shots {
     static String lastWindow; // and the window it is in
     static final Map<JsonObject, String> windows = new IdentityHashMap<>();
     static final Map<JsonObject, BufferedImage> fields = new IdentityHashMap<>(); // by the step that entered it
+    static final Set<BufferedImage> whole = Collections.newSetFromMap(new IdentityHashMap<>()); // pictures that show all of the value
 
     static final List<JsonObject> pending = new ArrayList<>(); // entered values to read once the actions are over
     static Boolean ai; // asked once per run
@@ -32,6 +33,7 @@ class Shots {
         last = null;
         ai = null;
         fields.clear();
+        whole.clear();
         windows.clear();
         pending.clear();
     }
@@ -76,7 +78,8 @@ class Shots {
     }
 
     /** Writes a picture to the run folder and names it in the log. A run never stops for want of a picture. */
-    static void keep(BufferedImage image, String about) {
+    static void keep(BufferedImage image, String kind, String about) {
+        if (kind != null && !automatic.contains(kind)) return;
         try {
             String file = "s%03d.png".formatted(++count);
             ImageIO.write(image, "png", VisionAgent.out.resolve(file).toFile());
@@ -86,15 +89,20 @@ class Shots {
         }
     }
 
-    static BufferedImage screen(String about) {
+    /** The kinds of automatic picture; a skill's "Pictures" line takes fewer, or none. */
+    static final List<String> KINDS = List.of("fields", "save", "create", "approve", "failure");
+    static List<String> automatic = KINDS; // for the skill being run
+
+    /** The screen, kept unless the skill left that kind out. A null kind is a picture the steps ask for: always kept. */
+    static BufferedImage screen(String kind, String about) {
         BufferedImage image = VisionAgent.robot.createScreenCapture(VisionAgent.win);
-        keep(image, about);
+        keep(image, kind, about);
         return image;
     }
 
     /** Call while the field has the cursor: that is when Forms is sure to show it. */
     static void field(Element e, String about) {
-        BufferedImage image = screen(about);
+        BufferedImage image = screen("fields", about); // cut from it below even when not kept
         lastWindow = e.window();
         Rectangle box = new Rectangle(e.x() - 3, e.y() - 3, e.width() + 6, e.height() + 6);
         last = image.getRaster().getBounds().contains(e.x() + e.width() / 2, e.y() + e.height() / 2)
@@ -109,6 +117,14 @@ class Shots {
         g.drawImage(part, 0, 0, null);
         g.dispose();
         return own;
+    }
+
+    private static final FontMetrics FORMS_TEXT = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).createGraphics()
+            .getFontMetrics(new Font(Font.DIALOG, Font.PLAIN, 14)); // measures as the Forms fields do
+
+    /** Whether the box is too narrow to show all of this value. */
+    static boolean truncated(Element field, String value) {
+        return FORMS_TEXT.stringWidth(value) > field.width() - 6;
     }
 
     /** The cut-out fields one under another, each with its number, at twice the size. */
@@ -144,11 +160,12 @@ class Shots {
         for (int from = 0; from < pictured.size(); from += PER_SHEET) {
             List<JsonObject> some = pictured.subList(from, Math.min(from + PER_SHEET, pictured.size()));
             BufferedImage sheet = sheet(some.stream().map(fields::get).toList(), 1);
-            keep(sheet, "sheet of entered fields for the vision check");
+            keep(sheet, "fields", "sheet of entered fields for the vision check");
             HybridAgent.modelReviews++;
             JsonObject r = VisionAgent.json(VisionAgent.chat("You read text from pictures of Oracle Forms fields exactly. Do not guess.",
                     "The image shows " + some.size() + " numbered fields, one per row. Reply with ONLY JSON "
-                            + "{\"seen\":[{\"n\":row number,\"text\":\"what the field shows, or empty when unreadable\"}]}.", sheet, true));
+                            + "{\"seen\":[{\"n\":row number,\"text\":\"what the field shows, or empty when unreadable\"}]}.", sheet,
+                    Schema.object("seen", Schema.list(Schema.object("n", Schema.number(), "text", Schema.text())))));
             Map<Integer, String> seen = new HashMap<>();
             if (r.has("seen") && r.get("seen").isJsonArray()) for (JsonElement e : r.getAsJsonArray("seen")) {
                 JsonObject one = e.getAsJsonObject();
@@ -157,7 +174,9 @@ class Shots {
             for (int i = 0; i < some.size(); i++) {
                 String text = seen.getOrDefault(i + 1, ""), value = HybridAgent.str(some.get(i), "value");
                 if (text.isEmpty()) unread.add(name(some.get(i)));
-                else if (HybridAgent.sameValue(value, text)) same++;
+                // a part of the value is accepted only where the whole of it could not be pictured
+                else if (HybridAgent.sameValue(value, text)
+                        || !whole.contains(fields.get(some.get(i))) && HybridAgent.cutOff(value, text)) same++;
                 else differs.add(name(some.get(i)) + ": entered " + value + ", screen reads " + text);
             }
         }

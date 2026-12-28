@@ -1,4 +1,5 @@
 import com.google.gson.*;
+import java.nio.file.*;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,7 +36,7 @@ final class Sheet {
     static final String[][] SETTINGS = {
             {"Skill", "about"}, {"Application", "app"}, {"Responsibility", "responsibility"}, {"Menu", "menu"},
             {"Function", "function"}, {"Window", "window"}, {"Creates", "record"}, {"Number field", "number"},
-            {"Can be approved", "approve"}, {"Procedures", "needs"}, {"Give at least one of", "requireOne"}};
+            {"Can be approved", "approve"}, {"Pictures", "pictures"}, {"Procedures", "needs"}, {"Give at least one of", "requireOne"}};
 
     // ---- to text ----
 
@@ -50,7 +51,7 @@ final class Sheet {
             else if (skill.get(key).isJsonArray()) {
                 List<String> all = new ArrayList<>();
                 skill.getAsJsonArray(key).forEach(e -> all.add(e.getAsString()));
-                value = String.join(", ", all);
+                value = all.isEmpty() && key.equals("pictures") ? "none" : String.join(", ", all);
             } else value = text(skill, key);
             out.append(name).append(": ").append(value).append('\n');
         }
@@ -59,7 +60,8 @@ final class Sheet {
             JsonArray parts = skill.getAsJsonArray("parts");
             for (int i = 0; i < parts.size(); i++) {
                 JsonObject part = parts.get(i).getAsJsonObject();
-                out.append(i + 1).append(". run ").append(text(part, "skill"));
+                String runs = text(part, "skill");
+                out.append(i + 1).append(". run ").append(Ids.qualify(runs, Files.exists(Store.HOME.resolve("workflows/" + runs + ".json"))));
                 if (part.has("end")) out.append(text(part, "end").equals("save") ? ", save only" : ", save and approve");
                 if (part.has("wait")) out.append(", then wait ").append(text(part, "wait")).append(" seconds");
                 out.append('\n');
@@ -128,6 +130,7 @@ final class Sheet {
             case "open" -> "open \"" + name + "\"" + (s.has("window") ? " showing \"" + text(s, "window") + "\"" : "");
             case "function" -> "open \"" + name + "\"";
             case "pick" -> "pick " + v + " if a list opens";
+            case "picture" -> name.isEmpty() ? "take a picture" : "take a picture \"" + name + "\"";
             case "selectall" -> "select all lines of \"" + text(s, "window") + "\"";
             case "read" -> "read \"" + field + "\"";
             case "ask" -> "ask \"" + text(s, "question") + "\"";
@@ -165,7 +168,16 @@ final class Sheet {
                     if (web) skill.addProperty("app", "web");
                 } else if (value.isEmpty()) continue;
                 else if (key.equals("approve")) skill.addProperty(key, value.equalsIgnoreCase("yes"));
-                else if (key.equals("needs") || key.equals("requireOne")) {
+                else if (key.equals("pictures")) {
+                    JsonArray kinds = new JsonArray();
+                    if (!value.equalsIgnoreCase("none")) for (String one : value.split(",")) {
+                        String kind = one.strip().toLowerCase();
+                        if (!Shots.KINDS.contains(kind))
+                            throw wrong(sheet, line, "Pictures is none, or any of " + String.join(", ", Shots.KINDS));
+                        kinds.add(kind);
+                    }
+                    skill.add(key, kinds);
+                } else if (key.equals("needs") || key.equals("requireOne")) {
                     JsonArray all = new JsonArray();
                     for (String one : value.split(",")) all.add(one.strip());
                     skill.add(key, all);
@@ -203,8 +215,8 @@ final class Sheet {
                     throw wrong(sheet, line, "a result is written - name: \"Field on screen\" shown as \"Title\"");
                 outputs.add(Procedures.step("name", m.group(1), "title", m.group(3) == null ? m.group(2) : m.group(3), "field", m.group(2)));
             } else if (flow) {
-                if ((m = Pattern.compile("(?i)\\d+\\.\\s*run ([a-z0-9-]+)(.*)").matcher(line)).matches()) {
-                    JsonObject part = Procedures.step("skill", m.group(1));
+                if ((m = Pattern.compile("(?i)\\d+\\.\\s*run ((?:skill:|workflow:)?[a-z0-9-]+)(.*)").matcher(line)).matches()) {
+                    JsonObject part = Procedures.step("skill", Ids.local(m.group(1)));
                     for (String word : m.group(2).split(",")) {
                         String w = word.strip().toLowerCase().replaceFirst("\\.$", "");
                         Matcher wait = Pattern.compile("(?:then )?wait (\\d{1,3}) seconds?").matcher(w);

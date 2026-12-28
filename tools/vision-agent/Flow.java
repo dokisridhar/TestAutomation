@@ -64,6 +64,7 @@ final class Flow {
             AgentGui.choices = null;
             AgentGui.runNumber++;
             AgentGui.run = null;
+            AgentGui.openPage();
             stopped = false;
         }
         keeping = null;
@@ -80,6 +81,7 @@ final class Flow {
                 line("STOPPED: " + e.getMessage());
             } finally {
                 synchronized (AgentGui.class) {
+                    AgentGui.savePage();
                     AgentGui.busy = false;
                 }
                 synchronized (AgentGui.titles) {
@@ -163,6 +165,7 @@ final class Flow {
                     List<String> command = AgentGui.command(run);
                     command.addAll(command.size() - 1, List.of("--quick", "--stay"));
                     if (VisionAgent.str(own, "unattended").equals("true")) command.add(command.size() - 1, "--unattended");
+                    if (VisionAgent.str(own, "video").equals("true")) command.add(command.size() - 1, "--video");
                     Files.writeString(Path.of(command.getLast()), planned.toString());
                     if (agent != null && agent.isAlive()) {
                         JsonObject then = new JsonObject();

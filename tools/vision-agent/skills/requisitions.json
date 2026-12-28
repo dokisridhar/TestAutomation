@@ -1,4 +1,7 @@
 {
+  "@context": "../context.jsonld",
+  "@id": "skill:requisitions",
+  "@type": "Skill",
   "responsibility": "Purchasing, Vision Operations (USA)",
   "menu": "Requisitions > Requisitions",
   "function": "Requisitions",

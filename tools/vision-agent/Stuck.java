@@ -102,6 +102,7 @@ public class Stuck {
                 HybridAgent.dismiss();
                 VisionAgent.front();
                 HybridAgent.click(click);
+                Fixes.tried(blamed, List.of(Procedures.step("op", "click", "target", click)));
             }
             default -> HybridAgent.dismiss();
         }
@@ -147,7 +148,8 @@ public class Stuck {
                             + "\"click\":\"the exact label of a tab or button to click before trying again, only when the field is "
                             + "on another tab or hidden, else empty\","
                             + "\"recommend\":\"one of: " + (rows.isEmpty() ? "" : "pick, ") + "value, click, retry, skip, stop\"}.",
-                    VisionAgent.shot(950 + ++shots), true));
+                    VisionAgent.shot(950 + ++shots), Schema.object("explain", Schema.text(), "click", Schema.text(),
+                            "recommend", Schema.oneOf("pick", "value", "click", "retry", "skip", "stop"))));
         } catch (Exception e) {
             HybridAgent.ui.log("   the model could not be asked: " + e.getMessage());
             return new JsonObject();

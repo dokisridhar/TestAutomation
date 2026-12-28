@@ -16,12 +16,12 @@
         }
       ]
     },
-    "form": "requisitions"
+    "form": "skill:requisitions"
   },
   {
     "name": "Raise a purchase order for 1 of AS54888",
     "text": "Raise a purchase order for 1 of AS54888 from Advanced Network Devices, site SANTA CLARA-ERS, needed 30-DEC-2026. Description Test Run PO.",
-    "form": "purchase-orders",
+    "form": "skill:purchase-orders",
     "values": {
       "header": {
         "supplier": "Advanced Network Devices",
@@ -41,7 +41,7 @@
   {
     "name": "Raise a blanket purchase order for AS548",
     "text": "Raise a blanket purchase order for AS54888 from Advanced Network Devices, site SANTA CLARA-ERS with Description Test Run BA.",
-    "form": "blanket-purchase-order",
+    "form": "skill:blanket-purchase-order",
     "values": {
       "header": {
         "type": "Blanket Purchase Agreement",
@@ -60,7 +60,7 @@
   {
     "name": "Workflow - Requisition to AutoCreated PO",
     "text": "Create a requisition for 1 of AS54888 from Advanced Network Devices, site SANTA CLARA-ERS, needed 30-DEC-2026, then AutoCreate the purchase order and approve it. Description Test Run Flow.",
-    "form": "requisition-to-autocreate-po",
+    "form": "workflow:requisition-to-autocreate-po",
     "values": {
       "parts": [
         {

@@ -248,7 +248,7 @@ public class WebTask {
         JsonObject r = VisionAgent.json(VisionAgent.chat("You help a program that only looks things up on an Oracle web page.\n\nNotes about these pages:\n" + notes,
                 "This step failed because the page has no such name: " + step + "\nNames on the page: " + new Gson().toJson(names)
                         + "\nWhich one of these names means the same thing? Reply with ONLY JSON {\"name\":\"exactly one of the names, or empty when none does\"}.",
-                page, true));
+                page, Schema.object("name", Schema.oneOf(java.util.stream.Stream.concat(names.stream(), java.util.stream.Stream.of("")).distinct().toList()))));
         String name = VisionAgent.str(r, "name");
         return names.contains(name) && !name.matches(RISKY) ? name : null;
     }

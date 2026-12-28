@@ -1,9 +1,13 @@
 import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.forms.FormsAgentClient;
+import com.centroid.testautomation.core.forms.FormsLaunchMode;
 import com.centroid.testautomation.core.forms.JnlpLauncher;
 import com.centroid.testautomation.core.web.DriverManager;
 import com.centroid.testautomation.pages.forms.ebs.JavaSecurityDialogHandler;
 import com.centroid.testautomation.pages.web.ebs.OafLoginPage;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.TimeoutError;
+import com.microsoft.playwright.options.WaitForSelectorState;
 import com.sun.tools.attach.VirtualMachine;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -20,8 +24,9 @@ import java.util.List;
 
 /**
  * Opens a new Oracle Forms client from nothing: browser, EBS login, responsibility, menu function, Java security
- * prompt. The web part is the framework's own Playwright pages. The browser is left running with a debugging port,
- * so the next call reuses its sign-in. Prints "FORMS_PID n" when the Forms window is ready.
+ * prompt. Sign-in is the framework's own Playwright page; the menu is clicked here, visible links only. The browser
+ * is left running with a debugging port, so the next call reuses its sign-in. Prints "FORMS_PID n" when the Forms
+ * window is ready.
  *
  * <p>Run from the project root after "mvn compile":
  * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/OpenForms.java [--responsibility name] [--menu "A > B"]
@@ -65,12 +70,58 @@ public class OpenForms {
     }
 
     static void open(String responsibility, String menu) throws Exception {
-        OafLoginPage web = signIn(responsibility);
+        signIn(responsibility);
         Set<String> before = clients();
         Instant since = Instant.now();
         System.out.println("Menu: " + menu);
-        web.launchFunction(menu);
+        FormsLaunchMode.use(FormsLaunchMode.current());
+        DriverManager.purgeJnlpDownloads();
+        clickMenu(responsibility, menu);
         waitForForms(before, since);
+    }
+
+    /**
+     * Clicks a menu path such as "Folder > Function" under the responsibility. Only links that are shown are used:
+     * a function inside a closed folder is reached by naming that folder in the path. The framework's launchFunction
+     * takes the first link of the name in the page, which can be a hidden one in another folder.
+     */
+    static void clickMenu(String responsibility, String menu) {
+        List<String> names = Arrays.stream(menu.split(">")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        if (names.isEmpty()) throw new IllegalArgumentException("the menu path is empty");
+        Locator top = shown(DriverManager.getPage().locator("xpath=//a[normalize-space(.)=" + OafLoginPage.xpathLiteral(responsibility) + "]"));
+        // The responsibility link is a toggle: signing in can have closed a menu that was already open.
+        if (!appears(below(top, names.get(0)), 5)) top.click();
+        Locator at = top;
+        for (int i = 0; i < names.size(); i++) {
+            Locator link = below(at, names.get(i));
+            if (!appears(link, 15))
+                throw new IllegalStateException("no visible menu link '" + names.get(i) + "' in '" + menu + "'. If it is inside "
+                        + "a closed folder, put the folder in the menu path: Folder > " + names.get(i));
+            // A folder that is already open is not clicked, as that would close it.
+            if (i == names.size() - 1 || !below(link, names.get(i + 1)).isVisible()) {
+                System.out.println("Clicking menu link: " + names.get(i));
+                link.click();
+            }
+            at = link;
+        }
+    }
+
+    static Locator shown(Locator links) {
+        return links.filter(new Locator.FilterOptions().setVisible(true)).first();
+    }
+
+    /** The first shown link of this name after the given one. */
+    static Locator below(Locator from, String name) {
+        return shown(from.locator("xpath=following::a[normalize-space(.)=" + OafLoginPage.xpathLiteral(name) + "]"));
+    }
+
+    static boolean appears(Locator link, int seconds) {
+        try {
+            link.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE).setTimeout(seconds * 1000.0));
+            return true;
+        } catch (TimeoutError e) {
+            return false;
+        }
     }
 
     /** Signs in, or takes over the browser's sign-in, and expands the responsibility. WebTask.java uses this too. */
@@ -117,9 +168,9 @@ public class OpenForms {
             Set<String> added = clients();
             added.removeAll(before);
             if (added.isEmpty()) {
-                // With another client already open, a downloaded launcher file is still waiting to be started.
+                // The downloaded launcher file is waiting to be started.
                 var jnlp = DriverManager.pollJnlpDownload(since);
-                if (!launched && !before.isEmpty() && jnlp.isPresent()) {
+                if (!launched && jnlp.isPresent()) {
                     JnlpLauncher.launch(jnlp.get());
                     launched = true;
                 }

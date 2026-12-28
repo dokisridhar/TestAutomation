@@ -1,4 +1,7 @@
 {
+  "@context": "../context.jsonld",
+  "@id": "skill:install-base-status",
+  "@type": "Skill",
   "app": "web",
   "about": "check or look up the status of an installed base item instance, by instance number or item (read only)",
   "record": "item instance",

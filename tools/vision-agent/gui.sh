@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop and restart the Forms Assistant web page (AgentGui).
+# Start, stop and restart the Test Automation Assistant web page (AgentGui).
 #   tools/vision-agent/gui.sh start|stop|restart|status
 # Options after "start" or "restart" go to AgentGui, for example: gui.sh start --port 8766
 

@@ -68,7 +68,7 @@ public class VisionAgent {
     static void run(String goal, String skills, Progress ui, boolean dry) throws Exception {
         ui.status("Planning with " + model);
         JsonObject planned = json(chat("You turn a user's instruction into a short numbered plan for an Oracle Forms window. Follow the skill.\n\n" + skills,
-                "Instruction:\n" + goal + "\nReply with ONLY JSON {\"steps\":[\"...\"]}.", null, true));
+                "Instruction:\n" + goal + "\nReply with ONLY JSON {\"steps\":[\"...\"]}.", null, Schema.object("steps", Schema.list(Schema.text()))));
         List<String> plan = new ArrayList<>();
         planned.getAsJsonArray("steps").forEach(s -> plan.add(s.getAsString()));
         ui.plan(plan);
@@ -165,7 +165,8 @@ public class VisionAgent {
             }
             if (action.equals("read")) {
                 String value = str(json(chat("Read values from the screenshot exactly. Do not guess.",
-                        "What is the value of " + target + "? Reply ONLY JSON {\"value\":\"...\"}, empty if blank.", shot(n), true)), "value");
+                        "What is the value of " + target + "? Reply ONLY JSON {\"value\":\"...\"}, empty if blank.", shot(n),
+                        Schema.object("value", Schema.text()))), "value");
                 ui.log("   read: " + value);
                 history.add("read " + target + " = \"" + value + "\"");
                 continue;
@@ -187,7 +188,8 @@ public class VisionAgent {
                         + "\nThe lines scroll sideways, so an entered value whose column is off screen, such as Item, is not a difference. "
                         + "Forms fills other fields itself (the item's description, category, unit, defaults); those are not differences."
                         + "\nList every filled field visible on the form with its value, then anything that differs from "
-                                + "the instruction or was not asked for. Reply ONLY JSON {\"values\":\"...\",\"differences\":\"... or none\"}.", shot(n), true)), "differences");
+                                + "the instruction or was not asked for. Reply ONLY JSON {\"values\":\"...\",\"differences\":\"... or none\"}.", shot(n),
+                        Schema.object("values", Schema.text(), "differences", Schema.text()))), "differences");
                 String answer = ui.ask("About to save. Please check the form, including the other line tabs.\nEntered: " + typed
                         + "\nThe model sees these differences: " + check + "\nType yes to save, or say what to fix.");
                 if (!answer.trim().equalsIgnoreCase("yes")) {
@@ -305,7 +307,10 @@ public class VisionAgent {
 
     static JsonObject decide(String system, String user, BufferedImage image) throws Exception {
         String last = image == null ? "You have no screenshot; rely on the history." : "The screenshot is the screen now.";
-        return json(chat(system, user + "\n" + last + " What is the next action?", image, true));
+        JsonObject s = Schema.text();
+        return json(chat(system, user + "\n" + last + " What is the next action?", image, Schema.object("step", Schema.number(), "why", s,
+                "action", Schema.oneOf("key", "type", "fill", "pick", "click", "doubleclick", "menu", "read", "ask", "done"),
+                "key", s, "target", s, "text", s, "header", Schema.bool(), "column", s, "row", Schema.number())));
     }
 
     static final String LOOK_SYSTEM = "You check an Oracle Forms window after an action. Report only what is visible, not what the action should have done. "
@@ -325,14 +330,20 @@ public class VisionAgent {
         String question = "Action performed: " + did + "\n" + LOOK_USER;
         BufferedImage image = shot(n);
         long taken = System.currentTimeMillis();
-        JsonObject seen = json(chat(LOOK_SYSTEM, question, image, true));
+        JsonObject seen = json(chat(LOOK_SYSTEM, question, image, lookSchema()));
         if (!str(seen, "field").isEmpty() && !str(seen, "field").equalsIgnoreCase("unknown")) return seen;
         // The cursor blinks every half second, so the second picture is taken in the other half of the blink.
         front();
         robot.delay((int) Math.floorMod(500 - (System.currentTimeMillis() - taken), 1000L));
         image = robot.createScreenCapture(win);
         if (n > 0) ImageIO.write(image, "png", out.resolve("%03d.png".formatted(n)).toFile());
-        return json(chat(LOOK_SYSTEM, question, image, true));
+        return json(chat(LOOK_SYSTEM, question, image, lookSchema()));
+    }
+
+    static JsonObject lookSchema() {
+        JsonObject s = Schema.text();
+        return Schema.object("window", s, "area", Schema.oneOf("header", "lines", "below lines", "dialog", "menu", "unknown"),
+                "field", s, "value", s, "ok", Schema.bool(), "popup", s, "error", s, "observed", s);
     }
 
     static String where(JsonObject c) {
@@ -342,7 +353,8 @@ public class VisionAgent {
 
     /** A requisition that was approved leaves a blank form behind; otherwise it stays on screen with its status. */
     static String outcome(int n) throws Exception {
-        JsonObject f = json(chat("Read values from the screenshot exactly. Do not guess.", OUTCOME_USER, shot(n), true));
+        JsonObject f = json(chat("Read values from the screenshot exactly. Do not guess.", OUTCOME_USER, shot(n), Schema.object(
+                "number", Schema.text(), "description", Schema.text(), "status", Schema.text(), "dialog", Schema.text(), "message", Schema.text())));
         String dialog = str(f, "dialog"), status = str(f, "status"), message = str(f, "message");
         boolean cleared = dialog.isEmpty() && str(f, "number").isEmpty() && str(f, "description").isEmpty() && status.equalsIgnoreCase("Incomplete");
         String which = "Requisition " + (number.isEmpty() ? str(f, "number") : number);
@@ -375,7 +387,19 @@ public class VisionAgent {
 
     static boolean useAi = true; // "Use AI" on the page; off means no model call, even with the server running
 
+    static final int CONTEXT = 16384, REPLY = 2048;
+
     static String chat(String system, String user, BufferedImage image, boolean asJson) throws Exception {
+        JsonElement format = asJson ? new JsonPrimitive("json") : null;
+        return request(system, user, image, format);
+    }
+
+    /** A reply held to the schema (see Schema.java). */
+    static String chat(String system, String user, BufferedImage image, JsonObject schema) throws Exception {
+        return request(system, user, image, schema);
+    }
+
+    private static String request(String system, String user, BufferedImage image, JsonElement format) throws Exception {
         if (!useAi) throw new IllegalStateException("AI is turned off (Use AI is not ticked)");
         JsonObject s = new JsonObject(), u = new JsonObject(), body = new JsonObject(), options = new JsonObject();
         s.addProperty("role", "system");
@@ -393,12 +417,12 @@ public class VisionAgent {
         messages.add(s);
         messages.add(u);
         options.addProperty("temperature", 0);
-        options.addProperty("num_ctx", 16384);
-        options.addProperty("num_predict", 1200);
+        options.addProperty("num_ctx", CONTEXT);
+        options.addProperty("num_predict", REPLY);
         body.addProperty("model", model);
         body.addProperty("stream", false);
         body.addProperty("think", false);
-        if (asJson) body.addProperty("format", "json");
+        if (format != null) body.add("format", format);
         body.add("options", options);
         body.add("messages", messages);
         var request = HttpRequest.newBuilder(URI.create(ollama)).timeout(java.time.Duration.ofMinutes(3))
@@ -408,7 +432,22 @@ public class VisionAgent {
         took(system.startsWith("You operate") ? "model choosing the next action" : system.equals(LOOK_SYSTEM) ? "model checking the result"
                 : system.startsWith("You find") ? "model finding where to click" : system.startsWith("You turn") ? "model planning" : "model reading values", sent);
         if (response.statusCode() != 200) throw new IOException("Ollama " + response.statusCode() + ": " + response.body());
-        return JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonObject("message").get("content").getAsString();
+        JsonObject reply = JsonParser.parseString(response.body()).getAsJsonObject();
+        // A reply cut off at the limit can still parse, as a shorter plan than was meant.
+        if (str(reply, "done_reason").equals("length"))
+            {
+            String cut = str(reply.getAsJsonObject("message"), "content");
+            throw new IOException("the model's reply was cut off at " + REPLY + " tokens, so it was not used; it ended: "
+                    + cut.substring(Math.max(0, cut.length() - 200)).replaceAll("\\s+", " "));
+        }
+        // Some model builds ignore num_ctx; for those that keep to it, the start of a longer prompt is dropped silently.
+        int prompt = reply.has("prompt_eval_count") ? reply.get("prompt_eval_count").getAsInt() : 0;
+        if (prompt > CONTEXT * 3 / 4) {
+            String warning = "WARNING: the prompt was " + prompt + " tokens, near or over the " + CONTEXT + " the program asks for";
+            if (progress != null && out != null) progress.log(warning);
+            else System.out.println(warning);
+        }
+        return reply.getAsJsonObject("message").get("content").getAsString();
     }
 
     static void took(String what, long since) {
@@ -607,6 +646,7 @@ public class VisionAgent {
         final BlockingQueue<String> answers = new LinkedBlockingQueue<>();
         List<String> plan = List.of();
         String earlier = "", heading = ""; // a workflow keeps its finished steps on show
+        boolean tucked; // no room beside Forms: minimized, and shown only to ask something
 
         Progress() throws Exception {
             SwingUtilities.invokeAndWait(() -> {
@@ -635,6 +675,13 @@ public class VisionAgent {
                 frame.setAutoRequestFocus(false);
                 frame.setVisible(true);
             });
+        }
+
+        /** Minimizes the window for good, so that it is not in the screenshots. Call on the Swing thread. */
+        void tuckAway() {
+            tucked = true;
+            frame.setAlwaysOnTop(false); // opened from the Dock, it still goes behind Forms at the next step
+            frame.setExtendedState(JFrame.ICONIFIED);
         }
 
         void status(String s) { SwingUtilities.invokeLater(() -> status.setText(" " + s)); }
@@ -692,6 +739,7 @@ public class VisionAgent {
             status("Waiting for your answer (type below, press Enter)");
             SwingUtilities.invokeLater(() -> {
                 input.setEnabled(true);
+                if (tucked) frame.setExtendedState(JFrame.NORMAL);
                 frame.toFront();
             });
             // Bring this program in front of the applet, so the person can type at once.
@@ -704,6 +752,7 @@ public class VisionAgent {
             SwingUtilities.invokeLater(() -> {
                 input.setText("");
                 input.setEnabled(false);
+                if (tucked) frame.setExtendedState(JFrame.ICONIFIED);
             });
             if (answer == null) throw new IllegalStateException("no answer to: " + question);
             log("ANSWER: " + answer);

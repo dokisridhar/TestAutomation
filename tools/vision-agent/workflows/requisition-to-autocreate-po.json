@@ -1,13 +1,16 @@
 {
+  "@context": "../context.jsonld",
+  "@id": "workflow:requisition-to-autocreate-po",
+  "@type": "Workflow",
   "about": "create a requisition, AutoCreate a standard purchase order from it and approve both",
   "parts": [
     {
-      "skill": "requisitions",
+      "ref": "skill:requisitions",
       "end": "approve",
       "wait": 0
     },
     {
-      "skill": "autocreate-po",
+      "ref": "skill:autocreate-po",
       "pass": [
         {
           "from": "1.number",

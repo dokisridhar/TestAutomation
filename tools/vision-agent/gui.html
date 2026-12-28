@@ -3,26 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forms Assistant</title>
+<title>Test Automation Assistant</title>
 <style>
   :root { --bg:#f4f5f8; --card:#fff; --ink:#171a21; --muted:#667085; --line:#e4e7ec; --brand:#4f46e5; --soft:#eef0ff; --ok:#067647; --bad:#b42318; --warn:#b54708; --act:#2a78d6; --wait:#eb6834; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0e1015; --card:#171a21; --ink:#eceef2; --muted:#98a2b3; --line:#2a2f3a; --brand:#818cf8; --soft:#23264a; --ok:#47cd89; --bad:#f97066; --warn:#fdb022; --act:#3987e5; --wait:#d95926; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
-  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 24px; border-bottom:1px solid var(--line); background:var(--card); }
   header h1 { font-size:16px; margin:0 12px 0 0; }
   .chip { border:1px solid var(--line); border-radius:99px; padding:3px 12px; font-size:12px; color:var(--muted); }
+  label.chip { display:flex; gap:6px; align-items:center; margin:0; cursor:pointer; } .chip input { width:auto; margin:0; }
   .chip.ok { color:var(--ok); } .chip.bad { color:var(--bad); }
-  main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; padding:20px 24px; max-width:1300px; margin:auto; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; padding:16px 24px; width:100%; max-width:1680px; margin:0 auto; }
   main.single { grid-template-columns:minmax(0,1fr); }
   @media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } }
+  @media (min-width:901px) {
+    body { height:100vh; display:flex; flex-direction:column; }
+    main { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); padding-top:0; padding-bottom:0; }
+    #runView > .col, main.single { overflow-y:auto; scrollbar-width:thin; }
+    #runView > .col { padding:0 2px; }
+    #runView { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); padding-top:12px; }
+    main.single { grid-template-rows:none; align-content:start; padding-top:16px; }
+  }
   nav { display:flex; gap:4px; margin-right:auto; }
   nav button { border-color:transparent; background:none; color:var(--muted); padding:4px 12px; }
   nav button[aria-selected=true] { background:var(--soft); color:var(--brand); }
   .pair { display:flex; flex-wrap:wrap; gap:14px; } .pair > div { flex:1; min-width:min(360px,100%); }
-  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
   h2 { font-size:13px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
-  select { flex:1; min-width:180px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
+  select { flex:1; min-width:180px; text-overflow:ellipsis; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
   textarea, input { width:100%; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:9px 11px; }
   textarea { min-height:96px; resize:vertical; }
   textarea:focus, input:focus { outline:2px solid var(--brand); border-color:transparent; }
@@ -37,20 +46,23 @@
   label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
   .block { margin-bottom:14px; } .block h3 { font-size:13px; margin:0 0 8px; display:flex; justify-content:space-between; }
   .block h3 button { padding:0 8px; font-size:12px; }
+  .modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:10px; }
   .modes label.hidden { display:none; }
-  .modes label { display:flex; gap:9px; align-items:flex-start; border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin-bottom:6px; color:var(--ink); font-size:14px; cursor:pointer; }
+  .modes label { display:flex; gap:9px; align-items:flex-start; border:1px solid var(--line); border-radius:10px; padding:8px 12px; margin:0; color:var(--ink); font-size:14px; cursor:pointer; }
   .modes input { width:auto; margin-top:5px; }
   .modes label:has(input:checked) { border-color:var(--brand); background:var(--soft); }
   ol { margin:0; padding:0; list-style:none; }
   li { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
   li:last-child { border:0; }
+  li.part { flex-wrap:wrap; align-items:center; row-gap:4px; } li.part > b { flex:1 1 12em; min-width:0; }
+  li.part > button { margin-left:0 !important; padding-block:3px !important; } li.part > .hint { padding-left:32px; }
   .dot { flex:none; width:22px; height:22px; border-radius:50%; background:var(--soft); color:var(--brand); display:grid; place-items:center; font-size:11px; font-weight:700; }
   li.done .dot { background:var(--ok); color:#fff; } li.failed .dot { background:var(--bad); color:#fff; }
   .badge { font-size:11px; font-weight:700; border-radius:5px; padding:1px 6px; margin-left:6px; background:var(--soft); color:var(--brand); white-space:nowrap; }
   .badge.vision { color:var(--warn); }
   #question, #failure { border-color:var(--warn); }
   #questionText, pre { white-space:pre-wrap; word-break:break-word; }
-  pre { font-size:12px; height:280px; overflow:auto; margin:0; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:9px; }
+  pre { font-size:12px; height:max(240px,calc(100vh - 250px)); overflow:auto; margin:0; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:9px; }
   h2.split { display:flex; justify-content:space-between; align-items:center; } h2 button { padding:0 10px; font-size:12px; }
   #error { display:none; color:var(--bad); max-width:1300px; margin:12px auto 0; padding:0 24px; }
   .warn { color:var(--warn); margin-bottom:10px; }
@@ -70,9 +82,50 @@
   .tabs { display:flex; gap:4px; }
   h2 .tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--muted); padding:2px 8px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; }
   h2 .tabs button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--brand); }
-  #plan { height:280px; overflow:auto; }
+  #plan { height:max(240px,calc(100vh - 250px)); overflow:auto; }
   #result table { border-collapse:collapse; font-size:12px; margin-bottom:10px; } #result th, #result td { border:1px solid var(--line); padding:4px 8px; text-align:left; }
+  .sideView { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; }
+  .side { display:flex; flex-direction:column; gap:2px; width:200px; margin:0; }
+  .side button { border:0; background:none; text-align:left; padding:4px 8px; }
+  .side button.sub { padding-left:20px; }
+  .side button[aria-current=true] { background:var(--soft); color:var(--brand); }
+  .side b { margin-top:10px; padding:0 8px; }
+  .sideBody { flex:1; min-width:280px; }
+  /* Step times on the left, scrolling on their own, and what they suggest on the right. */
+  .times { display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
+  .times > ol { flex:2; min-width:320px; max-height:calc(100vh - 220px); overflow-y:auto; scrollbar-width:thin; padding-right:8px; }
+  .times > #tips { flex:1; min-width:240px; margin:8px 0 0; }
+  /* History fills the window: the page stays still and each panel scrolls on its own. */
+  @media (min-width:901px) {
+    main#historyView { overflow:hidden; grid-template-rows:minmax(0,1fr); align-content:stretch; padding-bottom:16px; }
+    #historyView > section { display:flex; flex-direction:column; min-height:0; margin:0; }
+    #stats { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; }
+    .sideView { height:100%; flex-wrap:nowrap; align-items:stretch; }
+    .side, .sideBody { min-height:0; overflow-y:auto; scrollbar-width:thin; }
+    .side { flex:none; flex-wrap:nowrap; }
+    .side > * { flex:none; }
+    .sideBody > .fill { display:flex; flex-direction:column; height:100%; }
+    .fill > * { flex:none; }
+    .fill > .times { flex:1; min-height:0; flex-wrap:nowrap; align-items:stretch; }
+    .fill > .times > ol { max-height:none; min-width:0; }
+    .fill > .times > #tips { overflow-y:auto; min-width:200px; }
+  }
+  .advice { margin:4px 0 10px; padding-left:18px; list-style:disc; } .advice li, #stats .advice li { display:list-item; border:0; padding:2px 0; }
   .hidden { display:none !important; }
+  #train { grid-column:1 / -1; display:flex; align-items:center; justify-content:center; gap:10px; }
+  #train button { display:flex; align-items:center; gap:8px; border:0; background:none; color:var(--muted); padding:4px 6px; }
+  #train button:disabled { opacity:.45; }
+  #train button[aria-current=step] { color:var(--ink); }
+  #train button[aria-current=step] .dot { background:var(--brand); color:#fff; }
+  #train button.done .dot { background:var(--ok); color:#fff; }
+  #train i { width:min(120px,12vw); height:2px; background:var(--line); }
+  .row.next { margin:0 0 16px; justify-content:flex-end; } .row.next button:first-child:not(.primary) { margin-right:auto; }
+  .grid.two { grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
+  #skillEdit .pair { height:max(420px,calc(100vh - 256px)); margin-top:10px; }
+  #skillEdit .pair > div { display:flex; flex-direction:column; min-height:0; }
+  #skillEdit .lead { min-height:44px; margin-bottom:6px; }
+  #skillEdit textarea { flex:1; min-height:200px; resize:none; }
+  @media (max-width:900px) { #skillEdit .pair { height:auto; } #skillEdit textarea { min-height:360px; } }
   #comboParts .grid { grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); }
   #outcomes table { border-collapse:collapse; width:100%; margin-bottom:12px; } #outcomes td, #outcomes th { border:1px solid var(--line); padding:5px 9px; text-align:left; vertical-align:top; }
   #outcomes td.value { font-weight:700; font-size:15px; }
@@ -86,7 +139,7 @@
 </head>
 <body>
 <header>
-  <h1>Forms Assistant</h1>
+  <h1>Test Automation Assistant</h1>
   <nav role="tablist">
     <button role="tab" id="navRun" aria-selected="true">Run</button>
     <button role="tab" id="navSkills" aria-selected="false">Skills</button>
@@ -98,7 +151,13 @@
 </header>
 <div id="error" role="alert"></div>
 <main id="runView">
-  <div>
+  <div id="train" role="group" aria-label="Steps">
+    <button id="stop1"><span class="dot">1</span>Request</button><i></i>
+    <button id="stop2"><span class="dot">2</span>Check values</button><i></i>
+    <button id="stop3"><span class="dot">3</span>Run</button>
+  </div>
+  <div class="col">
+    <div id="page1">
     <section>
       <h2>Forms window</h2>
       <div class="row" style="margin:0"><select id="session" aria-label="Forms window to use"></select><button id="openForms">Open Forms now</button></div>
@@ -116,14 +175,14 @@
       </details>
     </section>
     <section>
-      <h2>1 · Say what you want</h2>
+      <h2>Say what you want</h2>
       <div class="row" style="margin:0 0 10px">
         <select id="samples" aria-label="Sample requests"></select>
         <button id="useSample">Use sample</button>
         <button class="danger" id="removeSample">Delete</button>
       </div>
       <textarea id="text" placeholder="Raise a requisition for 1 of AS54888 from Advanced Network Devices, site SANTA CLARA-ERS, needed 30 December"></textarea>
-      <div class="grid" style="margin-top:10px">
+      <div class="grid two" style="margin-top:10px">
         <div><label for="ownResponsibility">Responsibility for this request</label><input id="ownResponsibility"></div>
         <div><label for="ownMenu">Menu path for this request</label><input id="ownMenu"></div>
       </div>
@@ -154,18 +213,22 @@
         <div class="row"><button class="primary" id="saveSkill">Save skill</button></div>
       </div>
     </section>
+    <div class="row next"><button class="primary" id="next1">Next: check values →</button></div>
+    </div>
+    <div id="page2" class="hidden">
     <section id="valuesCard" class="hidden">
-      <h2 id="valuesTitle">2 · Check the values</h2>
+      <h2 id="valuesTitle">Check the values</h2>
       <div class="row" style="margin:0 0 10px"><span class="chip" id="appChip"></span></div>
       <div id="other" class="warn hidden"></div>
       <div id="values"></div>
       <button id="addLine">Add line</button>
       <div class="hint formsOnly" style="margin-top:8px">Use exact Forms values for item, supplier and site. More than one line has not been tried on the live form.</div>
     </section>
-  </div>
-  <div>
+    <div class="row next"><button id="back2">← Back</button><button class="primary" id="next2">Next: run →</button></div>
+    </div>
+    <div id="page3" class="hidden">
     <section id="runCard" class="hidden">
-      <h2>3 · Run</h2>
+      <h2>Run</h2>
       <div class="hint webOnly" style="margin-bottom:10px">Looks the record up on the web pages. Nothing is changed in EBS.</div>
       <label class="hint formsOnly" style="display:flex;gap:8px;margin-bottom:10px"><input type="checkbox" id="canApprove" style="width:auto"> This transaction can be approved</label>
       <div class="modes formsOnly">
@@ -175,6 +238,8 @@
         <label><input type="radio" name="mode" value="approve"><span>Fill, save and approve<br><span class="hint">Submits it for approval.</span></span></label>
       </div>
       <label class="hint formsOnly" style="display:flex;gap:8px;margin-bottom:10px"><input type="checkbox" id="unattended" style="width:auto"> Unattended: never ask me. If anything needs an answer, the run fails.</label>
+      <label class="hint formsOnly" style="display:flex;gap:8px;margin-bottom:10px"><input type="checkbox" id="video" style="width:auto"> Record video: small pictures of the Forms window, played back in History.</label>
+      <label class="hint" style="display:flex;gap:8px;margin-bottom:10px"><input type="checkbox" id="wantFeedback" style="width:auto"> AI feedback: summarize the run when it completes, fails or is stopped.</label>
       <div class="row">
         <button class="primary" id="run">Run</button>
         <button class="danger" id="stop" disabled>Stop</button>
@@ -182,6 +247,7 @@
         <button id="restartRun" disabled>Restart</button>
         <span class="hint" id="problems"></span>
       </div>
+      <div id="runFeedback"></div>
     </section>
     <section id="summaryCard" class="hidden">
       <h2 id="summaryTitle">Summary</h2>
@@ -192,6 +258,10 @@
       <h2>Result</h2>
       <div id="result" style="overflow:auto;max-height:360px"></div>
     </section>
+    <div class="row next"><button id="back3">← Back</button></div>
+    </div>
+  </div>
+  <div class="col">
     <section id="failure" class="hidden">
       <h2>Run failed</h2>
       <p id="failStep"></p>
@@ -215,23 +285,24 @@
 </main>
 <main id="skillsView" class="single hidden">
   <section>
+    <button id="backToPlan" class="hidden" style="margin-bottom:10px">← Back to plan</button>
     <h2><span class="tabs" role="tablist"><button role="tab" data-kind="skills" aria-selected="true">Skills</button><button role="tab" data-kind="workflows" aria-selected="false">Workflows</button><button role="tab" data-kind="shared" aria-selected="false">Shared notes</button></span></h2>
     <div class="row" style="margin:0"><select id="skillPick" aria-label="Skill to review"></select><button id="newSkill">Teach a new skill</button><button id="combine">New workflow</button><button id="probe">Check function names in Forms</button></div>
     <div id="probeResult" style="margin-top:10px"></div>
     <div id="skillEdit" class="hidden">
       <div class="pair">
         <div id="skillDetailsBox">
-          <div class="hint" style="margin:10px 0 4px">The skill: settings, fields, numbered steps and results. Runs follow this.</div>
-          <details class="hint" style="margin-bottom:6px"><summary style="cursor:pointer">What can be written here</summary>
+          <div class="lead"><div class="hint">The skill: settings, fields, numbered steps and results. Runs follow this.</div>
+          <details class="hint"><summary style="cursor:pointer">What can be written here</summary>
             <div style="white-space:pre-wrap">Field: - name: "Label on screen", shown as "Title", required, number or date, on the current line, also "other words"  (start with "line " for a table column)
-Forms steps: fill the fields · click "Button" · press Tab · set "Field" to {name} · open "Function" · menu "File > ..." · select all lines of "Window" · read "Field" · pick {name} if a list opens · wait 5 seconds · ask "question" · add "and create the record" to the step that creates it
+Forms steps: fill the fields · click "Button" · press Tab · set "Field" to {name} · open "Function" · menu "File > ..." · select all lines of "Window" · read "Field" · pick {name} if a list opens · wait 5 seconds · take a picture "name" (setting "Pictures: save, approve" or "none" limits the automatic ones) · ask "question" · add "and create the record" to the step that creates it
 Web steps: click "Name" · set "Field" to {name} · choose {name} in "Field" · wait for "Title" · open the result for {name} · read the page
-Workflow steps: 1. run skill-name, save and approve, then wait 20 seconds   - take 1.number into header.name</div></details>
-          <textarea id="skillDetails" aria-label="Skill details" spellcheck="false" style="min-height:420px;font:12px/1.4 ui-monospace,monospace"></textarea>
+Workflow steps: 1. run skill-name, save and approve, then wait 20 seconds   - take 1.number into header.name</div></details></div>
+          <textarea id="skillDetails" aria-label="Skill details" spellcheck="false" style="font:12px/1.4 ui-monospace,monospace"></textarea>
         </div>
         <div>
-          <div class="hint" style="margin:10px 0 4px">Notes about the form. The model reads them when it looks into a failed step, and when it plans from a typed instruction.</div>
-          <textarea id="skillNotes" aria-label="Skill notes" style="min-height:420px"></textarea>
+          <div class="lead hint">Notes about the form. The model reads them when it looks into a failed step, and when it plans from a typed instruction.</div>
+          <textarea id="skillNotes" aria-label="Skill notes"></textarea>
         </div>
       </div>
       <div id="skillIssues" class="warn hidden" style="margin:10px 0 0"></div>
@@ -252,8 +323,10 @@ Workflow steps: 1. run skill-name, save and approve, then wait 20 seconds   - ta
 </main>
 <main id="historyView" class="single hidden">
   <section>
+    <button id="backFromRun" class="hidden" style="margin-bottom:10px">← Back to plan</button>
     <h2>Run history and timing</h2>
-    <div class="row" style="margin:0 0 10px"><select id="runs" aria-label="Past runs"></select></div>
+    <div class="row" style="margin:0 0 14px; flex-wrap:nowrap"><select id="runs" aria-label="Past runs" style="min-width:0"></select><button id="openPage" disabled
+      title="Show this run's plan, results and activity log as the Run page showed them">Open on Run page</button></div>
     <div id="stats"></div>
   </section>
 </main>
@@ -261,7 +334,7 @@ Workflow steps: 1. run skill-name, save and approve, then wait 20 seconds   - ta
 const token = new URLSearchParams(location.search).get('t');
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-let forms = {}, formId, form, values, learning = '', drafted = 0, steps = [], problems = [], running = false, run = 0, lines = [], planned = 0;
+let forms = {}, formId, form, values = undefined, learning = '', drafted = 0, steps = [], problems = [], running = false, run = 0, lines = [], planned = 0;
 let activity = [], logged = 0, loggedRun = 0;
 function note(text) {
   activity.push(new Date().toLocaleTimeString([], { hour12: false }) + '  ' + text);
@@ -331,15 +404,32 @@ $('tabPlan').onclick = () => tab(true);
 
 // Run, Skills and History are one page; only one shows.
 function view(name) {
+  for (const id of ['backToPlan', 'backFromRun']) $(id).classList.add('hidden'); // only the plan's own links show them
   for (const n of ['run', 'skills', 'history']) {
     $(n + 'View').classList.toggle('hidden', n !== name);
     $('nav' + n[0].toUpperCase() + n.slice(1)).setAttribute('aria-selected', n === name);
   }
 }
 $('navRun').onclick = () => view('run');
+$('backToPlan').onclick = $('backFromRun').onclick = () => { view('run'); tab(true); };
 $('navSkills').onclick = () => view('skills');
 $('navHistory').onclick = () => view('history');
 $('newSkill').onclick = () => { view('run'); $('teach').click(); };
+
+// The Run page is a train: one step shows at a time, and the later ones open once there are values.
+let at = 1;
+function go(n = at) {
+  at = values ? n : 1;
+  for (const k of [1, 2, 3]) {
+    $('page' + k).classList.toggle('hidden', k !== at);
+    $('stop' + k).disabled = k > 1 && !values;
+    $('stop' + k).classList.toggle('done', k < at);
+    $('stop' + k).querySelector('.dot').textContent = k < at ? '✓' : k;
+    if (k === at) $('stop' + k).setAttribute('aria-current', 'step'); else $('stop' + k).removeAttribute('aria-current');
+  }
+  $('next1').classList.toggle('hidden', !values);
+}
+for (const [id, n] of [['stop1', 1], ['stop2', 2], ['stop3', 3], ['next1', 2], ['back2', 1], ['next2', 3], ['back3', 2]]) $(id).onclick = () => go(n);
 
 // The Forms window to use: "" until the person chooses among several, "new" to log in and open one.
 let shown = '';
@@ -352,7 +442,7 @@ function showSessions(list, select) {
   $('session').replaceChildren(
     ...(list.length > 1 ? [el('option', { value: '', textContent: 'Choose a Forms window (' + list.length + ' are open)' })] : []),
     ...list.map(s => el('option', { value: s.pid, textContent: 'Use ' + s.label })),
-    el('option', { value: 'new', textContent: 'Open a new one (reuses the browser sign-in when it is still valid)' }));
+    el('option', { value: 'new', textContent: 'Open a new window (reuses sign-in)' }));
   // Keep the choice. A first window is taken over from "open new"; a newly added one is not chosen silently.
   const kept = was && !(was === 'new' && !before.length && list.length) && [...$('session').options].some(o => o.value === was);
   $('session').value = kept ? was : list.length > 1 ? '' : list.length ? list[0].pid : 'new';
@@ -499,7 +589,7 @@ function showValues() {
   form = forms[formId];
   showApp();
   showApproval();
-  $('valuesTitle').textContent = '2 · Check the values: ' + form.about;
+  $('valuesTitle').textContent = 'Check the values: ' + form.about;
   $('skillCard').classList.add('hidden');
   $('valuesCard').classList.remove('hidden');
   $('runCard').classList.remove('hidden');
@@ -540,7 +630,7 @@ async function replan() {
   steps = p.steps; problems = p.problems;
   $('problems').textContent = problems.join(' · ');
   $('run').disabled = running || problems.length > 0;
-  if (!running) { lines = []; planned = 0; showSteps(); }
+  if (!running) { lines = []; past = ''; planned = 0; showSteps(); }
 }
 
 const describe = s => s.op === 'set' ? `${s.field}${s.line ? ' (line ' + s.line + ')' : ''} = "${s.value}"`.replace(/"\{(\d+)_(\w+)\}"/, '(from step $1: $2)')
@@ -549,7 +639,7 @@ const describe = s => s.op === 'set' ? `${s.field}${s.line ? ' (line ' + s.line 
   : s.op === 'open' ? 'Open ' + s.name : s.op === 'read' ? 'Read the ' + s.field : s.op === 'save' ? 'Save'
   : s.op === 'clear' ? 'Clear ' + s.field : s.op === 'click' ? 'Click ' + s.target : s.op === 'key' ? 'Press ' + s.key : s.op === 'wait' ? 'Wait ' + s.seconds + ' s'
   : s.op === 'part' ? '— ' + s.name : s.op === 'responsibility' ? 'Responsibility: ' + s.name : s.op === 'function' ? 'Run ' + s.name
-  : s.op === 'pick' ? 'Pick ' + s.value + ' if a list opens' : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : 'Approve' + (s.record ? ' the ' + s.record : '');
+  : s.op === 'picture' ? 'Take a picture' + (s.name ? ' "' + s.name + '"' : '') : s.op === 'pick' ? 'Pick ' + s.value + ' if a list opens' : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : 'Approve' + (s.record ? ' the ' + s.record : '');
 
 /* Before a run: the steps the page planned. During and after: the agent's own lines. */
 /* The last state a workflow reported: {steps:[...], have:{}}. */
@@ -587,22 +677,99 @@ function showSummary() {
   }) : []));
 }
 
+/* From the plan to where a step is written. What is already open keeps what was typed there. */
+function openInSkills(what, id) {
+  view('skills');
+  $('backToPlan').classList.remove('hidden');
+  if (kind !== what || $('skillPick').value !== id) showKind(what, id);
+}
+const planLink = (text, what, id) => el('button', { textContent: text, style: 'margin-left:8px;padding:0 8px;font-size:12px', onclick: () => openInSkills(what, id) });
+const editLink = id => planLink('Edit skill: ' + id, 'skills', id);
+/* From the plan to the timing, screenshots and log of the run these lines came from; nothing until it has started. */
+function detailLinks(said) {
+  const id = said.find(l => l.startsWith('RUN_ID '))?.slice(7);
+  if (!id) return [];
+  return [el('button', { textContent: 'Run details', style: 'margin-left:8px;padding:0 8px;font-size:12px', onclick: async () => {
+    await loadHistory();
+    const found = runs.find(r => partsOf(r).some(p => p.id === id));
+    if (!found) return fail('That run is no longer in History.');
+    $('runs').value = found.id;
+    showRun();
+    view('history');
+    $('backFromRun').classList.remove('hidden');
+  } })];
+}
+/* Writes a picture step into the skill after this one, or takes it out. Saves, approvals and typed values are
+   pictured anyway, and steps the program adds have no line in the skill to follow. */
+function pictureLink(s) {
+  const at = s.from;
+  if (!at || running) return [];
+  const kind = s.commit === 'true' ? 'create' : { set: 'fields', save: 'save', approve: 'approve' }[s.op];
+  const remove = s.op === 'picture';
+  if (!remove && (kind && picturesOf(at.skill).includes(kind)
+    || steps.some(x => x.op === 'picture' && x.from?.skill === at.skill && x.from.list === at.list && x.from.index === at.index + 1))) return [];
+  return [el('button', { textContent: remove ? 'Remove picture' : '+ picture', style: 'margin-left:8px;padding:0 8px;font-size:12px',
+    onclick: () => changeSkill(at.skill, '/api/picture', { list: at.list, index: at.index, ...(remove ? { remove: 'true' } : {}) },
+      (remove ? 'Picture step removed from' : 'Picture step added to') + ' the skill "' + at.skill + '".') })];
+}
+/* A change made from the plan is written into the skill; the Skills page and the plan then show it. */
+async function changeSkill(id, path, body, done) {
+  const edited = $('skillPick').value === id && $('skillDetails').value !== $('skillDetails').dataset.saved;
+  try { await call(path, { form: id, ...body }); forms = (await call('/api/state')).forms; } catch (e) { return fail(e); }
+  note(done + (edited ? ' The Skills page has unsaved changes to it: press Discard changes there, or saving them will undo this.' : ''));
+  if ($('skillPick').value === id && !edited) await openSkill();
+  await replan();
+}
+const PICTURES = { fields: 'typed values', save: 'save', create: 'record created', approve: 'approval', failure: 'failure' };
+const picturesOf = id => forms[id]?.pictures || Object.keys(PICTURES);
+/* Which automatic pictures a Forms skill takes. Pictures written as steps are taken whatever is ticked here. */
+function pictureChoice(id) {
+  if (!forms[id] || forms[id].parts || forms[id].app === 'web') return [];
+  const on = picturesOf(id);
+  return [el('div', { className: 'hint', style: 'flex-basis:100%;font-weight:400' }, 'Automatic pictures: ', ...Object.entries(PICTURES).map(([kind, text]) =>
+    el('label', { style: 'display:inline;margin-right:10px;white-space:nowrap' },
+      el('input', { type: 'checkbox', checked: on.includes(kind), disabled: running, style: 'width:auto;margin-right:3px', onchange: e =>
+        changeSkill(id, '/api/pictures', { kinds: (e.target.checked ? [...on, kind] : on.filter(k => k !== kind)).join(',') },
+          'Automatic pictures changed for the skill "' + id + '".') }), text)))];
+}
+function plannedStep(n, s) {
+  const item = todo(n, describe(s));
+  item.append(...pictureLink(s));
+  if (s.shared) item.append(planLink('Shared notes: ' + s.shared + '.md · ' + s.procedure, 'shared', s.shared));
+  return item;
+}
+function planTitle(text) {
+  $('progressTitle').textContent = text;
+  if (form && !form.parts) $('progressTitle').append(editLink(formId), ...detailLinks(lines));
+}
+
 function showSteps() {
   showResult();
   showSummary();
   if (form?.parts && lines.length && flowState()) return showWorkflowSteps();
   if (!lines.length) {
-    $('progressTitle').textContent = 'Planned steps';
+    planTitle('Planned steps');
     let n = 0;
     $('steps').replaceChildren(...steps.map(s => s.op === 'part'
-      ? el('li', {}, el('span', { className: 'dot', textContent: '▸' }), el('b', { textContent: s.name })) : todo(++n, describe(s))));
+      ? el('li', { className: 'part' }, el('span', { className: 'dot', textContent: '▸' }), el('b', { textContent: s.name }), editLink(s.skill), ...pictureChoice(s.skill)) : plannedStep(++n, s)));
+    if (form && !form.parts) $('progressTitle').append(...pictureChoice(formId));
+    if (steps.length) $('steps').append(el('li', { className: 'hint', textContent: 'A step with a Shared notes button is written there. '
+      + 'The field values and other steps come from the skill. Switching responsibility, opening the form, saving, approving and reading back the result are added by the program.' }));
     return;
   }
-  $('progressTitle').textContent = running ? 'Running' : 'Result';
+  planTitle(running ? 'Running' : 'Result');
   const { done, waiting } = progress(lines);
   const notes = lines.filter(l => /^(WORKFLOW|RUN FAILED|STOPPED|Stopped|Requisition \d|Stopping|All steps|Run ended|Time:| {3}saved| {3}set .* -> )/.test(l))
     .map(l => el('li', {}, el('span', { className: 'dot', textContent: 'i' }), l.trim()));
   $('steps').replaceChildren(...done, ...waiting.map((n, i) => todo(done.length + i + 1, n)), ...notes);
+}
+/* The plan as text for a confirmation, numbered as the Plan tab is; a resumed workflow leaves out the steps done. */
+function planText(plan, done = 0) {
+  let n = 0, part = -1;
+  return plan.flatMap(s => {
+    if (s.op === 'part') return ++part < done ? [] : ['', s.name];
+    return part >= 0 && part < done ? [] : [++n + '. ' + describe(s)];
+  }).join('\n').trim();
 }
 const todo = (n, text) => el('li', {}, el('span', { className: 'dot', textContent: n }), text);
 
@@ -615,9 +782,11 @@ function showWorkflowSteps() {
   let number = 0;
   const rows = flowState().steps.flatMap((part, k) => {
     const at = starts.findIndex(([p]) => p === k);
-    const head = el('li', {}, el('span', { className: 'dot', textContent: '▸' }), el('b', { textContent: 'Step ' + (k + 1) + ': ' + part.title }));
+    const head = el('li', { className: 'part' }, el('span', { className: 'dot', textContent: '▸' }), el('b', { textContent: 'Step ' + (k + 1) + ': ' + part.title }), editLink(form.parts[k].skill));
     if (at < 0 && (part.status === 'earlier' || part.status === 'done')) return [head, el('li', { className: 'done' }, el('span', { className: 'dot', textContent: '✓' }), 'completed in an earlier run')];
-    const { done, waiting } = at < 0 ? { done: [], waiting: planned[k] || [] } : progress(lines.slice(starts[at][1], starts[at + 1]?.[1]));
+    const said = at < 0 ? [] : lines.slice(starts[at][1], starts[at + 1]?.[1]);
+    head.append(...detailLinks(said));
+    const { done, waiting } = at < 0 ? { done: [], waiting: planned[k] || [] } : progress(said);
     // Until the step's own run says what it will do, what was planned stands in.
     const left = done.length || waiting.length ? waiting : planned[k] || [];
     number += done.length;
@@ -650,6 +819,10 @@ function progress(said) {
   return { done, waiting: names.slice(finished) };
 }
 
+/* The lines of a run that are for reading, not for the page to act on. */
+const logLines = said => (form?.parts ? inFlow(said) : said)
+  .filter(l => l && !/^(SLF4J|WARNING:|FIELDS |PAGE_FIELDS |WINDOW |FLOW |OUTCOME |COMMIT |CAPTURED |FUNCTIONS |FAILURE |FORMS_PID |RUN_ID |RESULT |CHOICES )/.test(l)).forEach(note);
+
 /* In a workflow each skill's run ends with its own summary; in the log of the whole flow those lines are left out. */
 function inFlow(all) {
   let summary = false;
@@ -675,14 +848,14 @@ async function poll() {
     let changed = was !== running;
     const ended = was && !running;
     if (s.run && (s.run === planned || s.running)) {
-      if (s.run !== run) { run = s.run; lines = []; }
+      if (s.run !== run) { run = s.run; lines = []; past = ''; }
       if (s.from === 0 && s.lines.length) lines = s.lines; else lines.push(...s.lines);
       changed = changed || s.lines.length > 0;
       if (s.run !== loggedRun) { loggedRun = s.run; logged = 0; }
       // A window this run opened is the one to resume on.
       const opened = lines.find(l => l.startsWith('FORMS_PID '))?.slice(10);
       if (opened && session() === 'new' && s.sessions.some(x => x.pid === opened)) showSessions(s.sessions, opened);
-      (form?.parts ? inFlow(lines) : lines).slice(logged).filter(l => l && !/^(SLF4J|WARNING:|FIELDS |PAGE_FIELDS |WINDOW |FLOW |OUTCOME |COMMIT |CAPTURED |FUNCTIONS |FAILURE |FORMS_PID |RESULT |CHOICES )/.test(l)).forEach(note);
+      logLines(lines.slice(logged));
       logged = Math.max(logged, lines.length);
     }
     $('stop').disabled = !running;
@@ -690,8 +863,10 @@ async function poll() {
     $('run').disabled = running || problems.length > 0 || !values;
     for (const id of ['understand', 'manual', 'addLine', 'useSample', 'reset', 'teach', 'openForms', 'session', 'saveEdit', 'saveAnyway', 'useAi']) $(id).disabled = running;
     if (!$('useAi').checked) $('understand').disabled = true;
-    if (s.question && $('question').classList.contains('hidden')) view('run');
+    const asks = s.question && $('question').classList.contains('hidden');
+    if (asks) view('run');
     $('question').classList.toggle('hidden', !s.question);
+    if (asks) $('question').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     // With buttons, the numbered list in the text would only repeat them.
     $('questionText').textContent = (s.choices ? s.question?.split('\n  1. ')[0] : s.question) || '';
     const offered = JSON.stringify(s.choices || []);
@@ -726,12 +901,14 @@ $('understand').onclick = async () => {
     $('readTime').textContent = 'Read in ' + r.seconds + ' s. Check the values before running.';
     document.querySelector('[value=fill]').checked = true;
     showValues();
+    go(2);
+    tab(true);
     note('Request read in ' + r.seconds + ' s.');
   } catch (e) { fail(e); }
   finally { $('understand').disabled = !$('useAi').checked; $('understand').classList.remove('busy'); }
 };
 $('text').onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('understand').click(); };
-$('manual').onclick = () => { fail(); formId = forms[formId] ? formId : Object.keys(forms)[0]; form = forms[formId]; other(); values = blankValues(form); showValues(); };
+$('manual').onclick = () => { fail(); formId = forms[formId] ? formId : Object.keys(forms)[0]; form = forms[formId]; other(); values = blankValues(form); showValues(); go(2); tab(true); };
 $('addLine').onclick = () => { values.lines.push(emptyLine()); showValues(); };
 document.querySelectorAll('[name=mode]').forEach(r => r.onchange = replan);
 let ranMode = 'fill'; // the mode of the last run, which Resume repeats
@@ -767,6 +944,7 @@ function showFailure() {
     : 'Correct the value under "Check the values", then Resume. Fields that already hold their value are left as they are. Abort ends here; the form stays unsaved in Forms.';
   $('skipStep').classList.toggle('hidden', !(point?.saved && point.done + 1 < form.parts?.length));
   view('run');
+  go(3);
   $('failure').classList.remove('hidden');
   $('failure').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -790,24 +968,83 @@ $('skipStep').onclick = () => {
   $('run').disabled = false;
   $('run').click();
 };
-/* After a reload or a restart of the program: the workflow that did not complete, ready to resume. */
+// ---- saved runs: the Run page of an earlier run, shown again ----
+let past = ''; // the saved run on the page; it can be read, not resumed or restarted
+async function loadPages() {
+  try { return (await call('/api/pages')).pages; } catch (e) { fail(e); return []; }
+}
+async function openPage(id) {
+  const saved = await call('/api/page', { id }), state = await call('/api/state');
+  forms = state.forms;
+  if (!forms[saved.form]) return fail('The skill "' + saved.form + '" of that run no longer exists.');
+  if (state.running) return fail('A run is going. Saved runs can be shown when it has ended.');
+  formId = saved.form; form = forms[formId]; values = saved.values; ranMode = saved.mode; kept = null; planned = 0;
+  document.querySelector('[value=' + ranMode + ']').checked = true;
+  $('failure').classList.add('hidden');
+  showValues();
+  await replan(); // it empties the lines, so the saved ones go in after it
+  lines = saved.lines;
+  past = id;
+  view('run');
+  go(3);
+  tab(true);
+  showSteps();
+  showSummary();
+  note('Showing the run of ' + when(id) + '. Its activity log follows.');
+  logLines(lines);
+}
+$('openPage').onclick = () => { fail(); openPage(runs.find(r => r.id === $('runs').value).page).catch(fail); };
+
+/* After a reload or a restart of the program: the workflow that did not complete, ready to resume, else the last run. */
 async function restore() {
-  const { flow } = await call('/api/last-flow', {});
-  if (!flow) return;
+  const pages = await loadPages(), { flow } = await call('/api/last-flow', {});
+  if ((await call('/api/state')).running) {
+    // The run's lines come from polling; only what it was asked to do is restored.
+    if (!pages.length || values) return;
+    const saved = await call('/api/page', { id: pages[0].id });
+    forms = (await call('/api/state')).forms;
+    if (!forms[saved.form]) return;
+    formId = saved.form; form = forms[formId]; values = saved.values; ranMode = saved.mode;
+    document.querySelector('[value=' + ranMode + ']').checked = true;
+    showValues();
+    go(3);
+    return;
+  }
+  if (!flow) {
+    if (pages.length && !values) await openPage(pages[0].id);
+    return;
+  }
   forms = (await call('/api/state')).forms;
   if (!forms[flow.form] || values || running) return;
   formId = flow.form; form = forms[formId]; values = flow.values; ranMode = flow.mode;
   kept = { form: formId, state: flow.state };
   document.querySelector('[value=' + ranMode + ']').checked = true;
   showValues();
+  go(3);
   showSummary();
   showFailure();
   note('The workflow that stopped is loaded again. Resume goes on with it; Abort drops it.');
 }
 restore().catch(fail);
 // Resume: a run that ended early and never reached the save. Restart: any finished run.
+/* The same feedback as on History, for the run this page shows, once it has ended. */
+let feedbackFor = '';
+function runFeedback() {
+  const wanted = !running && $('wantFeedback').checked && $('useAi').checked;
+  if (wanted && !lines.length) return; // Abort empties the page; the summary of the run it ended stays
+  const ids = lines.filter(l => l.startsWith('RUN_ID ')).map(l => l.slice(7));
+  // A run that wrote a step log, or else one that says how it ended: completed, failed or stopped.
+  const ended = wanted && (ids.length || lines.some(l => /^(All steps done|WORKFLOW|RUN FAILED|STOPPED|Stopped)/.test(l)));
+  const key = ended ? ids.join() || run + ':' + past : '';
+  if (key === feedbackFor) return; // an answer on show stays
+  feedbackFor = key;
+  $('runFeedback').replaceChildren(...ended ? [feedbackBox({ parts: ids.map(id => ({ id })), seen: lines.slice(-200) }, true)] : []);
+}
+$('wantFeedback').checked = localStorage.getItem('wantFeedback') === 'true';
+$('wantFeedback').onchange = () => { localStorage.setItem('wantFeedback', $('wantFeedback').checked); runFeedback(); };
 function runButtons() {
-  const ran = !running && !!values && (lines.length > 0 || kept?.form === formId);
+  runFeedback();
+  const ran = !running && !past && !!values && (lines.length > 0 || kept?.form === formId);
   $('restartRun').disabled = !ran || problems.length > 0;
   const stuck = form?.parts ? !resumePoint() : committed() || ranMode === 'check' || lines.includes('All steps done.');
   $('resumeRun').disabled = !ran || problems.length > 0 || stuck;
@@ -832,15 +1069,24 @@ $('run').onclick = async () => {
   const chain = !!form.parts && ['save', 'approve'].includes(m);
   const from = resumeFrom;
   resumeFrom = null;
-  if (chain && !confirm((from?.done ? 'Go on from step ' + (from.done + 1) + ' of ' : 'Run the whole chain: ') + form.about + '? It creates real records in EBS.')) return;
-  if (!chain && m === 'save' && !confirm('Save this ' + form.record + ' in EBS?')) return;
-  if (!chain && m === 'approve' && !confirm('Save this ' + form.record + ' and submit it for approval in EBS?')) return;
+  if (chain || m === 'save' || m === 'approve') {
+    const ask = chain ? (from?.done ? 'Go on from step ' + (from.done + 1) + ' of ' : 'Run the whole chain: ') + form.about + '? It creates real records in EBS.'
+      : m === 'save' ? 'Save this ' + form.record + ' in EBS?' : 'Save this ' + form.record + ' and submit it for approval in EBS?';
+    // Asked for again here: Resume and Restart change the mode without planning anew.
+    $('run').disabled = true;
+    const p = await call('/api/plan', { form: formId, values, mode: m }).catch(fail);
+    if (p?.problems.length) fail(p.problems.join(' · '));
+    if (!p || p.problems.length || !confirm(ask + '\n\nPlanned steps:\n' + planText(p.steps, from?.done))) {
+      $('run').disabled = false;
+      return;
+    }
+  }
   $('run').disabled = true;
   ranMode = m;
   $('failure').classList.add('hidden');
   note(isWeb() ? 'Run pressed. Looking it up on the web pages…' : 'Run pressed: ' + { check: 'check only', fill: 'fill, do not save', save: 'fill and save', approve: 'fill, save and approve' }[m] + '. Starting the agent…');
   try {
-    await call('/api/run', { form: formId, values, mode: m, session: session(), ...own(), unattended: $('unattended').checked, ...(from ? { resume: from } : {}) });
+    await call('/api/run', { form: formId, values, mode: m, session: session(), ...own(), unattended: $('unattended').checked, video: $('video').checked, ...(from ? { resume: from } : {}) });
     const s = await call('/api/state');
     planned = s.run; run = 0; lines = []; kept = null;
   } catch (e) { fail(e); $('run').disabled = false; }
@@ -870,6 +1116,8 @@ $('useSample').onclick = () => {
     formId = s.form;
     values = structuredClone(s.values);
     showValues();
+    go(2);
+    tab(true);
     note('Sample "' + s.name + '" filled in with its values. Check them, the dates especially, before running.');
   } else {
     note('Sample "' + s.name + '" filled in. Press Read my request.');
@@ -898,6 +1146,7 @@ function clearCards() {
   for (const id of ['valuesCard', 'runCard', 'skillCard', 'draftBox']) $(id).classList.add('hidden');
   other();
   $('progressTitle').textContent = 'No plan yet.'; $('steps').replaceChildren();
+  go(1);
 }
 function other(list) {
   $('other').classList.toggle('hidden', !list?.length);
@@ -1001,6 +1250,7 @@ $('saveSkill').onclick = async () => {
     forms = (await call('/api/state')).forms; formId = r.form; values = drafted;
     $('draftBox').classList.add('hidden');
     showValues();
+    go(2);
     note('Skill "' + r.form + '" saved. Try Check only first.');
   } catch (e) { fail(e); }
 };
@@ -1020,12 +1270,13 @@ function listSkills() {
     ...names.map(([id, text]) => el('option', { value: id, textContent: text })));
   $('skillPick').value = names.some(([id]) => id === was) ? was : '';
 }
-function showKind(next) {
+function showKind(next, pick) {
   kind = next;
   document.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-selected', b.dataset.kind === kind));
   for (const [id, of] of [['newSkill', 'skills'], ['probe', 'skills'], ['probeResult', 'skills'], ['combine', 'workflows']]) $(id).classList.toggle('hidden', kind !== of);
   if (kind !== 'workflows') $('comboCard').classList.add('hidden');
   listSkills();
+  if (pick) $('skillPick').value = pick;
   openSkill();
 }
 document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => showKind(b.dataset.kind));
@@ -1040,6 +1291,7 @@ async function openSkill() {
     const s = await call('/api/skill-read', { form: id });
     $('skillDetailsBox').classList.toggle('hidden', s.details === undefined);
     $('skillDetails').value = s.details || '';
+    $('skillDetails').dataset.saved = $('skillDetails').value;
     $('skillNotes').value = s.notes;
   } catch (e) { $('skillEdit').classList.add('hidden'); fail(e); }
 }
@@ -1058,7 +1310,7 @@ async function saveEdit(skill) {
   showIssues();
   forms = (await call('/api/state')).forms;
   listSkills();
-  if (formId === skill.form && values) { form = forms[skill.form]; showValues(); }
+  if (values && (formId === skill.form || form?.parts?.some(p => p.skill === skill.form))) { form = forms[formId]; showValues(); }
 }
 $('saveEdit').onclick = async () => {
   fail();
@@ -1201,18 +1453,83 @@ $('comboSave').onclick = async () => {
 let runs = [];
 const secs = n => (n ?? 0).toFixed(1) + ' s';
 const when = id => id.replace(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d).*/, '$1-$2-$3 $4:$5');
+const partsOf = r => r.parts ?? [r]; // a workflow holds the runs of its steps
+const brief = id => when(id).slice(5); // without the year
+// The documents a run made, as numbers only; the whole wording is under the list.
+const docs = r => r.numbers.filter(n => !/^from |revision/i.test(n)).map(n => n.match(/\d[\w-]*/)?.[0]).filter(Boolean).join(', ');
 async function loadHistory() {
   try { runs = (await call('/api/history')).runs; } catch (e) { return fail(e); }
   $('runs').replaceChildren(...runs.map(r => el('option', { value: r.id,
-    textContent: when(r.id) + ' · ' + (r.task?.replace(' | ', ', ') || 'older run') + ' · ' + secs(r.total) + (r.numbers.length ? ' · ' + r.numbers.join('; ') : '') })));
+    textContent: [brief(r.id), r.task?.split(' | ')[0] || 'older run', r.result === 'completed' ? '' : 'not completed', r.total === undefined ? '' : Math.round(r.total) + ' s', docs(r)].filter(Boolean).join(' · ') })));
   showRun();
 }
 function showRun() {
   const r = runs.find(x => x.id === $('runs').value);
+  $('openPage').disabled = !r?.page;
   if (!r) return $('stats').replaceChildren(el('div', { className: 'hint', textContent: 'No runs yet.' }));
+  const summary = el('div', { textContent: `${r.result} · ${secs(r.total)} total · ${r.reviews ?? 0} vision reviews` });
+  const created = r.numbers.map(n => el('div', {}, el('b', { textContent: n })));
+  const key = el('div', { className: 'hint key' }, 'Bars:', el('i', { className: 'act' }), 'agent working', el('i', { className: 'wait' }), 'waiting for Forms');
+  if (!r.parts) return $('stats').replaceChildren(summary, ...created, ...r.file ? [feedbackBox(r)] : [], ...player([r]), key, ...runDetails(r, r));
+  $('stats').replaceChildren(workflowView(r, [summary, ...created], key));
+}
+/* A workflow: a panel on the left links to the summary and to each step's video, times and screenshots. */
+function workflowView(r, totals, key) {
+  const panels = [], links = [], nav = el('nav', { className: 'side' }), body = el('div', { className: 'sideBody' });
+  const name = (p, i) => `Step ${i + 1}: ${p.task?.split(' | ')[0] ?? 'run'}`;
+  const open = n => panels.forEach((panel, i) => { panel.classList.toggle('hidden', i !== n); links[i].setAttribute('aria-current', i === n); });
+  const add = (label, sub, ...content) => {
+    const n = panels.length;
+    links.push(el('button', { textContent: label, className: sub ? 'sub' : '', onclick: () => open(n) }));
+    panels.push(el('div', {}, ...content));
+    nav.append(links[n]);
+    body.append(panels[n]);
+    return n;
+  };
+  const lines = [];
+  const stepLines = el('div');
+  add('Summary', false, ...totals, stepLines, ...player(r.parts));
+  r.parts.forEach((p, i) => {
+    const [timing, ...rest] = runDetails(p, r), video = player([p]), title = () => el('h2', { textContent: name(p, i) });
+    if (rest.length > 1) rest[0].open = true; // the screenshot list
+    nav.append(el('b', { textContent: name(p, i) }));
+    const times = add('Step times', true, title(), key.cloneNode(true), timing);
+    panels[times].classList.add('fill');
+    if (video.length) add('Video', true, title(), ...video);
+    add(rest.length > 1 ? 'Screenshots and log' : 'Log', true, title(), ...rest);
+    lines.push(el('div', { style: 'margin:6px 0' }, el('button', { textContent: name(p, i), onclick: () => open(times) }),
+      ` ${p.result} · ${secs(p.total)}` + (p.numbers.length ? ' · ' + p.numbers.join('; ') : '')));
+  });
+  stepLines.append(...lines);
+  add('AI feedback', false, feedbackBox(r));
+  open(0);
+  return el('div', { className: 'sideView' }, nav, body);
+}
+/* The model's view of a run: asked for with the button, or at once and without buttons when the Run page's box is ticked. */
+function feedbackBox(r, auto) {
+  const out = el('div'), ask = el('button', { textContent: 'Get AI feedback', onclick: () => load(false) });
+  const list = (title, items) => items?.length ? [el('b', { textContent: title }), el('ul', { className: 'advice' }, ...items.map(t => el('li', { textContent: t })))] : [];
+  async function load(again) {
+    ask.disabled = true;
+    out.replaceChildren(el('div', { className: 'hint', textContent: 'Asking the model. This can take a minute.' }));
+    try {
+      // An entry made from a saved page alone has no step log to name.
+      const f = await call('/api/feedback', { ids: partsOf(r).filter(p => p.file !== '').map(p => p.id), seen: r.seen, again: String(again) });
+      out.replaceChildren(el('p', { textContent: f.verdict }), ...list('Problems', f.problems), ...list('Suggestions', f.suggestions),
+        el('div', { className: 'hint' }, `From ${f.model}, reading the run log. Check it before acting on it. `,
+          ...auto ? [] : [el('button', { textContent: 'Ask again', onclick: () => load(true) })]));
+      ask.classList.add('hidden');
+    } catch (e) { out.replaceChildren(el('div', { className: 'hint', textContent: e.message })); }
+    ask.disabled = false;
+  }
+  if (auto) { ask.classList.add('hidden'); load(false); }
+  return el('div', { style: 'margin:8px 0' }, ask, out);
+}
+/* The video, step times, screenshots and log of one skill's run. */
+function runDetails(r, shown) {
   const longest = Math.max(1, ...r.steps.map(s => s.seconds || 0));
   // The same step in the other runs, so that a slow one stands out.
-  const usual = what => { const t = runs.filter(x => x !== r).flatMap(x => x.steps).filter(s => s.what === what && s.ok).map(s => s.seconds);
+  const usual = what => { const t = runs.filter(x => x !== shown).flatMap(partsOf).flatMap(x => x.steps).filter(s => s.what === what && s.ok).map(s => s.seconds);
     return t.length ? t.reduce((a, b) => a + b, 0) / t.length : null; };
   const rows = r.steps.map(s => {
     const wait = Math.min(s.waiting || 0, s.seconds || 0), act = (s.seconds || 0) - wait, u = usual(s.what);
@@ -1220,13 +1537,48 @@ function showRun() {
     for (const [kind, t] of [['act', act], ['wait', wait]]) if (t > 0) bar.append(el('i', { className: kind, style: `width:${t / longest * 100}%` }));
     return el('li', {}, el('div', {}, (s.ok ? '' : '✗ ') + s.what, el('span', { className: 'hint', textContent: '  ' + secs(s.seconds) + (u === null ? '' : ' (usually ' + secs(u) + ')') })), bar);
   });
-  const summary = el('div', { textContent: `${r.result} · ${secs(r.total)} total · ${r.reviews ?? 0} vision reviews` });
-  const created = r.numbers.map(n => el('div', {}, el('b', { textContent: n })));
-  const key = el('div', { className: 'hint key' }, 'Bars:', el('i', { className: 'act' }), 'agent working', el('i', { className: 'wait' }), 'waiting for Forms');
-  const file = el('div', { className: 'hint', textContent: 'Full log: ' + r.file });
-  $('stats').replaceChildren(summary, ...created, key, el('ol', {}, ...rows), el('ul', { id: 'tips' }, ...tips(r).map(t => el('li', { textContent: t }))),
+  const file = el('div', { className: 'hint', textContent: r.file ? 'Full log: ' + r.file : 'No step log was kept for this run.' });
+  return [el('div', { className: 'times' }, el('ol', {}, ...rows), el('ul', { id: 'tips' }, ...tips(r).map(t => el('li', { textContent: t })))),
     ...r.shots.length ? [el('details', {}, el('summary', { textContent: `Screenshots (${r.shots.length})` }),
-      ...r.shots.map(s => { const [f, ...about] = s.split('  '); return el('div', {}, shotLink(f, about.join('  '))); }))] : [], file);
+      ...r.shots.map(s => { const [f, ...about] = s.split('  '); return el('div', {}, shotLink(f, about.join('  '))); }))] : [], file];
+}
+/* The recorded pictures, shown in turn at the pace they were taken; long stills are shortened to two seconds.
+   A workflow's steps play one after another. */
+function player(parts) {
+  let end = 0;
+  const frames = parts.flatMap((p, step) => {
+    const folder = p.file.split('/').at(-2) + '/video/', from = end;
+    return (p.video ?? []).map(name => { const at = from + parseInt(name, 10); end = at + 1000; return { file: folder + name, at, step }; });
+  });
+  if (!frames.length) return [];
+  let i = 0, playing = false, turn = 0;
+  const img = el('img', { alt: 'video of the run', style: 'display:block;max-width:100%;max-height:max(240px, calc(100vh - 500px));margin:6px 0' });
+  const slider = el('input', { type: 'range', min: 0, max: frames.length - 1, value: 0, style: 'flex:1' });
+  const time = el('span', { className: 'hint' }), button = el('button', { textContent: 'Play' });
+  const show = async n => {
+    i = n; slider.value = n; time.textContent = (parts.length > 1 ? `Step ${frames[n].step + 1} · ` : '') + secs(frames[n].at / 1000);
+    const { image } = await call('/api/shot', { file: frames[n].file });
+    if (i === n) img.src = image;
+  };
+  const stop = () => { playing = false; turn++; button.textContent = 'Play'; };
+  button.onclick = async () => {
+    if (playing) return stop();
+    playing = true; button.textContent = 'Pause';
+    const mine = ++turn;
+    if (i === frames.length - 1) i = 0;
+    try {
+      while (mine === turn && img.isConnected) {
+        await show(i);
+        if (i === frames.length - 1) return stop();
+        await new Promise(done => setTimeout(done, Math.min(2000, frames[i + 1].at - frames[i].at)));
+        if (mine === turn) i++;
+      }
+    } catch (e) { stop(); fail(e); }
+  };
+  slider.oninput = () => { stop(); show(+slider.value).catch(fail); };
+  show(0).catch(fail);
+  return [el('details', { open: true }, el('summary', { textContent: `Video (${(parts.reduce((a, p) => a + (p.videoBytes || 0), 0) / 1048576).toFixed(1)} MB)` }),
+    el('div', { className: 'row', style: 'align-items:center;margin-top:4px' }, button, slider, time), img)]; // controls first: always in view
 }
 /* Fixed rules over the run's own numbers; no model. */
 function tips(r) {
@@ -1245,6 +1597,7 @@ function tips(r) {
 $('runs').onchange = showRun;
 loadHistory();
 $('clearLog').onclick = () => { activity = []; $('log').textContent = ''; };
+go();
 poll();
 </script>
 </body>

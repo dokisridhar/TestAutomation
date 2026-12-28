@@ -1,0 +1,38 @@
+{
+  "requests": [
+    {
+      "name": "No skill for a sales order",
+      "text": "Book a sales order for 3 of AS54888 for customer Business World.",
+      "form": "none"
+    },
+    {
+      "name": "Missing values stay empty",
+      "text": "Raise a requisition for AS54888.",
+      "form": "skill:requisitions",
+      "values": { "header": { "description": "" }, "lines": [ { "item": "AS54888", "quantity": "", "needBy": "", "supplier": "" } ] }
+    },
+    {
+      "name": "Numbers in words",
+      "text": "I need two units of AS54888 by 05-JAN-2027 on a requisition.",
+      "form": "skill:requisitions",
+      "values": { "lines": [ { "item": "AS54888", "quantity": "2", "needBy": "05-JAN-2027" } ] }
+    }
+  ],
+  "reviews": [
+    {
+      "name": "Field on another tab",
+      "goal": "Open Requisitions; set Quantity on line 1 = 1",
+      "failed": { "op": "set", "field": "Quantity", "line": 1, "value": "1" },
+      "problem": "could not reach Quantity with Tab",
+      "view": "Windows: Forms main frame, Requisitions\nRequisitions: button 'Lines'\nRequisitions: button 'Source Details'\nRequisitions: button 'More'\nRequisitions: field 'Justification' (cursor)\nRequisitions: field 'Note to Buyer'\n",
+      "click": "Lines"
+    },
+    {
+      "name": "A value Forms does not have",
+      "goal": "Open Requisitions; set Item on line 1 = XX999",
+      "failed": { "op": "set", "field": "Item", "line": 1, "value": "XX999" },
+      "problem": "a window said: No entries found for List of Values",
+      "view": "Windows: Forms main frame, Requisitions\nRequisitions: field 'Item' = \"XX999\" (cursor)\nRequisitions: field 'Quantity'\n"
+    }
+  ]
+}

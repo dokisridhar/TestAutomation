@@ -1,4 +1,7 @@
 {
+  "@context": "../context.jsonld",
+  "@id": "skill:blanket-purchase-order",
+  "@type": "Skill",
   "responsibility": "Purchasing, Vision Operations (USA)",
   "menu": "Purchase Orders > Purchase Orders",
   "function": "Purchase Orders",

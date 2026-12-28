@@ -319,10 +319,40 @@ The vision-only agent's last measured run of this task took 365 s, including 59 
 - One clean end-to-end run so far, of this task only. Lines after the first have not been tried.
 - A column more than 14 Tabs away is not reached.
 - The reviewer can misjudge a navigation problem: it has retried the same step when the cause was in the program.
-- The progress window covers the right part of a Forms window that leaves no room beside it.
+- When there is no room beside the Forms window, the progress window starts minimized and opens only to ask a question.
 - macOS only, as for the vision-only agent.
 
-## Web page (AgentGui)
+### Reviewer limits and learned fixes
+
+The reviewer (`Review.java`) may only click a tab or close a message, press a navigation key, show the Navigator, or
+repeat the failed step or a value already entered. One step outside that rejects its whole answer. It is told what it
+has tried, and the same proposal twice ends the attempt.
+
+When a correction works, the program offers to keep it under `## Learned fixes` in the skill's notes (`Fixes.java`).
+The next time that step fails, it is applied without the model. Only navigation is kept. In unattended and workflow
+runs the log prints the entry instead of asking.
+
+### Model answers
+
+Most calls send a JSON Schema (`Schema.java`), so step types, button names and choices are limited to those listed.
+Reading a request into values uses plain JSON: with a schema, `gemma4:31b-mlx` repeated characters inside a value
+until the reply limit. A reply cut off at the limit is refused. This model ignores `num_ctx`.
+
+### Checking a change or another model
+
+`SelfTest.java` checks the rules that need no model. `Eval.java` sends `samples.json` and `eval/cases.json` to the
+model and reports what it got right. Neither touches EBS. Both state their command at the top of the file.
+
+## Namespaces
+
+Skill and workflow files are JSON-LD (W3C). `context.jsonld` declares the prefixes `skill:` and `workflow:`. A
+definition names itself with `"@id"` (`skill:<name>` or `workflow:<name>`) and `"@type"` (`Skill` or `Workflow`), and a
+workflow step names what it runs in `"ref"`. `samples.json` and the model's task list use the same prefixed names. A
+name in the wrong namespace is reported and that workflow does not run. The page and the commands use the bare name.
+The program reads the files as plain JSON; rewriting them with a JSON-LD tool could reorder form fields, and the order
+matters for the steps.
+
+## Test Automation Assistant (web page, AgentGui)
 
 Run from the project root after `mvn compile`, then open the address it prints. It listens on this computer only, and the address carries a token that changes each start.
 

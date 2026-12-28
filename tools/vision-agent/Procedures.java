@@ -44,6 +44,8 @@ final class Procedures {
             if ((m = match("(?i)open the result for " + VALUE, line)) != null) return step("op", "open-result", "value", bare(m.group(1)));
             return line.equalsIgnoreCase("read the page") ? step("op", "report") : null;
         }
+        if ((m = match("(?i)take a picture(?: \"([^\"]*)\")?", line)) != null)
+            return step("op", "picture", "name", m.group(1) == null ? "" : m.group(1));
         if ((m = match("(?i)clear \"([^\"]+)\"", line)) != null) return step("op", "clear", "field", m.group(1));
         if ((m = match("(?i)wait (\\d{1,3}) seconds?", line)) != null) return step("op", "wait", "seconds", m.group(1));
         if ((m = match("(?i)open \"([^\"]+)\" showing \"([^\"]+)\"", line)) != null)
@@ -112,7 +114,10 @@ final class Procedures {
         return all;
     }
 
-    /** The steps to run before a skill: procedures whose condition holds, and those the skill names under "needs". */
+    /**
+     * The steps to run before a skill: procedures whose condition holds, and those the skill names under "needs". Each
+     * says where it was written, "shared" (the notes file) and "procedure", for the page to point there.
+     */
     static List<JsonObject> before(String notes, boolean web, String responsibility, String function, JsonArray needs) {
         List<String> asked = new ArrayList<>();
         if (needs != null) needs.forEach(n -> asked.add(n.getAsString().toLowerCase()));
@@ -120,7 +125,12 @@ final class Procedures {
         for (Procedure p : read(notes, web, new ArrayList<>())) {
             String of = p.about() == null ? null : p.about().equals("function") ? function : responsibility;
             if (asked.contains(p.name().toLowerCase()) || of != null && of.toLowerCase().contains(p.contains().toLowerCase()))
-                p.steps().forEach(s -> out.add(s.deepCopy()));
+                p.steps().forEach(s -> {
+                    JsonObject copy = s.deepCopy();
+                    copy.addProperty("shared", web ? "web" : "forms");
+                    copy.addProperty("procedure", p.name());
+                    out.add(copy);
+                });
         }
         return out;
     }

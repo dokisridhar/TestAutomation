@@ -1,0 +1,10 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "urn:vision-agent:term:",
+    "skill": "urn:vision-agent:skill:",
+    "workflow": "urn:vision-agent:workflow:",
+    "ref": { "@type": "@id" },
+    "parts": { "@container": "@list" }
+  }
+}

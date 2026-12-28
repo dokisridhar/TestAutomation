@@ -81,6 +81,7 @@ public class HybridAgent {
                 case "--yes-save" -> yesSave = true; // the person has already agreed to the save
                 case "--dry-run" -> dry = true;
                 case "--unattended" -> VisionAgent.unattended = true; // never ask; fail instead
+                case "--video" -> Video.on = true;
                 case "--quick" -> quick = true; // a workflow runs the next step straight away
                 case "--stay" -> stay = true; // more steps of a workflow follow in this window, one "NEXT" line each
                 case "--plan" -> ready = true; // the task file is JSON {"goal", "steps"}; answers come on standard input
@@ -98,11 +99,13 @@ public class HybridAgent {
         newRunFolder();
         VisionAgent.robot = new Robot();
         ui = VisionAgent.progress = new VisionAgent.Progress();
-        // Beside Forms when there is room, else over the empty right part of it, which screenshots then leave out.
+        // Beside Forms when there is room, else minimized: it never covers Forms, so screenshots show the whole window.
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
-        int x = Math.min(forms.x + forms.width + 6, screen.width - 420);
-        javax.swing.SwingUtilities.invokeAndWait(() -> ui.frame.setBounds(x, forms.y, screen.width - x, forms.height));
-        VisionAgent.win.width = Math.min(forms.width, x - forms.x);
+        int x = forms.x + forms.width + 6;
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            if (screen.width - x >= 360) ui.frame.setBounds(x, forms.y, screen.width - x, forms.height);
+            else ui.tuckAway();
+        });
         ui.log("Forms window " + forms.width + "x" + forms.height + " at " + forms.x + "," + forms.y);
         if (ready) listen();
         while (true) {
@@ -111,12 +114,14 @@ public class HybridAgent {
                 VisionAgent.front(); // the Forms window comes forward before anything is read or typed, check-only runs too
                 String text = Files.readString(task);
                 if (stay) ui.begin(str(JsonParser.parseString(text).getAsJsonObject(), "heading"));
+                Video.start(VisionAgent.out);
                 run(text, home, dry);
                 ended(VisionAgent.stop ? 2 : unconfirmed ? 3 : failures > 0 ? 1 : 0);
             } catch (Exception e) {
                 ui.log("STOPPED: " + e.getMessage());
                 ended(VisionAgent.stop ? 2 : 1);
             }
+            Video.stop(VisionAgent.out);
             Shots.summary();
             long total = System.currentTimeMillis() - begun;
             ui.log("Time: %.0f s in total, %d model reviews".formatted(total / 1000.0, modelReviews));
@@ -163,6 +168,7 @@ public class HybridAgent {
         unconfirmed = false;
         how.clear();
         report.clear();
+        last = "";
         known.clear();
         entered.clear();
         Shots.forget();
@@ -170,6 +176,8 @@ public class HybridAgent {
         statusRead.clear();
         said = "";
         Stuck.offered.clear();
+        Review.forget();
+        Fixes.forget();
         VisionAgent.spent.clear();
         VisionAgent.result = VisionAgent.number = "";
     }
@@ -191,6 +199,20 @@ public class HybridAgent {
         reader.start();
     }
 
+    static JsonObject planSchema() {
+        JsonObject s = Schema.text(), n = Schema.number();
+        return Schema.object("steps", Schema.list(Schema.anyOf(
+                Schema.step("open", "name", s),
+                Schema.step("set", "field", s, "line", n, "value", s),
+                Schema.step("clear", "field", s, "line", n),
+                Schema.step("click", "target", s),
+                Schema.step("key", "key", s),
+                Schema.step("menu", "path", s),
+                Schema.step("read", "field", s),
+                Schema.step("save"),
+                Schema.step("approve"))));
+    }
+
     static void run(String goal, Path home, boolean dry) throws Exception {
         JsonObject given = ready ? JsonParser.parseString(goal).getAsJsonObject() : null;
         if (ready) {
@@ -204,12 +226,15 @@ public class HybridAgent {
         Path ownNotes = Store.notes(skill);
         if (Files.exists(ownNotes)) skills += "\n" + Files.readString(ownNotes);
         notes = skills;
+        Shots.automatic = given != null && given.has("pictures")
+                ? given.getAsJsonArray("pictures").asList().stream().map(JsonElement::getAsString).toList() : Shots.KINDS;
         ui.log("Task: " + skill + " | " + (dry ? "check only" : noSave ? "fill, do not save" : noApprove ? "fill and save" : "fill, save and approve"));
+        ui.log("RUN_ID " + VisionAgent.out.getFileName().toString().substring(7)); // the page links the step to this run in History
         ui.log("Request: " + goal);
         JsonObject planned = ready ? given : VisionAgent.json(VisionAgent.chat(
                 "You turn a user's instruction into the steps a program carries out in an Oracle Forms window.\n\n" + OPS + "\n\nForms knowledge:\n" + skills,
                 "Instruction:\n" + goal + "\nWhat is open now:\n" + view(snapshot(), false)
-                        + "\nUse these field labels where they apply. Reply with ONLY JSON {\"steps\":[...]}.", null, true));
+                        + "\nUse these field labels where they apply. Reply with ONLY JSON {\"steps\":[...]}.", null, planSchema()));
         if (planned.has("vars")) planned.getAsJsonObject("vars").asMap().forEach((k, v) -> captured.put(k, v.getAsString()));
         Deque<JsonObject> todo = new ArrayDeque<>();
         planned.getAsJsonArray("steps").forEach(s -> todo.add(s.getAsJsonObject()));
@@ -268,6 +293,7 @@ public class HybridAgent {
             else {
                 planStep++;
                 fixes = 0;
+                Review.forget();
             }
             ui.step(planStep);
             ui.status(describe(step));
@@ -284,10 +310,11 @@ public class HybridAgent {
                     opened = true;
                     blank();
                 }
+                Fixes.succeeded(step);
                 if (sets) lastSet = step;
                 else known.addAll(windows(snapshot())); // what a click or a menu opened on purpose belongs to the run
                 // A click or a key may open a box on purpose; everything else must leave no error behind.
-                if (!str(step, "op").matches("click|key|menu|read|wait|selectall|ask|function|responsibility") && how.stream().noneMatch(h -> h.startsWith("already"))) {
+                if (!str(step, "op").matches("click|key|menu|read|wait|selectall|ask|function|responsibility|picture") && how.stream().noneMatch(h -> h.startsWith("already"))) {
                     check(snapshot());
                     checkStatus();
                 }
@@ -313,6 +340,14 @@ public class HybridAgent {
                     failed(step, p.getMessage());
                     break;
                 }
+                List<JsonObject> learned = Fixes.forStep(notes, step);
+                if (!learned.isEmpty()) { // what worked before, without asking the model
+                    ui.log("[LEARNED FIX] " + learned.stream().map(HybridAgent::describe).collect(java.util.stream.Collectors.joining(", ")));
+                    todo.addFirst(step);
+                    for (int i = learned.size() - 1; i >= 0; i--) todo.addFirst(learned.get(i));
+                    fixQueue += learned.size() + 1;
+                    continue;
+                }
                 List<JsonObject> fix = review(task, step, p.getMessage(), todo, ++fixes > MAX_FIXES);
                 if (fix == null) { // vision has no way on: the person chooses one
                     int pushed = Stuck.options(step, step, p.getMessage() + said, todo);
@@ -331,6 +366,34 @@ public class HybridAgent {
         ui.log(VisionAgent.stop ? "Stopped by the user." : failures > 0 ? "Run failed." : todo.isEmpty() ? "All steps done." : "Run ended early.");
         ui.log("Who did each step (planning was the model):");
         report.forEach(ui::log);
+        remember();
+    }
+
+    /** Offers to keep the corrections that worked, so that the next run does them without the model. */
+    static void remember() {
+        if (VisionAgent.stop || skill.equals("new")) return;
+        for (Fixes.Candidate c : Fixes.worked) {
+            String entry = Fixes.entry(c);
+            if (entry == null) continue;
+            Path file = Store.notes(skill);
+            try {
+                String before = Files.exists(file) ? Files.readString(file) : "# Skill: " + skill + "\n";
+                String after = Fixes.add(before, entry);
+                if (after.equals(before)) continue;
+                // Nobody to ask, or a workflow that goes straight on: the log says what could be added.
+                if (VisionAgent.unattended || quick) {
+                    ui.log("A correction worked. To keep it, add under \"" + Fixes.HEADING + "\" in " + file + ":\n" + entry);
+                    continue;
+                }
+                if (Stuck.choose("This correction worked. Remember it for next time?\n" + entry,
+                        List.of("Yes, remember it", "No")) != 0) continue;
+                Files.writeString(file, after);
+                ui.log("Remembered in " + file);
+            } catch (Exception e) {
+                ui.log("The correction was not remembered: " + e.getMessage());
+            }
+        }
+        Fixes.worked.clear();
     }
 
     static void mark(String line, boolean corrected) {
@@ -388,6 +451,12 @@ public class HybridAgent {
                 how.add("cleared");
             }
             case "wait" -> Thread.sleep(1000L * Integer.parseInt(str(step, "seconds")));
+            case "picture" -> {
+                VisionAgent.front();
+                await();
+                String name = str(step, "name");
+                Shots.screen(null, !name.isEmpty() ? name : last.isEmpty() ? "picture" : "after " + last);
+            }
             case "selectall" -> {
                 SelectLines.all(str(step, "window"));
                 how.add("all lines ticked by agent");
@@ -449,8 +518,15 @@ public class HybridAgent {
             }
             default -> throw new Problem("unknown step " + op);
         }
+        if (commit) { // the step that creates the record: keep what Forms shows after it
+            await();
+            Shots.screen("create", "after " + target);
+        }
+        if (!op.equals("picture")) last = describe(step);
         return true;
     }
+
+    static String last = ""; // the step before, which names a picture that was given no name
 
     /** "{requisition_number}" becomes the number an earlier step read. */
     static String filled(String value) throws Problem {
@@ -741,6 +817,7 @@ public class HybridAgent {
         how.add("typed by agent");
         Thread.sleep(250);
         Shots.field(e, name + (line > 0 ? " on line " + line : "") + " = " + value);
+        if (Shots.aiOn() && Shots.truncated(e, value)) wholeValue(e, name + (line > 0 ? " on line " + line : ""));
         VisionAgent.press("Tab"); // Forms validates on leaving the field
         s = await();
         check(s);
@@ -750,6 +827,39 @@ public class HybridAgent {
         else if (!same(after.text(), value))
             throw new Problem(name + " shows \"" + after.text() + "\" instead of \"" + value + "\"");
         how.add("value read back by agent");
+    }
+
+    /** A reading that is only part of the value, as a field too narrow for it shows. */
+    static boolean cutOff(String wanted, String shown) {
+        String a = wanted.toLowerCase().replaceAll("[^a-z0-9]", ""), b = shown.toLowerCase().replaceAll("[^a-z0-9]", "");
+        // the letter at the cut is half hidden and can be read as another one
+        return b.length() > 8 && b.length() < a.length() && (a.contains(b.substring(1)) || a.contains(b.substring(0, b.length() - 1)));
+    }
+
+    /**
+     * A value too long for its box is seen whole in the Forms editor (Edit Field, Ctrl+E). The editor's picture takes
+     * the place of the field's, and Esc leaves the field as it was. The cursor must be in the field.
+     */
+    static void wholeValue(Element field, String about) throws Exception {
+        Set<String> before = new HashSet<>();
+        snapshot().elements().forEach(e -> before.add(place(e)));
+        VisionAgent.press("CTRL+E");
+        List<Element> opened = await().elements().stream().filter(e -> !before.contains(place(e))).toList();
+        Element text = opened.stream().filter(e -> e.window().equals("Editor") && e.type().endsWith("TextArea")).findFirst().orElse(null);
+        if (opened.stream().noneMatch(e -> e.window().equals("Editor"))) {
+            ui.log("   " + about + " is cut off by its box and the editor did not open");
+            return;
+        }
+        if (text != null) {
+            Shots.field(text, about + " (whole value, in the editor)");
+            if (Shots.last != null) Shots.whole.add(Shots.last);
+        }
+        VisionAgent.press("ESC"); // cancels the editor
+        if (await().elements().stream().anyMatch(e -> e.window().equals("Editor"))) throw new Problem("the editor of " + about + " did not close");
+    }
+
+    static String place(Element e) {
+        return e.kind() + "|" + e.window() + "|" + e.x() + "|" + e.y() + "|" + e.width() + "|" + e.height();
     }
 
     /** A date field can add a midnight time: 30-DEC-2026 is shown as 30-DEC-2026 00:00:00. */
@@ -922,7 +1032,7 @@ public class HybridAgent {
         }
         if (number != null && number.text().isBlank()) throw new Problem("saved, but the " + numberField + " field is still empty");
         if (number != null) ui.log("   saved, Number " + number.text());
-        Shots.screen("after save");
+        Shots.screen("save", "after save");
     }
 
     /** A wrong one of these costs money, so it is read once more before anything is saved. */
@@ -964,7 +1074,7 @@ public class HybridAgent {
     /** Pictures the form and sets the entered values aside; the model reads them after the last action. */
     static void lookOver() {
         if (entered.isEmpty()) return;
-        Shots.screen("form before save");
+        Shots.screen("save", "form before save");
         Shots.later(entered);
     }
 
@@ -974,8 +1084,7 @@ public class HybridAgent {
             return Double.parseDouble(wanted.replace(",", "")) == Double.parseDouble(shown.replace(",", ""));
         } catch (NumberFormatException e) {
             String a = wanted.toLowerCase().replaceAll("[^a-z0-9]", ""), b = shown.toLowerCase().replaceAll("[^a-z0-9]", "");
-            // a narrow field cuts a long value off, at the start when the cursor is at its end
-            return b.contains(a) || b.length() > 8 && (a.startsWith(b) || a.endsWith(b));
+            return b.contains(a);
         }
     }
 
@@ -985,6 +1094,7 @@ public class HybridAgent {
         FormsSnapshot s = snapshot();
         Element number = field(s, numberField, 0);
         String req = number == null ? "" : number.text();
+        Shots.screen("approve", "before approval");
         click("Approve");
         approved = true;
         click("OK");
@@ -998,6 +1108,7 @@ public class HybridAgent {
                 // A cleared form shows the default status of a new record, not this one's.
                 outcome("status", "Approval", left != null && left.text().isBlank() || status == null || status.text().isBlank()
                         ? "submitted for approval" : status.text());
+                Shots.screen("approve", "after approval");
                 return;
             }
         }
@@ -1082,7 +1193,8 @@ public class HybridAgent {
             modelReviews++;
             JsonObject r = VisionAgent.json(VisionAgent.chat("You read the message line of an Oracle Forms status bar.",
                     "Copy the text in the image exactly. Reply with ONLY JSON {\"message\":\"the text\",\"error\":true if it reports "
-                            + "that something is wrong or was refused, false for a hint or a success message}.", large, true));
+                            + "that something is wrong or was refused, false for a hint or a success message}.", large,
+                    Schema.object("message", Schema.text(), "error", Schema.bool())));
             VisionAgent.took("reading the status bar", since);
             String message = str(r, "message").strip();
             var coded = StatusBarMessage.parse(message); // FRM-, APP- and ORA- codes decide by rule, not by the model
@@ -1125,7 +1237,7 @@ public class HybridAgent {
         report.add("RUN FAILED: " + describe(step) + ": " + error);
         ui.log("RUN FAILED: " + describe(step) + ": " + error);
         ui.log("FAILURE " + f);
-        Shots.screen("when the step failed: " + describe(step));
+        Shots.screen("failure", "when the step failed: " + describe(step));
     }
 
     static String said = ""; // what the last review found, when it gave no steps
@@ -1139,24 +1251,33 @@ public class HybridAgent {
         if (!Shots.aiOn()) return null; // the person is offered the choices instead
         ui.status("Vision is reviewing the problem");
         modelReviews++;
-        JsonObject r = VisionAgent.json(VisionAgent.chat(
-                "You operate as the reviewer of a program that fills an Oracle Forms window. A step failed. Look at the screenshot and the field list, "
-                        + "say what is wrong, and give corrected steps if the program can get past it without changing any value.\n\n" + OPS
-                        + "\n\nNotes about these forms, written by the people who use them. They may name actions of another program; "
-                        + "give only the steps listed above. They never allow changing a value, saving or approving.\n" + notes,
-                "Instruction:\n" + goal + "\nFailed step: " + step + "\nProblem: " + problem + "\nSteps still to do after it: " + rest
-                        + "\nFields as the program sees them:\n" + view(snapshot(), true)
-                        + "\nReply with ONLY JSON {\"diagnosis\":\"one sentence\",\"steps\":[steps that replace the failed step, not the later ones],"
-                        + "\"ask\":\"empty, or what the person must change\"}. "
-                        + "Do not add save or approve steps. If the failed step is already complete on screen, give an empty steps list and empty ask.",
-                VisionAgent.shot(900 + modelReviews), true));
-        ui.log("[VISION REVIEW] " + str(r, "diagnosis"));
-        report.add("[VISION REVIEW] " + str(r, "diagnosis"));
-        List<JsonObject> fix = new ArrayList<>();
-        if (r.has("steps") && r.get("steps").isJsonArray()) r.getAsJsonArray("steps").forEach(x -> fix.add(x.getAsJsonObject()));
-        fix.removeIf(f -> str(f, "op").matches("save|approve") || str(f, "op").equals("click") && str(f, "target").matches(Stuck.RISKY));
-        if (str(r, "ask").isEmpty() && !giveUp) return fix;
-        said = ". " + str(r, "diagnosis") + (str(r, "ask").isEmpty() ? "" : " " + str(r, "ask"));
+        Review.Answer r;
+        try {
+            r = Review.ask(goal, step, problem, rest.toString(), view(snapshot(), true), notes, entered, VisionAgent.shot(900 + modelReviews));
+        } catch (Exception e) { // the person is offered the choices instead
+            ui.log("[VISION REVIEW] could not run: " + e.getMessage());
+            return null;
+        }
+        ui.log("[VISION REVIEW] " + r.diagnosis());
+        report.add("[VISION REVIEW] " + r.diagnosis());
+        if (r.refused() != null) {
+            ui.log("   not used: " + r.refused());
+            said = ". " + r.diagnosis();
+            return null;
+        }
+        // "Already complete" is believed only when the field itself holds the value.
+        if (r.steps().isEmpty() && str(step, "op").equals("set")) {
+            Element e = field(snapshot(), str(step, "field"), line(step));
+            if (e == null || !holds(e.text(), filled(str(step, "value")))) {
+                said = ". " + r.diagnosis();
+                return null;
+            }
+        }
+        if (r.ask().isEmpty() && !giveUp) {
+            Fixes.tried(step, r.steps());
+            return r.steps();
+        }
+        said = ". " + r.diagnosis() + (r.ask().isEmpty() ? "" : " " + r.ask());
         return null;
     }
 

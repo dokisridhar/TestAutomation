@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.SecureRandom;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -38,6 +40,7 @@ public class AgentGui {
     static int runNumber;
     static String question;
     static JsonArray choices; // the buttons for the question, when it has them
+    static JsonObject pending, page; // what the page showed for the run being started, and for the run going
 
     public static void main(String[] args) throws Exception {
         for (int i = 0; i < args.length; i++) {
@@ -79,6 +82,9 @@ public class AgentGui {
                         case "/api/plan" -> plan(in);
                         case "/api/samples" -> samples(in);
                         case "/api/history" -> history();
+                        case "/api/feedback" -> feedback(in);
+                        case "/api/pages" -> pages();
+                        case "/api/page" -> savedPage(VisionAgent.str(in, "id"));
                         case "/api/shot" -> shot(VisionAgent.str(in, "file"));
                         case "/api/learn-web" -> learnWeb(in);
                         case "/api/probe" -> probe(in);
@@ -88,6 +94,8 @@ public class AgentGui {
                         case "/api/draft" -> draft(in);
                         case "/api/skill" -> saveSkill(in);
                         case "/api/remove-field" -> removeField(in);
+                        case "/api/picture" -> picture(in);
+                        case "/api/pictures" -> pictures(in);
                         case "/api/skill-read" -> readSkill(VisionAgent.str(in, "form"));
                         case "/api/skill-update" -> updateSkill(in);
                         case "/api/skill-review" -> reviewSkill(in);
@@ -126,15 +134,33 @@ public class AgentGui {
 
     /** Each file as it is written: a workflow still names the workflows it links to. */
     static Map<String, JsonObject> files() throws IOException {
-        Map<String, JsonObject> all = new TreeMap<>();
+        Map<String, JsonObject> raw = new TreeMap<>();
+        Map<String, Boolean> workflows = new HashMap<>();
         for (String folder : Store.FOLDERS) {
             if (!Files.isDirectory(HOME.resolve(folder))) continue;
             try (var files = Files.newDirectoryStream(HOME.resolve(folder), "*.json")) {
-                for (Path f : files) all.put(f.getFileName().toString().replaceFirst("\\.json$", ""),
-                        JsonParser.parseString(Files.readString(f)).getAsJsonObject());
+                for (Path f : files) {
+                    String id = f.getFileName().toString().replaceFirst("\\.json$", "");
+                    raw.put(id, JsonParser.parseString(Files.readString(f)).getAsJsonObject());
+                    workflows.put(id, folder.equals("workflows"));
+                }
             }
         }
+        Map<String, JsonObject> all = new TreeMap<>();
+        raw.forEach((id, file) -> all.put(id, Ids.read(file, id, workflows.get(id), workflows)));
         return all;
+    }
+
+    /** Which ids are workflows, for writing references in their own namespace. */
+    static Map<String, Boolean> kinds() throws IOException {
+        Map<String, Boolean> all = new HashMap<>();
+        files().forEach((id, form) -> all.put(id, form.has("parts")));
+        return all;
+    }
+
+    /** Writes a definition as JSON-LD, with its namespaced "@id" and references. */
+    static void write(Path file, String id, JsonObject form) throws IOException {
+        Files.writeString(file, pretty(Ids.write(form, id, kinds())));
     }
 
     /** Puts the steps of a linked workflow in place of the step that names it, so that a run sees only skills. */
@@ -266,7 +292,7 @@ public class AgentGui {
     /** A skill as its file has it, for writing back. */
     static JsonObject ownFile(String id) throws IOException {
         dictionary(id); // only an existing skill
-        return JsonParser.parseString(Files.readString(Store.definition(id))).getAsJsonObject();
+        return files().get(id);
     }
 
     static JsonObject dictionary(String id) throws IOException {
@@ -387,7 +413,8 @@ public class AgentGui {
                 sample.addProperty("text", VisionAgent.str(save, "text").trim());
                 override(save, sample);
                 if (save.has("values") && save.get("values").isJsonObject()) {
-                    sample.addProperty("form", VisionAgent.str(save, "form"));
+                    String of = VisionAgent.str(save, "form");
+                    sample.addProperty("form", Ids.qualify(of, dictionary(of).has("parts")));
                     sample.add("values", clean(dictionary(VisionAgent.str(save, "form")), save.getAsJsonObject("values")));
                 }
                 next.add(sample);
@@ -395,6 +422,10 @@ public class AgentGui {
             all = next;
             Files.writeString(file, new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(all) + "\n");
         }
+        all.forEach(s -> {
+            JsonObject sample = s.getAsJsonObject();
+            if (sample.has("form")) sample.addProperty("form", Ids.local(VisionAgent.str(sample, "form")));
+        });
         JsonObject out = new JsonObject();
         out.add("samples", all);
         return out;
@@ -409,7 +440,8 @@ public class AgentGui {
         Map<String, JsonObject> forms = dictionaries();
         StringBuilder tasks = new StringBuilder();
         forms.forEach((id, form) -> {
-            tasks.append("\nTask \"").append(id).append("\": ").append(VisionAgent.str(form, "about")).append(". Value names:\n");
+            String name = Ids.qualify(id, form.has("parts"));
+            tasks.append("\nTask \"").append(name).append("\": ").append(VisionAgent.str(form, "about")).append(". Value names:\n");
             for (String block : new String[] {"header", "line"})
                 form.getAsJsonObject(block).asMap().forEach((key, f) -> tasks.append(block).append('.').append(key)
                         .append(" - ").append(VisionAgent.str(f.getAsJsonObject(), "title"))
@@ -420,7 +452,8 @@ public class AgentGui {
                 "You read a request, decide which one of the known tasks it is, and pick out its values.\nKnown tasks:" + tasks
                         + "A task fits only when it does the same thing to the same kind of record: a purchase order is not a requisition. "
                         + "When none fits, answer \"none\"; never pick the nearest one. "
-                        + "When the request asks for a chain of documents, pick the task that covers the whole chain.\n"
+                        + "A name starting workflow: is a chain of documents and one starting skill: is a single one. "
+                        + "When the request asks for a chain of documents, pick the workflow that covers the whole chain.\n"
                         + "Today is " + LocalDate.now() + ". Write dates as DD-MON-YYYY, for example 05-JAN-2027. Write numbers as digits.\n"
                         + "Copy values exactly as the person wrote them. Never invent, guess or complete a value: leave it out instead.",
                 "Request:\n" + text + "\nReply with ONLY JSON {\"task\":\"a known task name or none\","
@@ -428,7 +461,7 @@ public class AgentGui {
                         + "\"header\":{},\"lines\":[{}],\"other\":[\"each detail of the request that no value name covers\"]} "
                         + "using only that task's value names, without the header. and line. prefixes. \"other\" is empty when all is covered.", null, true));
         double seconds = Math.round((System.currentTimeMillis() - since) / 100.0) / 10.0;
-        String id = VisionAgent.str(r, "task");
+        String id = Ids.local(VisionAgent.str(r, "task"));
         JsonObject out;
         if (forms.containsKey(id)) {
             JsonObject form = forms.get(id);
@@ -456,7 +489,7 @@ public class AgentGui {
         JsonArray parts = form.getAsJsonArray("parts");
         for (int i = 0; i < parts.size(); i++) {
             JsonObject part = parts.get(i).getAsJsonObject(), skill = dictionary(VisionAgent.str(part, "skill"));
-            names.append("\nStep ").append(i + 1).append(": ").append(VisionAgent.str(skill, "about")).append(". Value names:\n");
+            names.append("\nStep ").append(i + 1).append(" (").append(Ids.qualify(VisionAgent.str(part, "skill"), false)).append("): ").append(VisionAgent.str(skill, "about")).append(". Value names:\n");
             for (String block : new String[] {"header", "line"})
                 for (var f : skill.getAsJsonObject(block).entrySet())
                     if (passes(part).stream().noneMatch(p -> VisionAgent.str(p, "to").equals(block + "." + f.getKey())))
@@ -599,7 +632,7 @@ public class AgentGui {
         if (!path.isEmpty()) opening.addProperty("path", path);
         steps.add(opening);
         goal.add("Open " + function);
-        extra(form, "before", steps);
+        extra(form, id, "before", steps);
         // A field that a step names as {name} is entered by that step, not with the others.
         JsonObject asked = form.getAsJsonObject("header").deepCopy();
         String written = String.valueOf(form.get("before")) + form.get("after");
@@ -613,7 +646,7 @@ public class AgentGui {
         for (int i = 0; i < lines.size(); i++)
             if (form.getAsJsonObject("line").size() > 0)
                 fill(form.getAsJsonObject("line"), lines.get(i).getAsJsonObject(), i + 1, steps, problems, goal);
-        extra(form, "after", steps);
+        extra(form, id, "after", steps);
         String record = VisionAgent.str(form, "record"), number = VisionAgent.str(form, "number");
         // A step marked "commit" creates the record itself (AutoCreate), so there is nothing left to save.
         boolean commits = false;
@@ -639,6 +672,7 @@ public class AgentGui {
         out.add("problems", problems);
         out.addProperty("goal", String.join("; ", goal));
         out.addProperty("skill", id);
+        if (form.has("pictures")) out.add("pictures", form.get("pictures"));
         out.addProperty("record", record);
         out.addProperty("number", number);
         return out;
@@ -678,7 +712,7 @@ public class AgentGui {
             JsonObject planned = plan(request);
             if (runs) planned.getAsJsonArray("problems").forEach(p -> problems.add(where + p.getAsString()));
             steps.add(step("op", "part", "name", "Step " + (i + 1) + ": " + VisionAgent.str(skill, "about")
-                    + (runs ? "" : " (not run in this mode)")));
+                    + (runs ? "" : " (not run in this mode)"), "skill", skillId));
             steps.addAll(planned.getAsJsonArray("steps"));
             // As the run does it: back to the Navigator before the next step.
             if (!app(skill).equals("web") && i < parts.size() - 1) steps.add(step("op", "key", "key", "F4"));
@@ -693,8 +727,47 @@ public class AgentGui {
     }
 
     /** Navigation a skill needs besides filling fields: steps listed under "before" or "after" in its dictionary. */
-    static void extra(JsonObject form, String when, JsonArray steps) {
-        if (form.has(when)) form.getAsJsonArray(when).forEach(steps::add);
+    static void extra(JsonObject form, String id, String when, JsonArray steps) {
+        if (!form.has(when)) return;
+        JsonArray written = form.getAsJsonArray(when);
+        for (int i = 0; i < written.size(); i++) {
+            JsonObject s = written.get(i).getAsJsonObject().deepCopy(), from = step("skill", id, "list", when);
+            from.addProperty("index", i);
+            s.add("from", from); // where it is written, for the plan's picture button
+            steps.add(s);
+        }
+    }
+
+    /** The plan's checkboxes: which automatic pictures a skill takes. All of them is the default and is not written. */
+    static synchronized JsonObject pictures(JsonObject in) throws Exception {
+        String id = VisionAgent.str(in, "form");
+        JsonObject form = ownFile(id).deepCopy();
+        List<String> chosen = Arrays.asList(VisionAgent.str(in, "kinds").split(","));
+        JsonArray kinds = new JsonArray();
+        Shots.KINDS.stream().filter(chosen::contains).forEach(kinds::add);
+        if (kinds.size() == Shots.KINDS.size()) form.remove("pictures");
+        else form.add("pictures", kinds);
+        write(Store.definition(id), id, form);
+        return new JsonObject();
+    }
+
+    /** The plan's picture button: writes "take a picture" into the skill after one of its steps, or takes it out. */
+    static synchronized JsonObject picture(JsonObject in) throws Exception {
+        String id = VisionAgent.str(in, "form"), list = VisionAgent.str(in, "list");
+        JsonObject form = ownFile(id).deepCopy();
+        if (!list.matches("before|after") || !form.has(list)) throw new IllegalArgumentException("That step is not in the skill any more.");
+        JsonArray written = form.getAsJsonArray(list), changed = new JsonArray();
+        int at = in.get("index").getAsInt();
+        boolean remove = VisionAgent.str(in, "remove").equals("true");
+        if (at < 0 || at >= written.size() || remove && !VisionAgent.str(written.get(at).getAsJsonObject(), "op").equals("picture"))
+            throw new IllegalArgumentException("The skill has changed. Look at the plan again.");
+        for (int i = 0; i < written.size(); i++) {
+            if (!remove || i != at) changed.add(written.get(i));
+            if (!remove && i == at) changed.add(step("op", "picture", "name", ""));
+        }
+        form.add(list, changed);
+        write(Store.definition(id), id, form);
+        return new JsonObject();
     }
 
     /** One set step per value, in the dictionary's order. A field of the current line takes no line number. */
@@ -744,20 +817,40 @@ public class AgentGui {
             throw new IllegalArgumentException("Approval is not allowed for this skill.");
         JsonObject planned = plan(in);
         if (!planned.getAsJsonArray("problems").isEmpty()) throw new IllegalArgumentException("Complete the values first.");
+        JsonObject asked = new JsonObject();
+        asked.addProperty("form", id);
+        asked.addProperty("about", VisionAgent.str(skill, "about"));
+        asked.addProperty("mode", mode);
+        asked.add("values", in.get("values").deepCopy());
+        synchronized (AgentGui.class) {
+            if (busy) throw new IllegalStateException("A run is already going.");
+            pending = asked;
+        }
+        try {
+            dispatch(id, skill, mode, planned, in);
+        } finally {
+            synchronized (AgentGui.class) {
+                pending = null;
+            }
+        }
+        return new JsonObject();
+    }
+
+    static void dispatch(String id, JsonObject skill, String mode, JsonObject planned, JsonObject in) throws Exception {
         if (skill.has("parts")) {
             Flow.start(id, skill, clean(skill, in.getAsJsonObject("values")), mode, VisionAgent.str(in, "session"), in,
                     in.has("resume") && in.get("resume").isJsonObject() ? in.getAsJsonObject("resume") : null);
-            return new JsonObject();
+            return;
         }
         override(in, planned);
         override(skill, planned);
         if (app(skill).equals("web")) {
             web(planned);
-            return new JsonObject();
+            return;
         }
         if (VisionAgent.str(in, "unattended").equals("true")) planned.addProperty("unattended", "true");
+        if (VisionAgent.str(in, "video").equals("true")) planned.addProperty("video", "true");
         launch(planned, mode, VisionAgent.str(in, "session"));
-        return new JsonObject();
     }
 
     /** The command that runs HybridAgent on a plan in this mode; the plan file is its last part. */
@@ -800,6 +893,7 @@ public class AgentGui {
             throw new IllegalStateException("That Forms window has been closed. Choose another.");
         List<String> command = command(mode);
         if (VisionAgent.str(planned, "unattended").equals("true")) command.add(command.size() - 1, "--unattended");
+        if (VisionAgent.str(planned, "video").equals("true")) command.add(command.size() - 1, "--video");
         Path file = Path.of(command.getLast());
         synchronized (AgentGui.class) {
             if (busy) throw new IllegalStateException("A run is already going.");
@@ -835,6 +929,7 @@ public class AgentGui {
         choices = null;
         runNumber++;
         run = first;
+        openPage();
         new Thread(() -> {
             try {
                 String opened = read(first);
@@ -851,6 +946,7 @@ public class AgentGui {
                 }
             } finally {
                 synchronized (AgentGui.class) {
+                    savePage();
                     busy = false;
                 }
                 synchronized (titles) {
@@ -911,7 +1007,7 @@ public class AgentGui {
         if (name.isBlank()) throw new IllegalArgumentException("No function name was given.");
         JsonObject form = ownFile(id);
         form.addProperty("function", name);
-        Files.writeString(Store.definition(id), pretty(form));
+        write(Store.definition(id), id, form);
         return new JsonObject();
     }
 
@@ -952,7 +1048,9 @@ public class AgentGui {
                         + "\nReply with ONLY JSON {\"about\":\"look up ...\",\"record\":\"what is looked up\",\"search\":\"the button that starts the search\","
                         + "\"fields\":[{\"label\":\"one of the labels\",\"key\":\"camelCase name\",\"value\":\"the value the request gives, else empty\"}]}. "
                         + "List the fields a person would search by for this request. \"about\" and \"record\" describe the task in general: "
-                        + "they never contain a value from the request.", null, true));
+                        + "they never contain a value from the request.", null,
+                Schema.object("about", Schema.text(), "record", Schema.text(), "search", Schema.oneOf(buttons.stream().distinct().toList()),
+                        "fields", Schema.list(Schema.object("label", Schema.oneOf(fields.keySet()), "key", Schema.text(), "value", Schema.text())))));
         String search = VisionAgent.str(r, "search");
         // "Go" belongs to the short search at the top of an OAF page; "Search" runs the form of fields below it.
         boolean quick = r.getAsJsonArray("fields").toString().contains("Quick Find");
@@ -1034,7 +1132,10 @@ public class AgentGui {
                         + "\nReply with ONLY JSON {\"about\":\"create a ...\",\"record\":\"what is created\",\"number\":\"label that holds its number\","
                         + "\"fields\":[{\"label\":\"one of the labels\",\"key\":\"camelCase name\",\"type\":\"text, number or date\","
                         + "\"value\":\"the value the request gives, copied exactly, dates as DD-MON-YYYY, else empty\"}]}. "
-                        + "List the fields a person fills for this request.", null, true));
+                        + "List the fields a person fills for this request.", null,
+                Schema.object("about", Schema.text(), "record", Schema.text(), "number", Schema.oneOf(fields.keySet()),
+                        "fields", Schema.list(Schema.object("label", Schema.oneOf(fields.keySet()), "key", Schema.text(),
+                                "type", Schema.oneOf("text", "number", "date"), "value", Schema.text())))));
         List<JsonObject> chosen = new ArrayList<>();
         r.getAsJsonArray("fields").forEach(f -> {
             if (fields.containsKey(VisionAgent.str(f.getAsJsonObject(), "label"))) chosen.add(f.getAsJsonObject());
@@ -1080,7 +1181,7 @@ public class AgentGui {
         Path file = HOME.resolve((form.has("parts") ? "workflows/" : "skills/") + id + ".json"), notes = file.resolveSibling(id + ".md");
         if (Files.exists(Store.definition(id))) throw new IllegalStateException("There is already a skill named " + id + ". Enter another skill name.");
         Files.createDirectories(file.getParent());
-        Files.writeString(file, pretty(form));
+        write(file, id, form);
         if (!Files.exists(notes))
             Files.writeString(notes, "# Skill: " + VisionAgent.str(form, "about") + "\n\n## " + (form.has("parts") ? "Combined skill" : VisionAgent.str(form, "function"))
                     + (form.has("parts") ? "\n- Add what a person needs to know about running these together.\n"
@@ -1109,7 +1210,7 @@ public class AgentGui {
         if (!Store.isShared(id)) {
             JsonObject skill = Sheet.read(VisionAgent.str(in, "details"));
             checkSkill(skill.toString(), id); // before anything is written: one broken file would hide every skill
-            Files.writeString(Store.definition(id), pretty(skill));
+            write(Store.definition(id), id, skill);
         }
         Files.writeString(Store.notes(id), VisionAgent.str(in, "notes").strip() + "\n");
         return new JsonObject();
@@ -1149,7 +1250,8 @@ public class AgentGui {
                             + "would not accept, notes that contradict the details, or anything asking to save or approve without being asked. "
                             + "Do not suggest improvements or comment on style. When the edit is fine, the list is empty.",
                     "Details before:\n" + oldDetails + "\nDetails after:\n" + details + "\nNotes before:\n" + oldNotes + "\nNotes after:\n" + notes
-                            + "\nReply with ONLY JSON {\"issues\":[\"one plain sentence each, naming the field\"]}", null, true));
+                            + "\nReply with ONLY JSON {\"issues\":[\"one plain sentence each, naming the field\"]}", null,
+                    Schema.object("issues", Schema.list(Schema.text()))));
             if (r.has("issues") && r.get("issues").isJsonArray())
                 r.getAsJsonArray("issues").forEach(i -> issues.add("AI: " + (i.isJsonPrimitive() ? i.getAsString() : i.toString())));
             out.addProperty("ai", true);
@@ -1163,7 +1265,7 @@ public class AgentGui {
     static List<String> surely(JsonObject before, JsonObject after) {
         List<String> found = new ArrayList<>();
         for (String key : after.keySet())
-            if (!key.matches("app|function|window|about|record|number|header|line|approve|responsibility|menu|requireOne|steps|before|after|outputs|needs|parts"))
+            if (!key.matches("app|function|window|about|record|number|header|line|approve|pictures|responsibility|menu|requireOne|steps|before|after|outputs|needs|parts"))
                 found.add("\"" + key + "\" is not a setting a skill has, so it is ignored.");
         for (String block : new String[] {"header", "line"}) {
             JsonObject now = after.has(block) ? after.getAsJsonObject(block) : new JsonObject();
@@ -1175,7 +1277,7 @@ public class AgentGui {
                 if (!now.has(key)) found.add("Field \"" + key + "\" was removed or renamed. Saved samples that give it will no longer enter it.");
         }
         boolean web = app(after).equals("web");
-        String ops = web ? "select|enter|choose|expect|open-result|report" : "open|set|clear|click|key|menu|read|wait|selectall|ask|save|approve|function|pick|responsibility";
+        String ops = web ? "select|enter|choose|expect|open-result|report" : "open|set|clear|click|key|menu|read|wait|selectall|ask|save|approve|function|pick|responsibility|picture";
         for (String list : new String[] {"steps", "before", "after"})
             if (after.has(list)) for (JsonElement s : after.getAsJsonArray(list))
                 if (!s.isJsonObject() || !VisionAgent.str(s.getAsJsonObject(), "op").matches(ops))
@@ -1246,7 +1348,7 @@ public class AgentGui {
         JsonObject form = ownFile(id);
         if (!block.matches("header|line")) throw new IllegalArgumentException("unknown block " + block);
         form.getAsJsonObject(block).remove(VisionAgent.str(in, "key"));
-        Files.writeString(Store.definition(id), pretty(form));
+        write(Store.definition(id), id, form);
         return new JsonObject();
     }
 
@@ -1255,12 +1357,71 @@ public class AgentGui {
         String id = VisionAgent.str(in, "form");
         JsonObject form = ownFile(id);
         form.addProperty("approve", VisionAgent.str(in, "allowed").equals("true"));
-        Files.writeString(Store.definition(id), pretty(form));
+        write(Store.definition(id), id, form);
         return new JsonObject();
     }
 
     static String pretty(JsonElement json) {
         return new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(json) + "\n";
+    }
+
+    // ---- the Run page of each run, saved so that it can be shown again ----
+
+    static final Path PAGES = Path.of(".ta-profile/vision-pages");
+
+    /** Called under AgentGui.class as a run starts. Runs that only open or read a form have no page to keep. */
+    static void openPage() {
+        page = pending;
+        pending = null;
+        if (page == null) return;
+        page.addProperty("id", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")));
+        savePage(); // so that a reload while it runs finds it too
+    }
+
+    /** Called under AgentGui.class. */
+    static void savePage() {
+        if (page == null) return;
+        JsonArray lines = new JsonArray();
+        log.forEach(lines::add);
+        page.add("lines", lines);
+        try {
+            Files.createDirectories(PAGES);
+            Files.writeString(PAGES.resolve(page.get("id").getAsString() + ".json"), page.toString());
+        } catch (IOException e) {
+            log.add("The run's page could not be saved: " + e.getMessage());
+        }
+    }
+
+    /** The saved pages, newest first, without their contents. */
+    static JsonObject pages() throws IOException {
+        List<Path> files = new ArrayList<>();
+        if (Files.isDirectory(PAGES))
+            try (var all = Files.newDirectoryStream(PAGES, "*.json")) {
+                all.forEach(files::add);
+            }
+        files.sort(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed());
+        JsonArray list = new JsonArray();
+        for (Path f : files.subList(0, Math.min(30, files.size()))) {
+            JsonObject saved = JsonParser.parseString(Files.readString(f)).getAsJsonObject();
+            String result = "did not finish";
+            for (JsonElement e : saved.getAsJsonArray("lines")) {
+                String line = e.getAsString();
+                if (line.equals("All steps done.") || line.equals("WORKFLOW complete.")) result = "completed";
+                else if (line.matches("(RUN FAILED|STOPPED|Stopped|Stopping|WORKFLOW stopped).*")) result = "stopped";
+            }
+            saved.addProperty("result", result);
+            saved.remove("lines");
+            saved.remove("values");
+            list.add(saved);
+        }
+        JsonObject out = new JsonObject();
+        out.add("pages", list);
+        return out;
+    }
+
+    static JsonObject savedPage(String id) throws IOException {
+        if (!id.matches("[0-9-]+")) throw new IllegalArgumentException("no such run");
+        return JsonParser.parseString(Files.readString(PAGES.resolve(id + ".json"))).getAsJsonObject();
     }
 
     // ---- past runs, read from their run.log ----
@@ -1277,10 +1438,159 @@ public class AgentGui {
             }
         }
         logs.sort(Comparator.comparing((Path p) -> p.getParent().getFileName().toString()).reversed());
+        // One entry for each run the person started: a workflow's steps each have their own log, and go together.
+        List<JsonObject> pages = savedPages();
+        Map<String, JsonObject> pageOf = new HashMap<>(); // by the id of a run it started
+        pages.forEach(page -> runIds(page).forEach(id -> pageOf.put(id, page)));
+        Set<JsonObject> listed = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<JsonObject> entries = new ArrayList<>();
+        for (Path p : logs) {
+            if (entries.size() == 30) break;
+            JsonObject page = pageOf.get(runId(p));
+            boolean workflow = page != null && (runIds(page).size() > 1
+                    || page.getAsJsonArray("lines").asList().stream().anyMatch(l -> l.getAsString().startsWith("FLOW ")));
+            if (workflow) {
+                if (!listed.add(page)) continue;
+                List<JsonObject> parts = new ArrayList<>();
+                for (Path step : logs.reversed()) if (pageOf.get(runId(step)) == page) parts.add(summary(step));
+                entries.add(together(page, parts));
+            } else {
+                JsonObject run = summary(p);
+                if (page != null) run.addProperty("page", VisionAgent.str(page, "id"));
+                entries.add(run);
+            }
+        }
+        // Saved pages with no step log to go with them: web runs, and runs stopped before a step began.
+        for (JsonObject page : pages)
+            if (runIds(page).isEmpty()) entries.add(pageOnly(page));
+        entries.sort(Comparator.comparing((JsonObject e) -> VisionAgent.str(e, "id")).reversed());
         JsonArray runs = new JsonArray();
-        for (Path p : logs.subList(0, Math.min(30, logs.size()))) runs.add(summary(p));
+        entries.stream().limit(30).forEach(runs::add);
         JsonObject out = new JsonObject();
         out.add("runs", runs);
+        return out;
+    }
+
+    /**
+     * The model's view of one history entry, asked for on the History page. It reads what the run's log says, not the
+     * pictures, and is kept in the run folder so that asking once is enough.
+     */
+    static JsonObject feedback(JsonObject in) throws Exception {
+        List<Path> logs = new ArrayList<>();
+        for (JsonElement e : in.getAsJsonArray("ids")) {
+            String id = e.getAsString();
+            if (!id.matches("[0-9-]+")) throw new IllegalArgumentException("no such run");
+            for (String root : new String[] {".ta-profile/vision-runs", "target/vision-agent"}) {
+                Path log = Path.of(root, "hybrid-" + id, "run.log");
+                if (Files.exists(log)) {
+                    logs.add(log);
+                    break;
+                }
+            }
+        }
+        // The end of what the Run page showed: all there is for a web run, or one that failed before its step log.
+        List<String> seen = !in.has("seen") ? List.of() : in.getAsJsonArray("seen").asList().stream().map(JsonElement::getAsString)
+                .filter(l -> !l.isBlank() && !l.matches("(SLF4J|WARNING:|[A-Z_]*FIELDS |WINDOW |FLOW |OUTCOME |FUNCTIONS |FAILURE |FORMS_PID |CHOICES ).*")).toList();
+        if (logs.isEmpty() && seen.isEmpty()) throw new IllegalArgumentException("This run has nothing to give feedback on.");
+        Path kept = logs.isEmpty() ? null : logs.getFirst().resolveSibling("feedback.json");
+        if (kept != null && !VisionAgent.str(in, "again").equals("true") && Files.exists(kept))
+            return JsonParser.parseString(Files.readString(kept)).getAsJsonObject();
+        synchronized (AgentGui.class) {
+            if (busy) throw new IllegalStateException("A run is going. Ask when it has ended, so that the model is not shared.");
+        }
+        StringBuilder said = new StringBuilder();
+        for (int i = 0; i < logs.size(); i++) {
+            JsonObject run = summary(logs.get(i));
+            for (String unused : new String[] {"shots", "video", "videoBytes", "file", "id"}) run.remove(unused);
+            said.append("\nRun ").append(i + 1).append(" of ").append(logs.size()).append(": ").append(run).append('\n');
+            Files.readAllLines(logs.get(i)).stream()
+                    .filter(l -> l.matches("\\s*(QUESTION|ANSWER|RUN FAILED|STOPPED|NOT ASKED|differs|not checked|\\[VISION).*"))
+                    .limit(30).forEach(l -> said.append(l).append('\n'));
+        }
+        if (!seen.isEmpty()) {
+            said.append("\nThe end of the activity log, which says how it ended:\n");
+            seen.subList(Math.max(0, seen.size() - 60), seen.size()).forEach(l -> said.append(l).append('\n'));
+        }
+        JsonObject s = Schema.text();
+        JsonObject out = VisionAgent.json(VisionAgent.chat(
+                "You review the record of an automated test run in Oracle Forms for the person who ran it. Times are in seconds; "
+                        + "\"waiting\" is the part spent waiting for Forms. Use only what the record says and never invent a cause. "
+                        + "A \"differs\" line means a picture of the field was read as other text: it can be the picture reading that is wrong, "
+                        + "so say the value needs checking, not that it was entered wrongly. Be brief and plain. Leave problems empty when there were none.",
+                said + "\nReply with ONLY JSON {\"verdict\":\"two sentences on how the run went\","
+                        + "\"problems\":[\"what failed, was not confirmed or was unusually slow\"],\"suggestions\":[\"at most three\"]}",
+                null, Schema.object("verdict", s, "problems", Schema.list(s), "suggestions", Schema.list(s))));
+        out.addProperty("model", VisionAgent.model);
+        if (kept != null) Files.writeString(kept, out.toString());
+        return out;
+    }
+
+    static String runId(Path log) {
+        return log.getParent().getFileName().toString().substring(7);
+    }
+
+    static List<JsonObject> savedPages() throws IOException {
+        List<JsonObject> pages = new ArrayList<>();
+        if (!Files.isDirectory(PAGES)) return pages;
+        try (var files = Files.newDirectoryStream(PAGES, "*.json")) {
+            for (Path f : files) {
+                JsonObject page = JsonParser.parseString(Files.readString(f)).getAsJsonObject();
+                if (page.has("lines")) pages.add(page);
+            }
+        }
+        return pages;
+    }
+
+    /** The step runs a saved page started. */
+    static List<String> runIds(JsonObject page) {
+        return page.getAsJsonArray("lines").asList().stream().map(JsonElement::getAsString)
+                .filter(l -> l.startsWith("RUN_ID ")).map(l -> l.substring(7)).toList();
+    }
+
+    /** A saved page as a history entry of its own: it has no step times, pictures or log file. */
+    static JsonObject pageOnly(JsonObject page) {
+        JsonObject out = new JsonObject();
+        String id = VisionAgent.str(page, "id");
+        out.addProperty("id", id);
+        out.addProperty("page", id);
+        out.addProperty("task", VisionAgent.str(page, "form"));
+        String result = "did not finish";
+        for (JsonElement e : page.getAsJsonArray("lines")) {
+            String line = e.getAsString();
+            if (line.equals("All steps done.") || line.equals("WORKFLOW complete.")) result = "completed";
+            else if (line.matches("(RUN FAILED|STOPPED|Stopped|Stopping|WORKFLOW stopped).*")) result = line;
+        }
+        out.addProperty("result", result);
+        out.addProperty("file", "");
+        for (String empty : new String[] {"steps", "numbers", "shots", "video"}) out.add(empty, new JsonArray());
+        return out;
+    }
+
+    /** A workflow as one run: its totals, what it created, and each step's run under it. */
+    static JsonObject together(JsonObject page, List<JsonObject> parts) {
+        JsonObject out = new JsonObject();
+        out.addProperty("id", VisionAgent.str(parts.getFirst(), "id"));
+        out.addProperty("page", VisionAgent.str(page, "id"));
+        out.addProperty("task", "Workflow " + VisionAgent.str(page, "form") + " | " + VisionAgent.str(page, "mode"));
+        // How the workflow ended, which may be after its last step's run did.
+        String result = "did not finish";
+        for (JsonElement e : page.getAsJsonArray("lines")) {
+            String line = e.getAsString();
+            if (line.equals("WORKFLOW complete.")) result = "completed";
+            else if (line.matches("(RUN FAILED|STOPPED|Stopped|Stopping|WORKFLOW stopped).*")) result = line;
+        }
+        out.addProperty("result", result);
+        for (String sum : new String[] {"total", "waiting", "reviews"})
+            out.addProperty(sum, parts.stream().filter(p -> p.has(sum)).mapToDouble(p -> p.get(sum).getAsDouble()).sum());
+        List<String> all = parts.stream().flatMap(p -> p.getAsJsonArray("numbers").asList().stream()).map(JsonElement::getAsString).distinct().toList();
+        JsonArray numbers = new JsonArray();
+        // "from requisition number 5" adds nothing when the step that made it says so too.
+        all.stream().filter(n -> !n.startsWith("from ")
+                || all.stream().noneMatch(o -> !o.startsWith("from ") && o.contains(" " + n.substring(n.lastIndexOf(' ') + 1)))).forEach(numbers::add);
+        out.add("numbers", numbers);
+        JsonArray steps = new JsonArray();
+        parts.forEach(steps::add);
+        out.add("parts", steps);
         return out;
     }
 
@@ -1291,10 +1601,10 @@ public class AgentGui {
 
     /** One screenshot of a run, named as in its log's SHOT line. No other file can be asked for. */
     static JsonObject shot(String file) throws IOException {
-        if (!file.matches("hybrid-[0-9-]+/s[0-9]+\\.png")) throw new IllegalArgumentException("no such screenshot");
+        if (!file.matches("hybrid-[0-9-]+/(s[0-9]+\\.png|video/[0-9]+\\.jpg)")) throw new IllegalArgumentException("no such screenshot");
         Path path = Path.of(".ta-profile/vision-runs").resolve(file);
         JsonObject out = new JsonObject();
-        out.addProperty("image", "data:image/png;base64," + Base64.getEncoder().encodeToString(Files.readAllBytes(path)));
+        out.addProperty("image", (file.endsWith(".jpg") ? "data:image/jpeg;base64," : "data:image/png;base64,") + Base64.getEncoder().encodeToString(Files.readAllBytes(path)));
         return out;
     }
 
@@ -1337,6 +1647,10 @@ public class AgentGui {
             } else if (line.startsWith("   waiting for Forms: ")) number(out, "waiting", line, "([\\d.]+) s");
         }
         out.add("steps", steps);
+        JsonArray video = new JsonArray();
+        for (var frame : Video.frames(log.resolveSibling("video"))) video.add(frame.getName());
+        out.add("video", video);
+        out.addProperty("videoBytes", Video.size(log.resolveSibling("video")));
         out.add("shots", shots);
         JsonArray created = new JsonArray();
         numbers.values().forEach(created::add);
