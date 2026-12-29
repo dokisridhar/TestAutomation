@@ -41,11 +41,21 @@ public class OpenForms {
 
     public static void main(String[] args) {
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
-        String responsibility = "Purchasing, Vision Operations (USA)", menu = "Requisitions > Requisitions";
+        String responsibility = "", menu = "";
+        try { // what was last chosen on the web page, when the command does not say
+            var saved = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(java.nio.file.Path.of(".ta-profile/vision-settings.json"))).getAsJsonObject();
+            responsibility = VisionAgent.str(saved, "responsibility");
+            menu = VisionAgent.str(saved, "menu");
+        } catch (java.io.IOException none) { // nothing was saved: the command has to say
+        }
         for (int i = 0; i + 1 < args.length; i += 2) {
             if (args[i].equals("--responsibility")) responsibility = args[i + 1];
             else if (args[i].equals("--menu")) menu = args[i + 1];
             else if (args[i].equals("--model")) VisionAgent.model = args[i + 1];
+        }
+        if (responsibility.isBlank() || menu.isBlank()) {
+            System.out.println("STOPPED: could not open Forms: give --responsibility and --menu");
+            System.exit(1);
         }
         configure();
         stopOnRequest();
@@ -58,12 +68,16 @@ public class OpenForms {
         }
     }
 
+    /** What the program that started this one sends, other than "stop": answers to questions. */
+    static final java.util.concurrent.BlockingQueue<String> answers = new java.util.concurrent.LinkedBlockingQueue<>();
+
     static void stopOnRequest() {
         Thread reader = new Thread(() -> new java.io.BufferedReader(new java.io.InputStreamReader(System.in)).lines().forEach(line -> {
             if (line.equals("stop")) {
                 System.out.println("Stopped by the user.");
                 System.exit(2);
             }
+            answers.offer(line);
         }));
         reader.setDaemon(true);
         reader.start();
@@ -86,7 +100,8 @@ public class OpenForms {
      * takes the first link of the name in the page, which can be a hidden one in another folder.
      */
     static void clickMenu(String responsibility, String menu) {
-        List<String> names = Arrays.stream(menu.split(">")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        responsibility = linkName(DriverManager.getPage().locator("a"), responsibility, "responsibility");
+        List<String> names = new ArrayList<>(Arrays.stream(menu.split(Names.LEVELS)).map(String::trim).filter(s -> !s.isEmpty()).toList());
         if (names.isEmpty()) throw new IllegalArgumentException("the menu path is empty");
         Locator top = shown(DriverManager.getPage().locator("xpath=//a[normalize-space(.)=" + OafLoginPage.xpathLiteral(responsibility) + "]"));
         // The responsibility link is a toggle: signing in can have closed a menu that was already open.
@@ -94,7 +109,12 @@ public class OpenForms {
         Locator at = top;
         for (int i = 0; i < names.size(); i++) {
             Locator link = below(at, names.get(i));
-            if (!appears(link, 15))
+            if (!appears(link, 5)) {
+                String real = linkName(at.locator("xpath=following::a"), names.get(i), "menu link");
+                names.set(i, real);
+                link = below(at, real);
+            }
+            if (!appears(link, 10))
                 throw new IllegalStateException("no visible menu link '" + names.get(i) + "' in '" + menu + "'. If it is inside "
                         + "a closed folder, put the folder in the menu path: Folder > " + names.get(i));
             // A folder that is already open is not clicked, as that would close it.
@@ -104,6 +124,21 @@ public class OpenForms {
             }
             at = link;
         }
+    }
+
+    /**
+     * The text of the shown link that is meant: the name itself, or the only one a typo away. Otherwise the name is
+     * kept, the closest are printed, and the click that follows fails as it would have.
+     */
+    static String linkName(Locator links, String wanted, String what) {
+        if (appears(shown(DriverManager.getPage().locator("xpath=//a[normalize-space(.)=" + OafLoginPage.xpathLiteral(wanted) + "]")), 3))
+            return wanted;
+        List<String> offered = links.filter(new Locator.FilterOptions().setVisible(true)).allInnerTexts().stream()
+                .map(String::trim).filter(s -> !s.isEmpty()).toList();
+        var found = Names.match(wanted, offered);
+        if (found.isPresent()) System.out.println("Corrected " + what + " \"" + wanted + "\" to \"" + found.get() + "\"");
+        else System.out.println("No " + what + " called \"" + wanted + "\". The closest: " + String.join("; ", Names.closest(wanted, offered, 5)));
+        return found.orElse(wanted);
     }
 
     static Locator shown(Locator links) {
@@ -136,6 +171,7 @@ public class OpenForms {
         web.login(user, password);
         if (!web.isHomePageDisplayed())
             throw new IllegalStateException("the Home Page did not appear" + web.loginErrorMessage().map(m -> ": " + m).orElse(""));
+        responsibility = linkName(DriverManager.getPage().locator("a"), responsibility, "responsibility");
         System.out.println("Signed in. Responsibility: " + responsibility);
         web.selectResponsibility(responsibility);
         return web;

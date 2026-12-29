@@ -120,25 +120,35 @@ public class WebTask {
                 System.out.println("PAGE_FIELDS " + DriverManager.getPage().evaluate(LOOK));
                 System.exit(0);
             }
+            boolean unattended = text(plan, "unattended").equals("true");
             int n = 0;
             for (JsonElement e : steps) {
                 JsonObject step = e.getAsJsonObject();
                 long since = System.currentTimeMillis();
                 String who = "[AGENT] ";
-                try {
+                for (boolean skipped = false; !skipped; ) {
                     try {
-                        perform(step);
+                        try {
+                            perform(step);
+                        } catch (Exception x) {
+                            JsonObject other = instead(step, x);
+                            if (other == null) throw x;
+                            who = "[AGENT + VISION] ";
+                            step = other;
+                            perform(step);
+                        }
+                        break;
                     } catch (Exception x) {
-                        JsonObject other = instead(step, x);
-                        if (other == null) throw x;
-                        who = "[AGENT + VISION] ";
-                        step = other;
-                        perform(step);
+                        JsonObject next = unattended ? null : asked(step, x);
+                        if (next == null) {
+                            System.out.println(who + ++n + ". " + describe(step) + "   FAILED: " + first(x));
+                            report(); // what the page showed instead
+                            throw x;
+                        }
+                        skipped = next.size() == 0;
+                        if (!skipped) step = next;
+                        who = "[PERSON CHOSE] ";
                     }
-                } catch (Exception x) {
-                    System.out.println(who + ++n + ". " + describe(step) + "   FAILED: " + first(x));
-                    report(); // what the page showed instead
-                    throw x;
                 }
                 System.out.println(who + ++n + ". " + describe(step) + "   ok, %.1f s".formatted((System.currentTimeMillis() - since) / 1000.0));
             }
@@ -150,6 +160,32 @@ public class WebTask {
             System.out.println("STOPPED: " + first(e));
             System.exit(1);
         }
+    }
+
+    /**
+     * The person says what to do about a step that failed: the step to try (with the name the page uses, when one was
+     * typed), an empty one to carry on without it, or null to stop. A web task changes nothing, so trying again is safe.
+     */
+    static JsonObject asked(JsonObject step, Exception problem) throws InterruptedException {
+        List<String> labels = List.of("Try again", "Carry on without it", "Stop the run");
+        String key = switch (text(step, "op")) {
+            case "select", "expect" -> "target";
+            case "enter", "choose" -> "field";
+            case "open-result" -> "value";
+            default -> "";
+        };
+        System.out.println("CHOICES " + new Gson().toJson(labels));
+        System.out.println("QUESTION: " + describe(step) + " did not work.\n" + first(problem) + "\n"
+                + (key.isEmpty() ? "Put the page right, then choose." : "Type the name the page uses instead, or choose.")
+                + "\n  1. " + String.join("\n  ", labels));
+        OpenForms.answers.clear();
+        String typed = OpenForms.answers.take().strip();
+        System.out.println("ANSWER: " + typed);
+        if (typed.equals("3")) return null;
+        if (typed.equals("2")) return new JsonObject();
+        JsonObject next = step.deepCopy();
+        if (!key.isEmpty() && !typed.isEmpty() && !typed.equals("1")) next.addProperty(key, typed);
+        return next;
     }
 
     /** The values the skill says matter, taken from what the page shows: "label: value" or a table column. */

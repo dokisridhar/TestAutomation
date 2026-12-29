@@ -20,6 +20,12 @@ final class Store {
         return Files.exists(flow) ? flow : HOME.resolve("skills/" + id + ".json");
     }
 
+    /** The skill a written task names on a "Skill: name" line; empty when it names none. */
+    static String named(String task) {
+        var line = java.util.regex.Pattern.compile("(?im)^\\s*skill\\s*:\\s*([a-z0-9-]+)\\s*$").matcher(task);
+        return line.find() ? line.group(1).toLowerCase() : "";
+    }
+
     static Path notes(String id) {
         return isShared(id) ? HOME.resolve("shared/" + id + ".md") : definition(id).resolveSibling(id + ".md");
     }

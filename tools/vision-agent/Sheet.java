@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  *
  * Fields
  * - description: "Description"
- * - line item: "Item", required, also "part", "product"
+ * - line item: "Item", required, on tab "Line Items", also "part", "product"
  *
  * Steps
  * 1. fill the fields
@@ -30,6 +30,11 @@ import java.util.regex.Pattern;
  */
 final class Sheet {
     static final String FILL = "fill the fields";
+    /** What a page field may also say, and the words a sheet says it with. */
+    static final Map<String, String> PAGE = new LinkedHashMap<>(Map.of("then", "then", "expand", "expand",
+            "cursor", "cursor in", "cursorTab", "cursor tab", "rowBy", "row by",
+            "answer", "answer", "done", "done when"));
+
     static final String QUOTED = "\"([^\"]*)\"";
 
     /** The "Name: value" lines, in the order they are written: the sheet's name and the setting it is. */
@@ -79,6 +84,8 @@ final class Sheet {
                 if (f.has("label") && !text(f, "title").equals(text(f, "label"))) out.append(", shown as \"").append(text(f, "title")).append('"');
                 if (text(f, "required").equals("true")) out.append(", required");
                 if (f.has("type")) out.append(", ").append(text(f, "type"));
+                if (f.has("tab")) out.append(", on tab \"").append(text(f, "tab")).append('"');
+                for (var p : PAGE.entrySet()) if (f.has(p.getKey())) out.append(", ").append(p.getValue()).append(" \"").append(text(f, p.getKey())).append('"');
                 if (text(f, "current").equals("true")) out.append(", on the current line");
                 if (f.has("aliases") && !f.getAsJsonArray("aliases").isEmpty()) {
                     List<String> also = new ArrayList<>();
@@ -200,10 +207,22 @@ final class Sheet {
                         f.addProperty("title", shown.group(1));
                         rest = shown.replaceFirst("");
                     }
+                    Matcher tab = Pattern.compile(",\\s*on tab " + QUOTED).matcher(rest);
+                    if (tab.find()) {
+                        f.addProperty("tab", tab.group(1));
+                        rest = tab.replaceFirst("");
+                    }
+                    for (var p : PAGE.entrySet()) {
+                        Matcher of = Pattern.compile(",\\s*" + p.getValue() + "\\s+" + QUOTED).matcher(rest);
+                        if (of.find()) {
+                            f.addProperty(p.getKey(), of.group(1));
+                            rest = of.replaceFirst("");
+                        }
+                    }
                     for (String word : rest.split(",")) switch (word.strip().toLowerCase()) {
                         case "" -> {}
                         case "required" -> f.addProperty("required", true);
-                        case "number", "date", "text" -> f.addProperty("type", word.strip().toLowerCase());
+                        case "number", "date", "text", "page", "button" -> f.addProperty("type", word.strip().toLowerCase());
                         case "on the current line" -> f.addProperty("current", true);
                         default -> throw wrong(sheet, line, "\"" + word.strip() + "\" is not something a field can say");
                     }

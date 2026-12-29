@@ -73,6 +73,8 @@ class Shots {
             check(pending);
         } catch (Exception e) {
             HybridAgent.ui.log("[VISION SUMMARY] could not run: " + e.getMessage());
+            HybridAgent.reviewAt = "after the last step";
+            HybridAgent.reviewed("warn", "Entered values", System.currentTimeMillis(), "could not run: " + e.getMessage());
         }
         pending.clear();
     }
@@ -162,6 +164,9 @@ class Shots {
             BufferedImage sheet = sheet(some.stream().map(fields::get).toList(), 1);
             keep(sheet, "fields", "sheet of entered fields for the vision check");
             HybridAgent.modelReviews++;
+            HybridAgent.reviewAt = "after the last step";
+            long since = System.currentTimeMillis();
+            int wrong = differs.size(), missed = unread.size(), agreed = same;
             JsonObject r = VisionAgent.json(VisionAgent.chat("You read text from pictures of Oracle Forms fields exactly. Do not guess.",
                     "The image shows " + some.size() + " numbered fields, one per row. Reply with ONLY JSON "
                             + "{\"seen\":[{\"n\":row number,\"text\":\"what the field shows, or empty when unreadable\"}]}.", sheet,
@@ -179,6 +184,11 @@ class Shots {
                         || !whole.contains(fields.get(some.get(i))) && HybridAgent.cutOff(value, text)) same++;
                 else differs.add(name(some.get(i)) + ": entered " + value + ", screen reads " + text);
             }
+            List<String> notes = new ArrayList<>(differs.subList(wrong, differs.size()));
+            unread.subList(missed, unread.size()).forEach(u -> notes.add(u + ": could not be read"));
+            HybridAgent.reviewed(notes.isEmpty() ? "ok" : "warn", "Entered values", since,
+                    (same - agreed) + " of " + some.size() + " read on screen as entered" + (notes.isEmpty() ? ""
+                            : "; " + String.join("; ", notes)));
         }
         HybridAgent.ui.log("[VISION SUMMARY] %d of %d entered values read on screen as entered".formatted(same, entered.size()));
         differs.forEach(d -> HybridAgent.ui.log("   differs: " + d));

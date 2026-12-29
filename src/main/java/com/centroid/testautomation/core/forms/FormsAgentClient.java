@@ -241,6 +241,28 @@ public final class FormsAgentClient {
         return act("TYPE " + clean(window) + "\t" + clean(label) + "\t" + index + "\t" + text);
     }
 
+    /** Clicks the tab of this name (agent version 12); an empty window matches any. No OS mouse is used. */
+    public synchronized ActResult tab(String window, String name) {
+        return act("TAB " + clean(window) + "\t" + clean(name));
+    }
+
+    /**
+     * The tab pages now showing, one {@code TABPAGE, window, name, selected, y} line each, tab separated. Empty when the
+     * agent is off, older than version 12, or the form has no tabs.
+     */
+    public synchronized List<String> tabs() {
+        try {
+            Optional<Connection> conn = isEnabled() ? connect() : Optional.empty();
+            if (conn.isEmpty()) {
+                return List.of();
+            }
+            return request(conn.get(), "TABS").stream().filter(l -> l.startsWith("TABPAGE\t")).toList();
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Forms agent tabs failed", e);
+            return List.of();
+        }
+    }
+
     /** Triggers a menu entry by name, such as {@code File > Switch Responsibility}; no mouse is used. */
     public synchronized ActResult menu(String path) {
         return act("MENU " + clean(path));

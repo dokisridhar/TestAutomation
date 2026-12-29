@@ -28,7 +28,7 @@ public class VisionAgent {
     static boolean unattended; // nobody is there to answer: a question ends the run
     static Progress progress;
     static final Map<String, Long> spent = new LinkedHashMap<>(); // milliseconds by activity, for the summary
-    static String result = "", number = ""; // outcome of the approval and the requisition it is about
+    static String result = "", number = ""; // outcome of the approval and the record it is about
     static final HttpClient http = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
@@ -44,7 +44,9 @@ public class VisionAgent {
             }
         }
         if (pid == null || task == null) throw new IllegalArgumentException("usage: --pid <forms pid> [--width n] [--dry-run] <task file>");
-        String goal = Files.readString(task), skills = Files.readString(Store.notes("forms")) + "\n" + Files.readString(Store.notes("requisitions"));
+        String goal = Files.readString(task), skills = Files.readString(Store.notes("forms"));
+        String named = Store.named(goal);
+        if (!named.isEmpty() && Files.exists(Store.notes(named))) skills += "\n" + Files.readString(Store.notes(named));
         out = Path.of("target/vision-agent", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
         Files.createDirectories(out);
         robot = new Robot();
@@ -210,7 +212,7 @@ public class VisionAgent {
                 ui.log("   refused: the cursor is already there");
                 continue;
             }
-            // Next Block from a line leaves the lines: in Requisitions it opens Distributions.
+            // Next Block from a line leaves the lines.
             if (action.equals("key") && key.replace(" ", "").equalsIgnoreCase("Shift+PageDown") && str(cursor, "area").equalsIgnoreCase("lines")) {
                 history.add("REFUSED: " + did + ". The cursor is already in the lines; " + where(cursor) + ". Click the field you need, or Tab along this row.");
                 ui.log("   refused: the cursor is already in the lines");
@@ -319,7 +321,7 @@ public class VisionAgent {
             + "straight above that field; otherwise use the label to its left. If you see no cursor and no highlight, the field is unknown; do not guess. "
             + "Then look for popup windows, dialogs, list of values windows, and error or FRM-/APP- messages, including the status bar at the bottom. "
             + "A save worked if the status bar says Transaction complete or the record number is now filled. "
-            + "A requisition stays Incomplete until it is approved; that is not an error.";
+            + "A record stays Incomplete until it is approved; that is not an error.";
     static final String LOOK_USER = "Reply ONLY JSON {\"window\":\"title of the active window\",\"area\":\"header|lines|below lines|dialog|menu|unknown\","
             + "\"field\":\"label or column heading of the field with the cursor, or unknown\",\"value\":\"its text, empty if blank\",\"ok\":true|false,"
             + "\"popup\":\"title or empty\",\"error\":\"message or empty\",\"observed\":\"one sentence\"}. "
@@ -351,20 +353,20 @@ public class VisionAgent {
                 + "', holding '" + str(c, "value") + "'";
     }
 
-    /** A requisition that was approved leaves a blank form behind; otherwise it stays on screen with its status. */
+    /** An approved record may leave a blank form behind; otherwise it stays on screen with its status. */
     static String outcome(int n) throws Exception {
         JsonObject f = json(chat("Read values from the screenshot exactly. Do not guess.", OUTCOME_USER, shot(n), Schema.object(
-                "number", Schema.text(), "description", Schema.text(), "status", Schema.text(), "dialog", Schema.text(), "message", Schema.text())));
+                "number", Schema.text(), "status", Schema.text(), "dialog", Schema.text(), "message", Schema.text())));
         String dialog = str(f, "dialog"), status = str(f, "status"), message = str(f, "message");
-        boolean cleared = dialog.isEmpty() && str(f, "number").isEmpty() && str(f, "description").isEmpty() && status.equalsIgnoreCase("Incomplete");
-        String which = "Requisition " + (number.isEmpty() ? str(f, "number") : number);
-        if (cleared) return which + ": APPROVED (the form cleared to a blank requisition)";
+        boolean cleared = dialog.isEmpty() && str(f, "number").isEmpty() && status.equalsIgnoreCase("Incomplete");
+        String which = "Record " + (number.isEmpty() ? str(f, "number") : number);
+        if (cleared) return which + ": APPROVED (the form cleared to a blank one)";
         return which + ": NOT APPROVED, status '" + status + "'" + (dialog.isEmpty() ? "" : ", open window '" + dialog + "'")
                 + (message.isEmpty() ? "" : ", message: " + message);
     }
 
     static final String OUTCOME_USER = "Reply ONLY JSON {\"number\":\"text in the Number field of the header, empty if blank\","
-            + "\"description\":\"text in the header Description field, empty if blank\",\"status\":\"text in the Status field\","
+            + "\"status\":\"text in the Status field\","
             + "\"dialog\":\"title of an open popup or dialog window, or empty\",\"message\":\"error message, FRM- or APP- text, or empty\"}.";
 
     static boolean headerField(JsonObject action, String target) {

@@ -28,6 +28,10 @@ Do not raise or enforce anything else: style, conventions, process, naming, docu
 
 From now on, make changes only inside the `tools/vision-agent/` folder. The rest of the repository, including the Cucumber and framework code under `src/` and `pom.xml`, works and must not be edited. Reading and running that code is fine. If something cannot be done without changing it, stop and say so instead of editing it. Edit a file outside the folder only when asked to by name.
 
+## Standing rule: logic is generic
+
+Write only generic logic. No code is specific to one page, form, button, field, responsibility or business object. What differs between them belongs in data (skills, notes, settings), not in code. When you find specific code, make it generic. Code outside `tools/vision-agent` is still changed only when asked (see above): report it there instead.
+
 ## Standing rule: recording, step phrases and playback stay in sync
 
 Every feature that works through the Forms agent must be done on all of these in the same change:
@@ -37,6 +41,20 @@ Every feature that works through the Forms agent must be done on all of these in
 3. **Playback.** Both the feature run (step definition) and the step-by-step replay (`PrefixReplayer`) do it; `Rerecord.describe` names it.
 4. **Sample.** An entry in `SAMPLES` in `src/main/resources/ui/index.html` for every phrase (self-test and diagnostic steps excepted).
 5. **Tests.** Recorded events to step text, and every phrase has a sample (`StepSyncTest`).
+
+## Standing rule: every navigation jump has a Back button
+
+Whenever a button, link or the program moves the person to another screen, that screen shows a Back button to the previous one. This applies to any page, including ones added later.
+
+## Standing rule: GUI changes fit the page height
+
+Review every GUI change so that it does not exceed the page height. If it does, adjust the layout professionally (for example, long content scrolls inside its own panel, or is made more compact), so that no one has to scroll the page to reach a control.
+
+Any navigation (Back, Next and the like) placed below the content is also available above it.
+
+## Standing rule: every button shows it is working
+
+A button that starts work shows it at once (spinner, and words saying what is being done when it takes more than a moment) and takes no second click until the work ends, including work that goes on in the background after the request returns. This applies to every page and to buttons added later. In `tools/vision-agent/gui.html` it is automatic when the `onclick` handler returns its promise, and `JOBS` lists the requests that start background work.
 
 ## Standing rule: show progress
 

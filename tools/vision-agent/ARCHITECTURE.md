@@ -43,6 +43,9 @@ java -cp target/lib/gson-2.15.0.jar tools/vision-agent/VisionAgent.java \
 The captured area starts at x=0, y=28 and is 876 high. The Forms window must be there. The progress window opens
 to its right. Do not use the mouse or keyboard during a run.
 
+A written task names the skill to use on a `Skill: <name>` line; no skill is assumed. `OpenForms.java` without
+`--responsibility` or `--menu` takes what was last chosen on the web page, and stops if there is none.
+
 **A run of the requisition task creates a real requisition and submits it for approval.**
 
 ## Flow
@@ -124,11 +127,21 @@ These are enforced in Java, not left to the model.
 Both compare every 4th pixel in each direction; fewer than 20 changed samples counts as unchanged. A screen that
 is still while Forms is working can be mistaken for finished.
 
+### Rules for `HybridAgent`
+
+- **After a value is entered** (`defaulted`): Forms can start defaulting late, so it waits until the snapshot has not
+  changed, with no wait cursor, for `vision.defaulting.quiet.millis` (1500; 30 s at most).
+- **Window identity** (`follow`): a window whose agent id (`WINDOWS` command) is known is the same window. Without
+  that, names decide: Forms adds text before or after a title as a record fills or is queried. A new
+  title that keeps the name (the part before " - ") of a known window that is gone is that window. Names listed under
+  "Windows of this form" in a skill's notes are accepted too; a person adds one when the agent is unsure.
+- **When Forms objects** (`objected`): the model reviews and corrects first, unattended too.
+
 ### Busy cursor (under investigation)
 
 Forms changes the mouse cursor while busy, which would be a better signal than the screen. Robot screenshots do
 not include the pointer, so it has to be read inside the Forms JVM. The Forms agent has a read-only `CURSOR` command
-for this (`FormsAgentClient.cursors()`). `VisionAgent` does **not** use it yet. To test it, run the probe and save a
+for this (`FormsAgentClient.cursors()`). `HybridAgent` uses it (below); `VisionAgent` does **not** yet. To test it, run the probe and save a
 record while it watches:
 
 ```sh
@@ -342,6 +355,41 @@ until the reply limit. A reply cut off at the limit is refused. This model ignor
 
 `SelfTest.java` checks the rules that need no model. `Eval.java` sends `samples.json` and `eval/cases.json` to the
 model and reports what it got right. Neither touches EBS. Both state their command at the top of the file.
+
+## A Forms button that opens a web page
+
+`WebHandoff.java` knows no particular page. A skill field with `"type": "page"` describes one, and a new page needs only
+such an entry:
+
+| Key | Meaning |
+|---|---|
+| `label` | The Forms button that opens the page |
+| `then` | What is always done after the value, for example `click Finish` |
+| `expand` | A link that unfolds the page, when it has one |
+| `cursor`, `cursorTab` | Where the cursor goes first (default: the line's first field) |
+| `rowBy` | For a record already open: the column that finds the line |
+
+The value says what to do there: `CM54321` (tick that row), `CM13139 x2`, `-CM41020`, `Label=value`, `click Next`, or
+`defaults`. On a line field it runs after all lines are entered, from the bottom up. A skill whose **header** has a page
+field (`configure-order-line`) works on the record already open.
+
+The run attaches to the Chrome on port 9333, waits for the page, and does the value and then `then`. No button is
+special: after any click a Yes/No question is answered **No** and an Error box is read, and the person is asked what else
+to do before it is clicked again. A missing option, box or button asks too. When the actions end with the page still open
+and nothing says it is done, the person says what next. Unattended runs fail at each of these. Back in Forms it waits out
+the "please wait" box and looks for each ticked name in the cursor's column. It does not run with `--no-save`, and is not
+retried after a failure; the page is left open.
+
+Handled controls: table rows with a checkbox or radio button, labelled boxes and lists, buttons and links. A page built
+of other controls (pop-up value lists, drag and drop) needs that control added to `WebHandoff.java`, once for all pages.
+
+On OAF pages the outcome is read the way the framework reads it (`PageMessage`, `PageSettle`): a Confirmation box, a
+closed tab, or the last button being gone ends the step. A Yes/No question is answered No unless the field says
+`"answer": "Yes"`. Search (LOV) popups and table cells labelled only by a column heading are not handled.
+
+**A button pressed after saving** (for example Book Order) is a header field of type `button`: `label` is the Forms
+button, `done` is what a message or the Status field shows once it has worked. It runs only when the request asks,
+never with `--no-save`, and is never pressed twice.
 
 ## Namespaces
 

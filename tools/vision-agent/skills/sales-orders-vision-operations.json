@@ -1,0 +1,55 @@
+{
+  "@context": "../context.jsonld",
+  "@id": "skill:sales-orders-vision-operations",
+  "@type": "Skill",
+  "about": "create a sales order",
+  "responsibility": "Order Management Super User, Vision Operations (USA)",
+  "menu": "Orders, Returns>Sales Orders",
+  "function": "Sales Orders",
+  "record": "sales order",
+  "number": "Order Number",
+  "header": {
+    "customer": {
+      "title": "Customer",
+      "label": "Customer",
+      "tab": "Order Information > Main",
+      "aliases": []
+    },
+    "book": {
+      "title": "Book the order",
+      "label": "Book Order",
+      "type": "button",
+      "done": "Booked",
+      "aliases": ["book it", "book the order", "booking"]
+    }
+  },
+  "line": {
+    "orderedItem": {
+      "title": "Ordered Item",
+      "label": "Ordered Item",
+      "tab": "Line Items > Main",
+      "aliases": []
+    },
+    "qty": {
+      "title": "Qty",
+      "label": "Qty",
+      "tab": "Line Items > Main",
+      "type": "number",
+      "aliases": []
+    },
+    "warehouse": {
+      "title": "Warehouse",
+      "label": "Warehouse",
+      "tab": "Line Items > Shipping",
+      "aliases": []
+    },
+    "configuration": {
+      "title": "Configuration options",
+      "label": "Configurator",
+      "type": "page",
+      "then": "click Finish",
+      "expand": "Expand All",
+      "aliases": ["configure with", "options", "configuration"]
+    }
+  }
+}

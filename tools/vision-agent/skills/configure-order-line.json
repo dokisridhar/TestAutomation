@@ -1,0 +1,31 @@
+{
+  "@context": "../context.jsonld",
+  "@id": "skill:configure-order-line",
+  "@type": "Skill",
+  "about": "configure a model item on a line of the sales order that is already open, naming the line number",
+  "responsibility": "Order Management Super User, Vision Operations (USA)",
+  "menu": "Orders, Returns>Sales Orders",
+  "function": "Sales Orders",
+  "record": "sales order",
+  "number": "Order Number",
+  "header": {
+    "lineNumber": {
+      "title": "Line number",
+      "label": "Line",
+      "required": true,
+      "aliases": ["line"]
+    },
+    "configuration": {
+      "title": "Configuration options",
+      "label": "Configurator",
+      "cursor": "Ordered Item",
+      "cursorTab": "Line Items > Main",
+      "rowBy": "Line",
+      "type": "page",
+      "then": "click Finish",
+      "expand": "Expand All",
+      "aliases": ["configure with", "options", "configuration"]
+    }
+  },
+  "line": {}
+}

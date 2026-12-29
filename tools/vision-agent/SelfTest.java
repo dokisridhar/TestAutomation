@@ -1,3 +1,4 @@
+import com.centroid.testautomation.core.forms.FormsSnapshot;
 import com.google.gson.*;
 import java.nio.file.*;
 import java.util.*;
@@ -25,8 +26,77 @@ public class SelfTest {
         fixes();
         namespaces();
         sheets();
+        expected();
+        names();
+        titles();
+        forms();
+        webPages();
         System.out.println(failed == 0 ? "All " + checks + " checks passed." : failed + " of " + checks + " checks failed.");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    static void webPages() throws Exception {
+        check("what to do on a page is read in order", WebHandoff.actions("CM54321, CM13139 x2, -CM41020, Ship Date=05-JAN-2027, click Next")
+                .equals(List.of(new WebHandoff.Action("tick", "CM54321", ""), new WebHandoff.Action("tick", "CM13139", "2"),
+                        new WebHandoff.Action("untick", "CM41020", ""), new WebHandoff.Action("enter", "Ship Date", "05-JAN-2027"),
+                        new WebHandoff.Action("press", "Next", ""))));
+        // Indents as the Configurator page draws them: classes at 141, their rows at 172, rows of the model at 148.
+        JsonArray tree = JsonParser.parseString(("[{'name':'OC1','description':'RAM Option Class','indent':141},{'name':'CM1','description':'RAM','indent':172},"
+                + "{'name':'CM2','description':'Sound Card','indent':148},{'name':'CN1','description':'Printer','indent':141},"
+                + "{'name':'OC2','description':'Printer Class','indent':165},{'name':'CM3','description':'Laser','indent':196},"
+                + "{'name':'CM2','description':'Cord','indent':172}]").replace('\'', '"')).getAsJsonArray();
+        check("a row of the model is not under the class above it", WebHandoff.under(tree, 0).equals(List.of(1)));
+        check("a class inside a class stays inside", WebHandoff.under(tree, 3).equals(List.of(4, 5, 6)));
+        check("a mistyped code is offered the one meant first", WebHandoff.near(JsonParser.parseString(
+                "[{\"name\":\"CM38060\",\"description\":\"CPU\"},{\"name\":\"SB86662\",\"description\":\"Desktop Case\"}]")
+                .getAsJsonArray(), "SBB6662").getFirst().equals("SB86662 (Desktop Case)"));
+        check("a name listed twice is told apart by its parent", WebHandoff.matching(tree, "CN1 > CM2").equals(List.of(6)));
+        check("the skill's click follows the value, once", WebHandoff.plan("CM1", "click Finish").size() == 2
+                && WebHandoff.plan("CM1, click Finish", "click Finish").size() == 2
+                && WebHandoff.plan("CM1", "").size() == 1);
+        check("defaults does nothing on the page", WebHandoff.actions("defaults").isEmpty());
+        check("the note while Forms works is not an error", WebHandoff.processing("Configurator Processing. Please wait..."));
+        JsonObject planned = AgentGui.plan(json("{'form':'sales-orders-vision-operations','mode':'save','values':{'header':{'customer':'x'},"
+                + "'lines':[{'orderedItem':'A','configuration':'C1'},{'orderedItem':'B'},{'orderedItem':'C','configuration':'defaults'}]}}"));
+        List<JsonObject> steps = planned.getAsJsonArray("steps").asList().stream().map(JsonElement::getAsJsonObject).toList();
+        List<String> ops = steps.stream().map(s -> s.get("op").getAsString()).toList();
+        check("lines are done from the bottom up", steps.stream().filter(s -> s.get("op").getAsString().equals("webpage"))
+                .map(HybridAgent::line).toList().equals(List.of(3, 1)));
+        check("after every line is entered and before the save",
+                ops.indexOf("webpage") > ops.lastIndexOf("set") && ops.lastIndexOf("webpage") < ops.indexOf("save"));
+        check("the value is not typed into Forms", steps.stream().noneMatch(s -> s.get("op").getAsString().equals("set")
+                && s.get("field").getAsString().equals("Configurator")));
+        JsonObject one = AgentGui.plan(json("{'form':'configure-order-line','mode':'save','values':{'header':{'lineNumber':'3.1','configuration':'C1'}}}"));
+        List<JsonObject> open = one.getAsJsonArray("steps").asList().stream().map(JsonElement::getAsJsonObject).toList();
+        check("an open record's line opens and types nothing", open.stream().map(s -> s.get("op").getAsString()).toList()
+                .equals(List.of("responsibility", "webpage")));
+        check("its line is found by the Line column", open.get(1).get("rowBy").getAsString().equals("Line")
+                && open.get(1).get("field").getAsString().equals("Ordered Item"));
+        JsonObject skill = AgentGui.dictionary("configure-order-line");
+        check("a page field survives the skill sheet", Sheet.read(Sheet.write(skill)).getAsJsonObject("header")
+                .getAsJsonObject("configuration").equals(skill.getAsJsonObject("header").getAsJsonObject("configuration")));
+        check("a written task names its skill, or none", Store.named("Skill: requisitions\nDo it").equals("requisitions")
+                && Store.named("Add your skill: in the box").isEmpty());
+        check("a web page step is never tried again", Stuck.guarded(json("{'op':'webpage'}")));
+        String order = "{'form':'sales-orders-vision-operations','mode':'save','values':{'header':{'customer':'x','book':'yes'},"
+                + "'lines':[{'orderedItem':'A','configuration':'C1'}],'expect':[{'field':'Status','value':'Booked','tab':'Order Information > Main'}]}}";
+        List<String> booked = AgentGui.plan(json(order)).getAsJsonArray("steps").asList().stream()
+                .map(e -> e.getAsJsonObject().get("op").getAsString()).toList();
+        check("booking follows the save and its number, and Status is checked after it", booked.indexOf("button") > booked.indexOf("read")
+                && booked.indexOf("read") > booked.indexOf("save") && booked.lastIndexOf("expect") > booked.indexOf("button"));
+        check("an order is not booked unless asked", AgentGui.plan(json(order.replace("'book':'yes'", "'book':''")))
+                .getAsJsonArray("steps").asList().stream().noneMatch(e -> e.getAsJsonObject().get("op").getAsString().equals("button")));
+        JsonObject sales = AgentGui.dictionary("sales-orders-vision-operations");
+        check("a button field survives the skill sheet", Sheet.read(Sheet.write(sales)).getAsJsonObject("header")
+                .getAsJsonObject("book").equals(sales.getAsJsonObject("header").getAsJsonObject("book")));
+        check("a button press is never tried again", Stuck.guarded(json("{'op':'button'}")));
+    }
+
+    static void forms() {
+        check("a tab page prefix is not part of a field's name", HybridAgent.norm("Main tab page Main tab page Qty").equals("qty"));
+        check("nor with a list of values", HybridAgent.norm("Pricing tab page Ordered ItemList of Values").equals("ordered item"));
+        check("Related Items Exists is information", HybridAgent.INFORMATION.contains("APP-ONT-251402"));
+        check("a refused value still stops the run", !HybridAgent.INFORMATION.contains("FRM-40212"));
     }
 
     static void review() {
@@ -83,6 +153,74 @@ public class SelfTest {
         check("a skill named as a workflow is reported", wrong.has("problem"));
         check("a definition with the wrong @id is reported", Ids.read(json("{'@id':'skill:w','parts':[]}"), "w", true,
                 Map.of("w", true)).has("problem"));
+    }
+
+    static void titles() {
+        String fresh = "Orders (Operations) - [New]", saved = "Orders (Operations) - 7, Some Customer";
+        Set<String> known = new HashSet<>(Set.of(fresh));
+        HybridAgent.follow(Set.of(saved), known, List.of());
+        check("text added after the name is the same window", known.contains(saved));
+        HybridAgent.follow(Set.of("Query: Orders (Operations)"), known, List.of());
+        check("and text added before it", known.contains("Query: Orders (Operations)"));
+        HybridAgent.follow(Set.of(saved, "Orders (Operations) - Warning"), known, List.of());
+        check("a second window while the first is open is new", !known.contains("Orders (Operations) - Warning"));
+        HybridAgent.follow(Set.of("Box"), known, List.of());
+        check("a window with another name is new", !known.contains("Box"));
+        String notes = HybridAgent.listing("# Orders\n", "Box");
+        HybridAgent.follow(Set.of("Box - 2"), known, HybridAgent.listed(notes));
+        check("unless the skill lists it", known.contains("Box - 2"));
+        HybridAgent.sameObjects(List.of("WIN\t41\tSomething else"), Set.of("41"), known);
+        check("a window with a known id is the same under any title", known.contains("Something else"));
+        HybridAgent.sameObjects(List.of("WIN\t42\tAnother box"), Set.of("41"), known);
+        check("another id proves nothing", !known.contains("Another box"));
+        check("a window is listed once", HybridAgent.listing(notes, "Box").equals(notes));
+    }
+
+    /** A snapshot of windows only, each given as title@x. */
+    static FormsSnapshot windows(String... at) {
+        return FormsSnapshot.parse(Arrays.stream(at).map(w -> w.split("@"))
+                .map(p -> String.join("\t", "WINDOW", p[0], p[0], "", p[1], "0", "400", "300", "true", "false", "x")).toList());
+    }
+
+    static void names() {
+        List<String> real = List.of("Order Management Super User, Vision Operations (USA)",
+                "Order Management Super User, Vision Services (USA)", "Purchasing, Vision Operations (USA)",
+                "Inventory, Org M1", "Inventory, Org M2");
+        for (String typed : new String[] {"Order Managment Super User, Vision Operations (USA)",
+                "order management super user vision operations usa", "Order Management Supre User, Vision Opertions (USA)"})
+            check(typed + " is corrected", Names.match(typed, real).equals(Optional.of(real.get(0))));
+        for (String typed : new String[] {"Order Management Super User", "Inventory, Org M3", "Payables, Vision Operations (USA)"})
+            check(typed + " is not guessed", Names.match(typed, real).isEmpty());
+        check("two equally near names are not guessed", Names.match("Sales Ordes", List.of("Sales Order", "Sales Orders")).isEmpty());
+        JsonObject skill = json("{'responsibility':'Purchasing, Vision Operatons (USA)','function':'Requisitons > Requisitions','window':'Requisitions'}");
+        check("the skill's responsibility is corrected", Names.update(skill, new Names.Correction("responsibility",
+                "Purchasing, Vision Operatons (USA)", "Purchasing, Vision Operations (USA)")).size() == 1
+                && skill.get("responsibility").getAsString().equals("Purchasing, Vision Operations (USA)"));
+        check("one level of a path is corrected", Names.update(skill, new Names.Correction("menu entry", "Requisitons", "Requisitions")).size() == 1
+                && skill.get("function").getAsString().equals("Requisitions > Requisitions"));
+        JsonObject arrow = json("{'menu':'Orders, Returns->Sales Orders'}");
+        check("-> separates levels as > does", Names.update(arrow, new Names.Correction("menu entry", "Orders, Returns", "Orders, Returns")).size() == 1
+                && arrow.get("menu").getAsString().equals("Orders, Returns > Sales Orders"));
+        check("a name the skill lacks changes nothing", Names.update(skill, new Names.Correction("function", "Suppliers", "Supplier")).isEmpty());
+        check("notes change only whole names", Names.renamed("Open Order, not Orders.", new Names.Correction("function", "Order", "Sales Order"))
+                .equals("Open Sales Order, not Orders."));
+        check("the likeliest is offered first", Names.closest("Order Management", real, 2).get(0).startsWith("Order Management"));
+    }
+
+    static void expected() {
+        JsonArray fields = JsonParser.parseString("[{'field':'Status','tab':'Order Information > Main','of':'header'},"
+                .concat("{'field':'Status','tab':'Line Items > Main','of':'line'}]").replace('\'', '"')).getAsJsonArray();
+        for (var given : Map.of("header", "Order Information > Main", "line", "Line Items > Main", "", "").entrySet()) {
+            JsonObject read = json("{'lines':[{}],'expect':[{'field':'status','value':'Entered','where':'" + given.getKey() + "'}]}");
+            JsonObject check = AgentGui.located(fields, read).get(0).getAsJsonObject();
+            JsonArray problems = new JsonArray();
+            JsonObject step = AgentGui.checkStep(check, fields, "", 1, problems);
+            check("a check of the " + given.getKey() + " status reads its tab, or asks",
+                    given.getKey().isEmpty() ? step == null && problems.size() == 1
+                            : step != null && step.get("tab").getAsString().equals(given.getValue()) && step.has("line") == given.getKey().equals("line"));
+        }
+        check("a line check needs a line that exists", AgentGui.checkStep(
+                json("{'field':'Status','value':'x','tab':'Line Items > Main','line':'3'}"), fields, "", 2, new JsonArray()) == null);
     }
 
     static void sheets() throws Exception {

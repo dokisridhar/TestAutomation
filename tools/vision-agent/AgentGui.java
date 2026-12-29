@@ -82,6 +82,7 @@ public class AgentGui {
                         case "/api/plan" -> plan(in);
                         case "/api/samples" -> samples(in);
                         case "/api/history" -> history();
+                        case "/api/messages" -> messages();
                         case "/api/feedback" -> feedback(in);
                         case "/api/pages" -> pages();
                         case "/api/page" -> savedPage(VisionAgent.str(in, "id"));
@@ -92,6 +93,11 @@ public class AgentGui {
                         case "/api/draft-web" -> draftWeb(in);
                         case "/api/learn" -> learn(VisionAgent.str(in, "function"), in.has("current"), VisionAgent.str(in, "session"), in);
                         case "/api/draft" -> draft(in);
+                        case "/api/merge" -> merge(in);
+                        case "/api/inventory" -> inventory(in);
+                        case "/api/versions" -> versions(VisionAgent.str(in, "form"));
+                        case "/api/version" -> version(in);
+                        case "/api/restore" -> restore(in);
                         case "/api/skill" -> saveSkill(in);
                         case "/api/remove-field" -> removeField(in);
                         case "/api/picture" -> picture(in);
@@ -160,6 +166,7 @@ public class AgentGui {
 
     /** Writes a definition as JSON-LD, with its namespaced "@id" and references. */
     static void write(Path file, String id, JsonObject form) throws IOException {
+        Versions.keep(id, "before a change");
         Files.writeString(file, pretty(Ids.write(form, id, kinds())));
     }
 
@@ -352,8 +359,7 @@ public class AgentGui {
         VisionAgent.useAi = !VisionAgent.str(s, "useAi").equals("false");
         ConfigManager config = ConfigManager.getInstance();
         Map<String, String> fallback = Map.of("url", config.get("app.base.url", "https://ebsdemo.cloudteamlab.com"),
-                "username", config.get("app.username", ""), "responsibility", "Purchasing, Vision Operations (USA)",
-                "menu", "Requisitions > Requisitions");
+                "username", config.get("app.username", ""), "responsibility", "", "menu", "");
         JsonObject out = new JsonObject();
         // A responsibility or menu path that was cleared stays cleared; the address and user name fall back.
         fallback.forEach((key, value) -> out.addProperty(key,
@@ -395,18 +401,40 @@ public class AgentGui {
 
     // ---- sample requests, kept in a file so they outlast restarts and browsers ----
 
+    static void writeSamples(Path file, JsonArray all) throws IOException {
+        Files.writeString(file, new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(all) + "\n");
+    }
+
+    /** Changes a sample's name where it stands. Another sample's name is refused, so that none is lost. */
+    static void rename(JsonArray all, JsonObject names, Path file) throws IOException {
+        String from = VisionAgent.str(names, "from").trim(), to = VisionAgent.str(names, "to").trim();
+        if (to.isEmpty()) throw new IllegalArgumentException("The sample needs a name.");
+        JsonObject found = null;
+        for (JsonElement e : all) {
+            String name = VisionAgent.str(e.getAsJsonObject(), "name");
+            if (name.equalsIgnoreCase(from)) found = e.getAsJsonObject();
+            else if (name.equalsIgnoreCase(to)) throw new IllegalArgumentException("There is already a sample named " + name + ".");
+        }
+        if (found == null) throw new IllegalArgumentException("There is no sample named " + from + ".");
+        found.addProperty("name", to);
+        writeSamples(file, all);
+    }
+
     /** {} lists them; {"save": {name, text, values}} adds or replaces one by name; {"remove": name} deletes one. */
     static synchronized JsonObject samples(JsonObject in) throws Exception {
         Path file = HOME.resolve("samples.json");
         JsonArray all = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonArray() : new JsonArray();
         JsonObject save = in.has("save") ? in.getAsJsonObject("save") : null;
+        if (in.has("rename")) rename(all, in.getAsJsonObject("rename"), file);
         String name = (save != null ? VisionAgent.str(save, "name") : VisionAgent.str(in, "remove")).trim();
         if (save != null && name.isEmpty()) throw new IllegalArgumentException("The sample needs a name.");
         if (!name.isEmpty()) {
             JsonArray next = new JsonArray();
-            all.forEach(s -> {
+            int at = -1;
+            for (JsonElement s : all) {
                 if (!VisionAgent.str(s.getAsJsonObject(), "name").equalsIgnoreCase(name)) next.add(s);
-            });
+                else at = next.size();
+            }
             if (save != null) {
                 JsonObject sample = new JsonObject();
                 sample.addProperty("name", name);
@@ -418,9 +446,14 @@ public class AgentGui {
                     sample.add("values", clean(dictionary(VisionAgent.str(save, "form")), save.getAsJsonObject("values")));
                 }
                 next.add(sample);
+                // A replaced sample keeps its place.
+                if (at >= 0) {
+                    for (int i = next.size() - 1; i > at; i--) next.set(i, next.get(i - 1));
+                    next.set(at, sample);
+                }
             }
             all = next;
-            Files.writeString(file, new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(all) + "\n");
+            writeSamples(file, all);
         }
         all.forEach(s -> {
             JsonObject sample = s.getAsJsonObject();
@@ -445,7 +478,9 @@ public class AgentGui {
             for (String block : new String[] {"header", "line"})
                 form.getAsJsonObject(block).asMap().forEach((key, f) -> tasks.append(block).append('.').append(key)
                         .append(" - ").append(VisionAgent.str(f.getAsJsonObject(), "title"))
-                        .append(", also called ").append(f.getAsJsonObject().get("aliases")).append('\n'));
+                        .append(", also called ").append(f.getAsJsonObject().get("aliases"))
+                        .append(onPage(f.getAsJsonObject()) ? PAGE_FORMAT : "")
+                        .append(onButton(f.getAsJsonObject()) ? BUTTON_FORMAT : "").append('\n'));
         });
         long since = System.currentTimeMillis();
         JsonObject r = VisionAgent.json(VisionAgent.chat(
@@ -458,8 +493,18 @@ public class AgentGui {
                         + "Copy values exactly as the person wrote them. Never invent, guess or complete a value: leave it out instead.",
                 "Request:\n" + text + "\nReply with ONLY JSON {\"task\":\"a known task name or none\","
                         + "\"function\":\"the Oracle Forms function that does this request, for example Purchase Orders\","
-                        + "\"header\":{},\"lines\":[{}],\"other\":[\"each detail of the request that no value name covers\"]} "
-                        + "using only that task's value names, without the header. and line. prefixes. \"other\" is empty when all is covered.", null, true));
+                        + "\"header\":{},\"lines\":[{}],\"expect\":[{\"field\":\"screen label\",\"value\":\"text\",\"where\":\"header, line or empty\",\"line\":\"line number or empty\"}],"
+                        + "\"other\":[\"each detail of the request that no value name covers\"],"
+                        + "\"unclear\":[{\"name\":\"value name\",\"line\":\"line number or empty\",\"said\":\"the words used\",\"options\":[\"what could be meant\"]}]} "
+                        + "using only that task's value names, without the header. and line. prefixes. "
+                        + "\"expect\" holds what the request says a field of the record must show afterwards, to be checked and not typed, "
+                        + "for example the order is in Entered status: {\"field\":\"Status\",\"value\":\"Entered\",\"where\":\"header\",\"line\":\"\"}. "
+                        + "\"where\" is header when the request speaks of the order or document as a whole, line when it speaks of a line, "
+                        + "and empty when it does not say: never guess it. \"expect\" is empty when the request asks for no check. "
+                        + "\"other\" is empty when all is covered. "
+                        + "\"unclear\" holds only a value the request speaks of without saying exactly what it is, such as \"a few\" or "
+                        + "\"the usual warehouse\"; leave that value out of header and lines. A value the request does not mention "
+                        + "is not unclear. \"unclear\" is empty when everything mentioned is exact.", null, true));
         double seconds = Math.round((System.currentTimeMillis() - since) / 100.0) / 10.0;
         String id = Ids.local(VisionAgent.str(r, "task"));
         JsonObject out;
@@ -470,10 +515,19 @@ public class AgentGui {
                 seconds = Math.round((System.currentTimeMillis() - since) / 100.0) / 10.0;
             }
             out = clean(form, r);
+            if (out.has("expect")) out.add("expect", located(checkFields(id), r));
             out.addProperty("form", id);
             out.addProperty("app", app(forms.get(id)));
+            if (!form.has("parts") && r.has("unclear") && r.get("unclear").isJsonArray()) out.add("unclear", r.get("unclear"));
             // Details with no field in the skill would otherwise vanish without a word.
             if (r.has("other") && r.get("other").isJsonArray()) out.add("other", r.get("other"));
+            // Checks are read back from one Forms record only; elsewhere they are named as not done.
+            if ((form.has("parts") || app(form).equals("web")) && !expected(r).isEmpty()) {
+                JsonArray other = out.has("other") ? out.getAsJsonArray("other") : new JsonArray();
+                expected(r).forEach(c -> other.add(VisionAgent.str(c.getAsJsonObject(), "field") + " = " + VisionAgent.str(c.getAsJsonObject(), "value")));
+                out.add("other", other);
+                out.remove("expect");
+            }
         } else {
             out = new JsonObject();
             out.addProperty("noSkill", true);
@@ -526,7 +580,128 @@ public class AgentGui {
             for (JsonElement l : in.getAsJsonArray("lines")) lines.add(keep(form.getAsJsonObject("line"), l));
         if (lines.isEmpty()) lines.add(keep(form.getAsJsonObject("line"), null));
         out.add("lines", lines);
+        if (!app(form).equals("web") && !expected(in).isEmpty()) out.add("expect", expected(in));
         return out;
+    }
+
+    /** The results to check after saving, each {"field", "value", "tab", "line"}; an empty row is left out. */
+    static JsonArray expected(JsonObject in) {
+        JsonArray out = new JsonArray();
+        if (!in.has("expect") || !in.get("expect").isJsonArray()) return out;
+        for (JsonElement e : in.getAsJsonArray("expect")) {
+            if (!e.isJsonObject()) continue;
+            JsonObject given = e.getAsJsonObject(), check = new JsonObject();
+            for (String key : new String[] {"field", "value", "tab", "line"})
+                if (given.has(key)) check.addProperty(key, VisionAgent.str(given, key).trim());
+            if (!VisionAgent.str(check, "field").isEmpty() || !VisionAgent.str(check, "value").isEmpty()) out.add(check);
+        }
+        return out;
+    }
+
+    /**
+     * The fields a check can read, from what was read off the open form: each {"field", "tab", "of": header or line}.
+     * A label read both with and without its tab is one field.
+     */
+    static JsonArray checkFields(String id) throws IOException {
+        JsonObject form = dictionary(id);
+        String function = VisionAgent.str(form, "function").replaceFirst("^.*>", "").trim(), window = VisionAgent.str(form, "window");
+        String own = window.isEmpty() ? function : window;
+        List<JsonObject> read = new ArrayList<>();
+        keepDetails(id, new JsonArray()).forEach(e -> {
+            JsonObject i = e.getAsJsonObject();
+            if (VisionAgent.str(i, "kind").matches("FIELD|LIST") && !VisionAgent.str(i, "label").isBlank()
+                    && !VisionAgent.str(i, "window").startsWith("Navigator")) read.add(i);
+        });
+        // Another window's field of the same name is not this record's.
+        if (read.stream().anyMatch(i -> VisionAgent.str(i, "window").equalsIgnoreCase(own)))
+            read.removeIf(i -> !VisionAgent.str(i, "window").equalsIgnoreCase(own));
+        Set<String> tabbed = new HashSet<>(), lineTabs = new HashSet<>(), lineLabels = new HashSet<>(), seen = new HashSet<>();
+        read.forEach(i -> {
+            if (!VisionAgent.str(i, "tab").isEmpty()) tabbed.add(VisionAgent.str(i, "label").toLowerCase());
+        });
+        form.getAsJsonObject("line").asMap().values().forEach(f -> {
+            String tab = VisionAgent.str(f.getAsJsonObject(), "tab");
+            if (!tab.isEmpty()) lineTabs.add(tab.split(">")[0].trim().toLowerCase());
+            lineLabels.add(VisionAgent.str(f.getAsJsonObject(), "label").toLowerCase());
+        });
+        JsonArray out = new JsonArray();
+        for (JsonObject i : read) {
+            String label = VisionAgent.str(i, "label"), tab = VisionAgent.str(i, "tab"), low = label.toLowerCase();
+            if (tab.isEmpty() && tabbed.contains(low) || !seen.add(low + "|" + tab)) continue;
+            boolean line = lineTabs.contains(tab.split(">")[0].trim().toLowerCase()) || tab.isEmpty() && lineLabels.contains(low);
+            out.add(step("field", label, "tab", tab, "of", line ? "line" : "header"));
+        }
+        return out;
+    }
+
+    static List<JsonObject> named(JsonArray fields, String label) {
+        return fields.asList().stream().map(JsonElement::getAsJsonObject)
+                .filter(f -> VisionAgent.str(f, "field").equalsIgnoreCase(label)).toList();
+    }
+
+    /** The model's checks with the tab and line filled in where the words leave one field only. */
+    static JsonArray located(JsonArray fields, JsonObject read) {
+        JsonArray out = expected(read);
+        for (JsonElement e : read.getAsJsonArray("expect")) {
+            if (!e.isJsonObject()) continue;
+            String label = VisionAgent.str(e.getAsJsonObject(), "field").trim(), where = VisionAgent.str(e.getAsJsonObject(), "where");
+            List<JsonObject> found = named(fields, label).stream().filter(f -> where.isEmpty() || VisionAgent.str(f, "of").equals(where)).toList();
+            for (JsonElement c : out) {
+                JsonObject check = c.getAsJsonObject();
+                if (!VisionAgent.str(check, "field").equalsIgnoreCase(label)) continue;
+                if (!VisionAgent.str(check, "value").equals(VisionAgent.str(e.getAsJsonObject(), "value").trim())) continue;
+                check.remove("tab"); // only the program says which tab
+                if (found.size() != 1) continue;
+                check.addProperty("field", VisionAgent.str(found.get(0), "field"));
+                check.addProperty("tab", VisionAgent.str(found.get(0), "tab"));
+                if (!VisionAgent.str(found.get(0), "of").equals("line")) check.remove("line");
+                else if (VisionAgent.str(check, "line").isEmpty() && read.has("lines") && read.getAsJsonArray("lines").size() < 2)
+                    check.addProperty("line", "1");
+            }
+        }
+        return out;
+    }
+
+    /** The step that does one check, or null after naming what is still to be chosen. */
+    static JsonObject checkStep(JsonObject check, JsonArray fields, String headerTab, int lines, JsonArray problems) {
+        String label = VisionAgent.str(check, "field"), value = VisionAgent.str(check, "value");
+        if (label.isEmpty() || value.isEmpty()) {
+            problems.add(label.isEmpty() ? "Pick the field to check for " + value : "Say what " + label + " must show");
+            return null;
+        }
+        // No form data: the field is as typed, on the header's tab unless a line is named.
+        String tab = headerTab, line = VisionAgent.str(check, "line");
+        if (!fields.isEmpty()) {
+            List<JsonObject> found = named(fields, label);
+            if (found.isEmpty()) {
+                problems.add("Pick the field to check: the form data has no " + label);
+                return null;
+            }
+            JsonObject chosen = found.size() == 1 ? found.get(0) : found.stream()
+                    .filter(f -> check.has("tab") && VisionAgent.str(f, "tab").equals(VisionAgent.str(check, "tab"))).findFirst().orElse(null);
+            if (chosen == null) {
+                problems.add("Which " + label + ": " + String.join(" or ", found.stream()
+                        .map(f -> VisionAgent.str(f, "of") + " (" + (VisionAgent.str(f, "tab").isEmpty() ? "no tab" : VisionAgent.str(f, "tab")) + ")").toList()) + "?");
+                return null;
+            }
+            label = VisionAgent.str(chosen, "field");
+            tab = VisionAgent.str(chosen, "tab");
+            if (!VisionAgent.str(chosen, "of").equals("line")) line = "";
+            else if (line.isEmpty() && lines == 1) line = "1";
+            if (VisionAgent.str(chosen, "of").equals("line") && !(line.matches("[1-9]\\d{0,2}") && Integer.parseInt(line) <= lines)) {
+                problems.add("Give the line number (1 to " + lines + ") for the check of " + label);
+                return null;
+            }
+        } else if (!line.isEmpty()) {
+            if (!line.matches("[1-9]\\d{0,2}")) {
+                problems.add("The line number for the check of " + label + " is not a number");
+                return null;
+            }
+            tab = "";
+        }
+        JsonObject s = step("op", "expect", "field", label, "value", value, "tab", tab);
+        if (!line.isEmpty()) s.addProperty("line", Integer.parseInt(line));
+        return s;
     }
 
     static JsonObject keep(JsonObject known, JsonElement given) {
@@ -617,6 +792,8 @@ public class AgentGui {
         String mode = VisionAgent.str(in, "mode");
         if (form.has("parts")) return chainPlan(id, form, values, mode);
         if (app(form).equals("web")) return webPlan(id, form, values);
+        if (form.getAsJsonObject("header").asMap().values().stream().anyMatch(v -> onPage(v.getAsJsonObject())))
+            return openRecordPlan(id, form, values, in);
         JsonArray steps = new JsonArray(), problems = new JsonArray();
         List<String> goal = new ArrayList<>();
         String function = VisionAgent.str(form, "function").replaceFirst("^.*>", "").trim(), window = VisionAgent.str(form, "window");
@@ -646,24 +823,42 @@ public class AgentGui {
         for (int i = 0; i < lines.size(); i++)
             if (form.getAsJsonObject("line").size() > 0)
                 fill(form.getAsJsonObject("line"), lines.get(i).getAsJsonObject(), i + 1, steps, problems, goal);
+        pageLines(form, lines, steps, goal);
         extra(form, id, "after", steps);
         String record = VisionAgent.str(form, "record"), number = VisionAgent.str(form, "number");
         // A step marked "commit" creates the record itself (AutoCreate), so there is nothing left to save.
         boolean commits = false;
         for (JsonElement s : steps) commits |= VisionAgent.str(s.getAsJsonObject(), "commit").equals("true");
+        // The record's own fields, not a line's: its number and Status are on the header's tab.
+        String headerTab = form.getAsJsonObject("header").asMap().values().stream()
+                .map(f -> VisionAgent.str(f.getAsJsonObject(), "tab")).filter(t -> !t.isEmpty()).findFirst().orElse("");
+        String numberTab = tabOf(checkFields(id), VisionAgent.str(form, "number"), headerTab);
         if (mode.equals("save") || mode.equals("approve")) {
-            if (!commits) steps.add(step("op", "save"));
-            steps.add(step("op", "read", "field", number, "as", "number", "title", capital(record) + " number"));
+            JsonArray known = checkFields(id);
+            if (!commits) steps.add(step("op", "save", "numberTab", numberTab));
+            steps.add(step("op", "read", "field", number, "as", "number", "title", capital(record) + " number",
+                    "tab", numberTab));
             if (form.has("outputs")) for (JsonElement e : form.getAsJsonArray("outputs")) {
                 JsonObject output = e.getAsJsonObject();
                 steps.add(step("op", "read", "field", VisionAgent.str(output, "field"), "as", VisionAgent.str(output, "name"),
-                        "title", VisionAgent.str(output, "title"), "optional", "true"));
+                        "title", VisionAgent.str(output, "title"), "optional", "true",
+                        "tab", tabOf(known, VisionAgent.str(output, "field"), headerTab)));
             }
             goal.add(commits ? "create the " + record : "save");
+            buttonSteps(form, values.getAsJsonObject("header"), steps, goal);
         }
         if (mode.equals("approve")) {
-            steps.add(step("op", "approve"));
+            steps.add(step("op", "approve", "numberTab", numberTab));
             goal.add("approve");
+        }
+        if (!expected(values).isEmpty()) {
+            JsonArray fields = checkFields(id);
+            for (JsonElement e : expected(values)) {
+                JsonObject check = checkStep(e.getAsJsonObject(), fields, headerTab, lines.size(), problems);
+                if (check == null || !mode.equals("save") && !mode.equals("approve")) continue;
+                steps.add(check);
+                goal.add("check " + VisionAgent.str(check, "field") + " is " + VisionAgent.str(check, "value"));
+            }
         }
         JsonObject out = new JsonObject();
         override(form, out); // a skill may name the responsibility and menu that open its form
@@ -675,7 +870,118 @@ public class AgentGui {
         if (form.has("pictures")) out.add("pictures", form.get("pictures"));
         out.addProperty("record", record);
         out.addProperty("number", number);
+        out.addProperty("numberTab", numberTab);
         return out;
+    }
+
+    static final String PAGE_FORMAT = ". It says what to do on a web page: write it as a list separated by commas, "
+            + "such as CM54321 (tick that row), CM13139 x2 (with quantity 2), -CM41020 (untick), Label=value (fill a box), "
+            + "click Next (press a button), or the word defaults";
+
+    /** A field that is not typed into Forms: its button opens a web page, and its value says what to do there. */
+    static boolean onPage(JsonObject field) {
+        return VisionAgent.str(field, "type").equals("page");
+    }
+
+    /** A field that is not typed: its button is pressed once the record is saved, when the request asks for it. */
+    static boolean onButton(JsonObject field) {
+        return VisionAgent.str(field, "type").equals("button");
+    }
+
+    static final String BUTTON_FORMAT = ". Give yes only when the request asks for this to be done; otherwise leave it empty";
+
+    /** The buttons the request asks for, in the form data's order. "done" is what Forms shows once one has worked. */
+    static void buttonSteps(JsonObject form, JsonObject header, JsonArray steps, List<String> goal) {
+        for (var entry : form.getAsJsonObject("header").entrySet()) {
+            JsonObject field = entry.getValue().getAsJsonObject();
+            String asked = VisionAgent.str(header, entry.getKey()).strip();
+            if (!onButton(field) || asked.isEmpty() || asked.matches("(?i)no|false|0")) continue;
+            steps.add(step("op", "button", "button", VisionAgent.str(field, "label"), "done", VisionAgent.str(field, "done")));
+            goal.add(VisionAgent.str(field, "title"));
+        }
+    }
+
+    /**
+     * The step that opens a field's web page. The field names the button ("label") and may name the finishing button
+     * ("then", for example click Finish) and a link that unfolds the page ("expand"). The cursor is put in
+     * "cursor" first, or else in the item given: a line's first typed field.
+     */
+    static JsonObject pageStep(JsonObject field, JsonObject item, String value) {
+        String cursor = VisionAgent.str(field, "cursor"), tab = VisionAgent.str(field, "cursorTab");
+        if (cursor.isEmpty() && item != null) {
+            cursor = VisionAgent.str(item, "label");
+            tab = VisionAgent.str(item, "tab");
+        }
+        return step("op", "webpage", "button", VisionAgent.str(field, "label"),
+                "then", VisionAgent.str(field, "then"),
+                "expand", VisionAgent.str(field, "expand"),
+                "field", cursor, "tab", tab, "value", value, "answer", VisionAgent.str(field, "answer"));
+    }
+
+    /**
+     * One web page step for each line that gives a value for a page field. They follow all the lines, from the bottom
+     * line up: rows a page adds go in under their line, so the rows above keep their places.
+     */
+    static void pageLines(JsonObject form, JsonArray lines, JsonArray steps, List<String> goal) {
+        JsonObject fields = form.getAsJsonObject("line"), item = fields.asMap().values().stream()
+                .map(JsonElement::getAsJsonObject).filter(f -> !onPage(f)).findFirst().orElse(null);
+        for (var entry : fields.entrySet()) {
+            JsonObject field = entry.getValue().getAsJsonObject();
+            if (!onPage(field)) continue;
+            for (int i = lines.size() - 1; i >= 0; i--) {
+                String value = VisionAgent.str(lines.get(i).getAsJsonObject(), entry.getKey());
+                if (value.isEmpty()) continue;
+                JsonObject s = pageStep(field, item, value);
+                s.addProperty("line", i + 1);
+                steps.add(s);
+                goal.add(VisionAgent.str(field, "label") + " on line " + (i + 1) + " with " + value);
+            }
+        }
+    }
+
+    /**
+     * A skill whose header has a page field works on the record already open in Forms: nothing is opened, typed or
+     * cleared. The field's "rowBy" names the column that finds the line, whose number is the skill's other header value.
+     */
+    static JsonObject openRecordPlan(String id, JsonObject form, JsonObject values, JsonObject in) throws Exception {
+        JsonObject header = values.getAsJsonObject("header"), where = settings(new JsonObject());
+        override(in, where);
+        override(form, where);
+        JsonArray steps = new JsonArray(), problems = new JsonArray();
+        String responsibility = VisionAgent.str(where, "responsibility"), at = "", value = "";
+        if (!responsibility.isEmpty()) steps.add(step("op", "responsibility", "name", responsibility));
+        JsonObject page = null;
+        for (var entry : form.getAsJsonObject("header").entrySet()) {
+            JsonObject field = entry.getValue().getAsJsonObject();
+            String given = VisionAgent.str(header, entry.getKey());
+            if (onPage(field)) {
+                page = field;
+                value = given;
+            } else at = given;
+            if (given.isEmpty() && field.has("required")) problems.add(VisionAgent.str(field, "title") + " is missing");
+        }
+        JsonObject s = pageStep(page, null, value);
+        s.addProperty("at", at);
+        s.addProperty("rowBy", VisionAgent.str(page, "rowBy"));
+        steps.add(s);
+        JsonObject out = new JsonObject();
+        override(form, out);
+        out.add("steps", steps);
+        out.add("vars", new JsonObject());
+        out.add("problems", problems);
+        out.addProperty("goal", VisionAgent.str(page, "label") + " for line " + at + " of the open record, with "
+                + (value.isEmpty() ? "defaults" : value));
+        out.addProperty("skill", id);
+        out.addProperty("record", VisionAgent.str(form, "record"));
+        out.addProperty("number", VisionAgent.str(form, "number"));
+        out.addProperty("numberTab", "");
+        return out;
+    }
+
+    /** The tab a header field is read on: the form data's, or the header's own when the form data has no such field. */
+    static String tabOf(JsonArray fields, String label, String headerTab) {
+        return named(fields, label).stream().filter(f -> VisionAgent.str(f, "of").equals("header"))
+                .map(f -> VisionAgent.str(f, "tab")).findFirst().orElse(headerTab);
     }
 
     static String capital(String text) {
@@ -774,6 +1080,8 @@ public class AgentGui {
     static void fill(JsonObject fields, JsonObject values, int line, JsonArray steps, JsonArray problems, List<String> goal) {
         for (var entry : fields.entrySet()) {
             JsonObject field = entry.getValue().getAsJsonObject();
+            if (onPage(field)) continue; // done on its web page, after every line is entered
+            if (onButton(field)) continue; // pressed after the record is saved
             String value = VisionAgent.str(values, entry.getKey()), title = VisionAgent.str(field, "title");
             String where = line > 0 ? title + " on line " + line : title;
             if (value.isEmpty()) {
@@ -787,6 +1095,7 @@ public class AgentGui {
                 problems.add(where + " must be a number");
             JsonObject s = step("op", "set", "field", VisionAgent.str(field, "label"), "value", value);
             s.addProperty("line", field.has("current") ? 0 : line);
+            if (field.has("tab")) s.addProperty("tab", VisionAgent.str(field, "tab"));
             steps.add(s);
             goal.add(where + " = " + value);
         }
@@ -844,11 +1153,11 @@ public class AgentGui {
         }
         override(in, planned);
         override(skill, planned);
+        if (VisionAgent.str(in, "unattended").equals("true")) planned.addProperty("unattended", "true");
         if (app(skill).equals("web")) {
             web(planned);
             return;
         }
-        if (VisionAgent.str(in, "unattended").equals("true")) planned.addProperty("unattended", "true");
         if (VisionAgent.str(in, "video").equals("true")) planned.addProperty("video", "true");
         launch(planned, mode, VisionAgent.str(in, "session"));
     }
@@ -968,7 +1277,13 @@ public class AgentGui {
         if (!current && function.isBlank()) throw new IllegalArgumentException("Give the function name as the Navigator shows it.");
         JsonObject planned = new JsonObject();
         JsonArray steps = new JsonArray();
-        if (!current) steps.add(step("op", "open", "name", function.trim()));
+        if (!current) {
+            boolean path = function.contains(">"); // a menu path is followed, and its last name is the form
+            String name = function.replaceFirst("^.*>", "").trim();
+            JsonObject opening = step("op", "open", "name", name);
+            if (path) opening.addProperty("path", function.trim());
+            steps.add(opening);
+        }
         planned.add("steps", steps);
         planned.addProperty("goal", "Read the fields of " + (current ? "the open form" : function.trim()));
         planned.addProperty("skill", "new");
@@ -989,6 +1304,7 @@ public class AgentGui {
         }
         JsonObject planned = new JsonObject();
         JsonArray steps = new JsonArray();
+        steps.add(step("op", "responsibilities"));
         for (String name : responsibilities) {
             if (!name.isEmpty()) steps.add(step("op", "responsibility", "name", name));
             steps.add(step("op", "functions"));
@@ -1014,7 +1330,7 @@ public class AgentGui {
     // ---- a new web skill: open the page, read what is on it, let the model match the request to that ----
 
     static List<String> links(String first) {
-        return Arrays.stream(first.split(">")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        return Arrays.stream(first.split(Names.LEVELS)).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 
     static JsonObject learnWeb(JsonObject in) throws Exception {
@@ -1124,7 +1440,10 @@ public class AgentGui {
     static JsonObject draft(JsonObject in) throws Exception {
         String function = VisionAgent.str(in, "function").trim();
         Map<String, JsonObject> fields = new LinkedHashMap<>();
-        in.getAsJsonArray("fields").forEach(f -> fields.put(VisionAgent.str(f.getAsJsonObject(), "label"), f.getAsJsonObject()));
+        in.getAsJsonArray("fields").forEach(f -> {
+            String label = VisionAgent.str(f.getAsJsonObject(), "label");
+            if (label.matches("(?s).*\\p{Alnum}.*")) fields.put(label, f.getAsJsonObject()); // "[ ]" is no name
+        });
         boolean plain = !VisionAgent.useAi || VisionAgent.str(in, "plain").equals("true");
         JsonObject r = plain ? everyField(function, fields.keySet()) : VisionAgent.json(VisionAgent.chat(
                 "You prepare the field list for one task in an Oracle Forms window. Choose from the field labels given, and no others.",
@@ -1154,6 +1473,7 @@ public class AgentGui {
             entry.addProperty("label", label);
             if (!VisionAgent.str(f, "type").equals("text")) entry.addProperty("type", VisionAgent.str(f, "type"));
             entry.add("aliases", new JsonArray());
+            if (!VisionAgent.str(in, "tab").isBlank()) entry.addProperty("tab", VisionAgent.str(in, "tab").strip().replace("\"", ""));
             (repeats ? line : header).add(key, entry);
             (repeats ? lineValues : headerValues).addProperty(key, VisionAgent.str(f, "value"));
         }
@@ -1171,6 +1491,135 @@ public class AgentGui {
         return out;
     }
 
+    /**
+     * What another read of the form would add to a skill's sheet. Fields are only added, and given the tab they were
+     * read on; nothing a person wrote is removed or replaced. The page shows the difference before it takes it.
+     */
+    static JsonObject merge(JsonObject in) throws Exception {
+        JsonObject skill = Sheet.read(VisionAgent.str(in, "sheet"));
+        if (skill.has("parts") || app(skill).equals("web")) throw new IllegalArgumentException("Only a Forms skill can be read from the open form.");
+        in.addProperty("function", VisionAgent.str(skill, "function"));
+        JsonObject found;
+        try {
+            found = draft(in);
+        } catch (IllegalStateException none) { // the model found nothing wanted among these fields
+            JsonObject out = new JsonObject();
+            out.addProperty("sheet", Sheet.write(skill));
+            return out;
+        }
+        JsonObject read = found.getAsJsonObject("dictionary"), values = found.getAsJsonObject("values");
+        JsonObject added = new JsonObject();
+        for (String block : new String[] {"header", "line"}) {
+            if (!skill.has(block)) skill.add(block, new JsonObject());
+            JsonObject have = skill.getAsJsonObject(block), mine = new JsonObject();
+            JsonObject given = block.equals("header") ? values.getAsJsonObject("header") : values.getAsJsonArray("lines").get(0).getAsJsonObject();
+            for (var e : read.getAsJsonObject(block).entrySet()) {
+                JsonObject field = e.getValue().getAsJsonObject();
+                String label = VisionAgent.str(field, "label");
+                JsonObject same = have.entrySet().stream().map(h -> h.getValue().getAsJsonObject())
+                        .filter(h -> VisionAgent.str(h, h.has("label") ? "label" : "title").equalsIgnoreCase(label)).findFirst().orElse(null);
+                if (same != null) {
+                    if (field.has("tab") && !same.has("tab")) same.add("tab", field.get("tab"));
+                    continue;
+                }
+                String key = e.getKey();
+                for (int n = 2; have.has(key); n++) key = e.getKey() + n;
+                have.add(key, field);
+                mine.addProperty(key, VisionAgent.str(given, e.getKey()));
+            }
+            added.add(block, mine);
+        }
+        // What the skill already has and this read saw gets the tab it was seen on, chosen by the model or not.
+        String tab = VisionAgent.str(in, "tab").strip().replace("\"", "");
+        Set<String> seen = new HashSet<>();
+        in.getAsJsonArray("fields").forEach(f -> seen.add(VisionAgent.str(f.getAsJsonObject(), "label").toLowerCase()));
+        if (!tab.isEmpty()) for (String block : new String[] {"header", "line"}) for (var e : skill.getAsJsonObject(block).entrySet()) {
+            JsonObject have = e.getValue().getAsJsonObject();
+            if (!have.has("tab") && seen.contains(VisionAgent.str(have, have.has("label") ? "label" : "title").toLowerCase()))
+                have.addProperty("tab", tab);
+        }
+        // A number field with no letters in it was never a name.
+        if (!VisionAgent.str(skill, "number").matches("(?s).*\\p{Alnum}.*")) skill.addProperty("number", VisionAgent.str(read, "number"));
+        JsonObject out = new JsonObject();
+        out.addProperty("sheet", Sheet.write(skill));
+        out.add("values", added);
+        return out;
+    }
+
+    // ---- earlier versions of a skill ----
+
+    static JsonObject versions(String id) throws IOException {
+        readSkill(id);
+        JsonObject current = Versions.now(id), out = new JsonObject();
+        JsonArray list = new JsonArray();
+        for (int n : Versions.numbers(id).reversed()) {
+            JsonObject v = Versions.get(id, n);
+            if (Versions.same(v, current)) continue;
+            JsonObject item = new JsonObject();
+            item.addProperty("n", n);
+            item.addProperty("time", VisionAgent.str(v, "time"));
+            item.addProperty("why", VisionAgent.str(v, "why"));
+            list.add(item);
+        }
+        out.add("versions", list);
+        return out;
+    }
+
+    static JsonObject version(JsonObject in) throws IOException {
+        String id = VisionAgent.str(in, "form");
+        readSkill(id);
+        JsonObject v = Versions.get(id, in.get("n").getAsInt()), out = new JsonObject();
+        if (!Store.isShared(id)) out.addProperty("details", Sheet.write(withoutTabs(Ids.read(
+                JsonParser.parseString(VisionAgent.str(v, "json")).getAsJsonObject(), id, Store.definition(id).startsWith(HOME.resolve("workflows")), kinds()))));
+        out.addProperty("notes", VisionAgent.str(v, "notes"));
+        return out;
+    }
+
+    /** Puts an earlier version back. What it replaces is kept first, so this can be undone the same way. */
+    static synchronized JsonObject restore(JsonObject in) throws Exception {
+        String id = VisionAgent.str(in, "form");
+        readSkill(id);
+        JsonObject v = Versions.get(id, in.get("n").getAsInt());
+        Versions.keep(id, "before restoring an earlier version");
+        if (!Store.isShared(id)) Files.writeString(Store.definition(id), VisionAgent.str(v, "json"));
+        Files.writeString(Store.notes(id), VisionAgent.str(v, "notes"));
+        return new JsonObject();
+    }
+
+    // ---- what the reads of a skill's form found: windows, tabs, fields and buttons, by name only ----
+
+    static JsonObject inventory(JsonObject in) throws IOException {
+        String id = VisionAgent.str(in, "form");
+        dictionary(id);
+        JsonObject out = new JsonObject();
+        out.add("details", keepDetails(id, in.has("add") ? in.getAsJsonArray("add") : new JsonArray()));
+        out.add("fields", checkFields(id));
+        return out;
+    }
+
+    /** Adds reads to inventory/<id>.json: one entry for each window, tab, kind and label. */
+    static synchronized JsonArray keepDetails(String id, JsonArray reads) throws IOException {
+        Path file = HOME.resolve("inventory/" + id + ".json");
+        JsonArray all = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonArray() : new JsonArray();
+        if (reads.isEmpty()) return all;
+        Map<String, JsonObject> byName = new LinkedHashMap<>();
+        all.forEach(i -> byName.put(detail(i.getAsJsonObject()), i.getAsJsonObject()));
+        for (JsonElement read : reads) for (JsonElement e : read.getAsJsonObject().getAsJsonArray("items")) {
+            JsonObject item = e.getAsJsonObject().deepCopy();
+            item.addProperty("window", VisionAgent.str(read.getAsJsonObject(), "window"));
+            byName.put(detail(item), item);
+        }
+        JsonArray kept = new JsonArray();
+        byName.values().forEach(kept::add);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, pretty(kept));
+        return kept;
+    }
+
+    static String detail(JsonObject i) {
+        return VisionAgent.str(i, "window") + "|" + VisionAgent.str(i, "tab") + "|" + VisionAgent.str(i, "kind") + "|" + VisionAgent.str(i, "label");
+    }
+
     static JsonObject saveSkill(JsonObject in) throws Exception {
         JsonObject form = in.has("sheet") ? Sheet.read(VisionAgent.str(in, "sheet")) : in.getAsJsonObject("dictionary");
         if (in.has("own")) override(in.getAsJsonObject("own"), form); // a new skill keeps what this request named
@@ -1182,6 +1631,7 @@ public class AgentGui {
         if (Files.exists(Store.definition(id))) throw new IllegalStateException("There is already a skill named " + id + ". Enter another skill name.");
         Files.createDirectories(file.getParent());
         write(file, id, form);
+        if (in.has("details")) keepDetails(id, in.getAsJsonArray("details"));
         if (!Files.exists(notes))
             Files.writeString(notes, "# Skill: " + VisionAgent.str(form, "about") + "\n\n## " + (form.has("parts") ? "Combined skill" : VisionAgent.str(form, "function"))
                     + (form.has("parts") ? "\n- Add what a person needs to know about running these together.\n"
@@ -1199,7 +1649,7 @@ public class AgentGui {
         if (!Store.isShared(id)) dictionary(id); // only an existing skill
         Path notes = Store.notes(id);
         JsonObject out = new JsonObject();
-        if (!Store.isShared(id)) out.addProperty("details", Sheet.write(ownFile(id)));
+        if (!Store.isShared(id)) out.addProperty("details", Sheet.write(withoutTabs(ownFile(id))));
         out.addProperty("notes", Files.exists(notes) ? Files.readString(notes) : "");
         return out;
     }
@@ -1207,13 +1657,34 @@ public class AgentGui {
     static synchronized JsonObject updateSkill(JsonObject in) throws Exception {
         String id = VisionAgent.str(in, "form");
         readSkill(id);
+        Versions.keep(id, "before an edit");
         if (!Store.isShared(id)) {
             JsonObject skill = Sheet.read(VisionAgent.str(in, "details"));
+            keepTabs(ownFile(id), skill);
+            if (in.has("own")) override(in.getAsJsonObject("own"), skill);
             checkSkill(skill.toString(), id); // before anything is written: one broken file would hide every skill
             write(Store.definition(id), id, skill);
         }
         Files.writeString(Store.notes(id), VisionAgent.str(in, "notes").strip() + "\n");
         return new JsonObject();
+    }
+
+    /** A saved skill's sheet does not show tabs: the agent needs them, the person does not. */
+    static JsonObject withoutTabs(JsonObject skill) {
+        JsonObject shown = skill.deepCopy();
+        for (String block : new String[] {"header", "line"}) if (shown.has(block))
+            shown.getAsJsonObject(block).asMap().values().forEach(f -> f.getAsJsonObject().remove("tab"));
+        return shown;
+    }
+
+    /** Gives an edited sheet's fields their saved tabs back. A tab written in the sheet, or a new label, wins. */
+    static void keepTabs(JsonObject saved, JsonObject edited) {
+        for (String block : new String[] {"header", "line"}) if (saved.has(block) && edited.has(block))
+            for (var e : edited.getAsJsonObject(block).entrySet()) {
+                JsonObject now = e.getValue().getAsJsonObject(), was = saved.getAsJsonObject(block).getAsJsonObject(e.getKey());
+                if (was != null && was.has("tab") && !now.has("tab") && VisionAgent.str(was, "label").equals(VisionAgent.str(now, "label")))
+                    now.add("tab", was.get("tab"));
+            }
     }
 
     /**
@@ -1271,7 +1742,7 @@ public class AgentGui {
             JsonObject now = after.has(block) ? after.getAsJsonObject(block) : new JsonObject();
             for (var field : now.entrySet())
                 for (String key : field.getValue().getAsJsonObject().keySet())
-                    if (!key.matches("title|label|aliases|required|type|current"))
+                    if (!key.matches("title|label|aliases|required|type|current|tab"))
                         found.add("Field \"" + field.getKey() + "\": \"" + key + "\" is not a setting a field has, so it is ignored.");
             if (before.has(block)) for (String key : before.getAsJsonObject(block).keySet())
                 if (!now.has(key)) found.add("Field \"" + key + "\" was removed or renamed. Saved samples that give it will no longer enter it.");
@@ -1428,6 +1899,12 @@ public class AgentGui {
 
     static final Pattern STEP = Pattern.compile(
             "^\\[(AGENT \\+ VISION|AGENT)\\](?: \\(on vision's correction\\))? \\d+\\. (.*?)\\s{3}(ok|FAILED)(.*?)(?:\\s\\s<(.*)>)?$");
+
+    static JsonObject messages() throws IOException {
+        JsonObject out = new JsonObject();
+        out.add("messages", Messages.seen(Path.of(".ta-profile/vision-runs")));
+        return out;
+    }
 
     static JsonObject history() throws IOException {
         List<Path> logs = new ArrayList<>();
@@ -1616,11 +2093,13 @@ public class AgentGui {
         JsonArray steps = new JsonArray();
         boolean repeated = false; // the steps are listed again at the end of the log
         JsonArray shots = new JsonArray();
+        JsonArray reviewList = new JsonArray(); // the lines as written: the page reads and colors them
         Map<String, String> numbers = new LinkedHashMap<>(); // by number: a later line says more about the same one
         for (String line : Files.readAllLines(log)) {
             Matcher m = STEP.matcher(line);
             if (line.startsWith("Who did each step")) repeated = true;
             else if (line.startsWith("SHOT ")) shots.add(line.substring(5));
+            else if (line.startsWith("[MODEL REVIEW ")) reviewList.add(line);
             else if (m.matches() && !repeated) {
                 JsonObject s = new JsonObject();
                 s.addProperty("what", m.group(2));
@@ -1652,6 +2131,7 @@ public class AgentGui {
         out.add("video", video);
         out.addProperty("videoBytes", Video.size(log.resolveSibling("video")));
         out.add("shots", shots);
+        out.add("reviewList", reviewList);
         JsonArray created = new JsonArray();
         numbers.values().forEach(created::add);
         out.add("numbers", created);
@@ -1727,11 +2207,18 @@ public class AgentGui {
         synchronized (AgentGui.class) {
             working = busy;
         }
+        // The window names are cached; the refresh button has them read again, never beside a run.
+        if (in.has("rescan") && !working) {
+            synchronized (titles) {
+                titles.clear();
+            }
+        }
         out.add("sessions", sessions(working));
         out.addProperty("model", VisionAgent.model);
         JsonObject forms = new JsonObject();
         dictionaries().forEach(forms::add);
         out.add("forms", forms);
+        out.add("navigation", Names.saved());
         synchronized (AgentGui.class) {
             boolean running = busy;
             out.addProperty("running", running);

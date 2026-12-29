@@ -42,7 +42,7 @@ public class Stuck {
 
     static boolean guarded(JsonObject step) {
         String op = HybridAgent.str(step, "op"), target = HybridAgent.norm(HybridAgent.str(step, "target"));
-        return op.matches("save|approve") || HybridAgent.str(step, "commit").equals("true") || target.equals("save") || target.startsWith("approve")
+        return op.matches("save|approve|webpage|button") || HybridAgent.str(step, "commit").equals("true") || target.equals("save") || target.startsWith("approve")
                 || HybridAgent.str(step, "key").replace(" ", "").equalsIgnoreCase("Ctrl+S")
                 || HybridAgent.str(step, "path").toLowerCase().contains("save");
     }
@@ -54,6 +54,9 @@ public class Stuck {
         JsonObject advice = advice(blamed, problem, s, rows);
 
         List<Option> options = new ArrayList<>();
+        int at = problem.indexOf(HybridAgent.NEW_WINDOW), end = problem.indexOf("\" opened", at + 1);
+        String window = at < 0 || end < 0 ? "" : problem.substring(at + HybridAgent.NEW_WINDOW.length(), end);
+        if (!window.isEmpty()) options.add(new Option("same", "It is the same form, carry on and remember it in the skill"));
         if (sets && !rows.isEmpty()) options.add(new Option("pick", "Pick from the list Forms is showing"));
         if (sets) options.add(new Option("value", "Enter another value for " + HybridAgent.str(blamed, "field")));
         String click = HybridAgent.str(advice, "click").strip();
@@ -79,6 +82,10 @@ public class Stuck {
         JsonObject again = blamed;
         switch (key) {
             case "stop" -> { return -1; }
+            case "same" -> {
+                HybridAgent.sameWindow(window);
+                if (!sets) again = null; // only entering a value is safe to do twice
+            }
             case "pick" -> {
                 if (!pick(rows)) return -1;
                 forget(blamed);
@@ -134,12 +141,13 @@ public class Stuck {
     /** The model's reading of the situation. The options stand without it, so a failure here only loses the text. */
     static JsonObject advice(JsonObject blamed, String problem, FormsSnapshot s, List<Element> rows) {
         if (!Shots.aiOn()) return new JsonObject();
+        long since = System.currentTimeMillis();
         try {
             HybridAgent.ui.status("Working out what you can do");
             HybridAgent.modelReviews++;
             StringBuilder list = new StringBuilder();
             rows.stream().limit(MAX_CHOICES).forEach(r -> list.append('\n').append(r.label()));
-            return VisionAgent.json(VisionAgent.chat(
+            JsonObject advice = VisionAgent.json(VisionAgent.chat(
                     "You help a person whose program stopped while filling an Oracle Forms window. Use plain words.",
                     "Failed step: " + HybridAgent.describe(blamed) + "\nProblem: " + problem
                             + (list.isEmpty() ? "" : "\nRows of the list on screen:" + list)
@@ -150,8 +158,11 @@ public class Stuck {
                             + "\"recommend\":\"one of: " + (rows.isEmpty() ? "" : "pick, ") + "value, click, retry, skip, stop\"}.",
                     VisionAgent.shot(950 + ++shots), Schema.object("explain", Schema.text(), "click", Schema.text(),
                             "recommend", Schema.oneOf("pick", "value", "click", "retry", "skip", "stop"))));
+            HybridAgent.reviewed("warn", "Advice on your choices", since, VisionAgent.str(advice, "explain"));
+            return advice;
         } catch (Exception e) {
             HybridAgent.ui.log("   the model could not be asked: " + e.getMessage());
+            HybridAgent.reviewed("warn", "Advice on your choices", since, "could not run: " + e.getMessage());
             return new JsonObject();
         }
     }

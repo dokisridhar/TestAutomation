@@ -68,6 +68,8 @@ import javax.accessibility.AccessibleSelection;
  * {@code CLICK <window>\t<label>\t<index>} dispatches press, release and click to the centre of the component and
  * answers {@code OK x y w h} (its window-relative bounds, so the caller can check it hit the intended control).
  * {@code TYPE <window>\t<label>\t<index>\t<text>} focuses it and sends one key-typed event per character.
+ * {@code TABS} lists the tab pages of the showing tab bars ({@code TABPAGE, window, name, selected, y});
+ * {@code TAB <window>\t<name>} clicks one of them (an empty window matches any).
  *
  * <p>The whole agent is one class (instances play the server-thread and the collector role through
  * {@link Runnable}) so the framework can assemble the jar from a single class file.
@@ -75,7 +77,7 @@ import javax.accessibility.AccessibleSelection;
 public final class FormsAgent implements Runnable, AWTEventListener, java.awt.KeyEventDispatcher {
 
     /** Bumped whenever the protocol changes; reported by INFO. */
-    private static final int AGENT_VERSION = 11;
+    private static final int AGENT_VERSION = 12;
     private static final int REQUEST_TIMEOUT_MS = 15_000;
     /** Time a client has to send its request line; a silent connection must not hold the agent. */
     private static final int READ_TIMEOUT_MS = 3_000;
@@ -175,6 +177,9 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 case "BOUNDS": boundsOfMainWindow(); break;
                 case "ACT": act(); break;
                 case "MENU": menu(); break;
+                case "WINDOWS": windows(); break;
+                case "TABS": tabs(null, null); break;
+                case "TAB": tabs(args[0], args[1]); break;
                 case "FOCUS": focus(); break;
                 case "KEY": key(); break;
                 case "WHEEL": wheel(); break;
@@ -320,6 +325,21 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             synchronized (ACT_LOCK) {
                 return runOnQueues("FOCUS", new String[] {target[0], target[1], target[2]},
                         REQUEST_TIMEOUT_MS / 2, true, false, "OK") + "END\n";
+            }
+        }
+        if ("WINDOWS".equals(command)) {
+            return runOnQueues("WINDOWS", null, REQUEST_TIMEOUT_MS / 2, false, false, null) + "END\n";
+        }
+        if ("TABS".equals(command)) {
+            return runOnQueues("TABS", null, REQUEST_TIMEOUT_MS / 2, false, false, null) + "END\n";
+        }
+        if (line.startsWith("TAB ")) {
+            String[] t = line.substring(4).split("\t", -1);
+            if (t.length < 2) {
+                return "ERROR bad tab request\nEND\n";
+            }
+            synchronized (ACT_LOCK) {
+                return runOnQueues("TAB", new String[] {t[0], t[1]}, REQUEST_TIMEOUT_MS / 2, true, true, "OK") + "END\n";
             }
         }
         if (line.startsWith("MENU ")) {
@@ -783,6 +803,120 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
     }
 
+    /** Runs on a Forms event thread: {@code WIN, id, title} for each showing Forms window; the id outlives a new title. */
+    private void windows() {
+        try {
+            for (Window w : Window.getWindows()) {
+                windowsIn(w);
+            }
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    private void windowsIn(Component c) {
+        if (!c.isShowing()) {
+            return;
+        }
+        if ("WINDOW".equals(kindOf(c))) {
+            collected.append("WIN\t").append(System.identityHashCode(c)).append('\t').append(sanitize(accessibleName(c))).append('\n');
+        }
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                windowsIn(child);
+            }
+        }
+    }
+
+    /** Runs on a Forms event thread: lists the tab pages ({@code wanted == null}), or clicks the one of this name. */
+    private void tabs(String window, String wanted) {
+        try {
+            java.util.Set<String> listed = new java.util.HashSet<String>();
+            for (Window w : Window.getWindows()) {
+                if (w.isShowing() && tabsIn(w, "", window, wanted, listed)) {
+                    collected.append("OK\n");
+                    return;
+                }
+            }
+            if (wanted != null) {
+                collected.append("NOTFOUND\n");
+            }
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    /** True once the wanted tab was clicked. */
+    private boolean tabsIn(Component c, String window, String wantWindow, String wanted, java.util.Set<String> listed) {
+        if (!c.isShowing()) {
+            return false;
+        }
+        String kind = kindOf(c);
+        String current = "WINDOW".equals(kind) ? accessibleName(c) : window;
+        AccessibleContext ac = c.getAccessibleContext();
+        if (ac != null && ("TAB".equals(kind) || "page tab list".equalsIgnoreCase(roleOf(c)))) {
+            AccessibleSelection selection = ac.getAccessibleSelection();
+            for (int i = 0; i < ac.getAccessibleChildrenCount(); i++) {
+                Accessible child = ac.getAccessibleChild(i);
+                AccessibleContext cc = child == null ? null : child.getAccessibleContext();
+                String name = cc == null || cc.getAccessibleName() == null ? "" : cc.getAccessibleName().trim();
+                if (name.isEmpty()) {
+                    continue;
+                }
+                if (wanted == null) {
+                    // A tab bar can be met twice; only the first answers truthfully which tab is selected.
+                    if (!listed.add(current + "\t" + name)) {
+                        continue;
+                    }
+                    boolean selected = selection != null && selection.isAccessibleChildSelected(i)
+                            || cc.getAccessibleStateSet().contains(javax.accessibility.AccessibleState.SELECTED);
+                    collected.append("TABPAGE\t").append(sanitize(current)).append('\t').append(sanitize(name)).append('\t')
+                            .append(selected).append('\t').append(originInWindow(c)[1]).append('\n');
+                } else if (name.equalsIgnoreCase(wanted.trim())
+                        && (wantWindow.isEmpty() || current.trim().equalsIgnoreCase(wantWindow.trim()))) {
+                    javax.accessibility.AccessibleComponent page = cc.getAccessibleComponent();
+                    java.awt.Rectangle r = page == null ? null : page.getBounds();
+                    if (r == null || r.width <= 0 || r.height <= 0) {
+                        continue;
+                    }
+                    // The tab strip is a component of its own inside the tab panel, and only it reacts to the mouse.
+                    int x = r.x + r.width / 2;
+                    int y = r.y + r.height / 2;
+                    Component strip = c instanceof Container ? deepest(c, x, y) : null;
+                    if (strip == null) {
+                        strip = c;
+                    }
+                    int[] outer = originInWindow(c);
+                    int[] inner = originInWindow(strip);
+                    click(strip, x + outer[0] - inner[0], y + outer[1] - inner[1]);
+                    return true;
+                }
+            }
+        }
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                if (tabsIn(child, current, wantWindow, wanted, listed)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Press, release and click events at a point of a component; no OS mouse is used. */
+    private static void click(Component target, int x, int y) {
+        long when = System.currentTimeMillis();
+        int mask = InputEvent.BUTTON1_MASK;
+        target.dispatchEvent(new MouseEvent(target, MouseEvent.MOUSE_ENTERED, when, 0, x, y, 0, false));
+        target.dispatchEvent(new MouseEvent(target, MouseEvent.MOUSE_PRESSED, when, mask, x, y, 1, false, MouseEvent.BUTTON1));
+        target.dispatchEvent(new MouseEvent(target, MouseEvent.MOUSE_RELEASED, when + 40, 0, x, y, 1, false, MouseEvent.BUTTON1));
+        target.dispatchEvent(new MouseEvent(target, MouseEvent.MOUSE_CLICKED, when + 41, 0, x, y, 1, false, MouseEvent.BUTTON1));
+    }
+
     /** Press, typed and release for one character, as a keyboard would send them (Forms fields differ in which they use). */
     private static void typeChar(Component target, char ch) {
         if (Character.isISOControl(ch)) {
@@ -864,7 +998,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
     private static Component findTarget(Component c, String window, String wantWindow, String wantLabel,
                                         int wantIndex, int[] seen,
                                         boolean partial) {
-        if (!c.isShowing()) {
+        if (!c.isShowing() || isCovered(c)) {
             return null;
         }
         String label = accessibleName(c);
@@ -1153,7 +1287,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
 
     /** The showing controls of this kind and name whose left edge is (almost) at {@code x}. */
     private static void sameColumn(Component c, String label, String kind, int x, List<Component> out) {
-        if (c == null || !c.isShowing()) {
+        if (c == null || !c.isShowing() || isCovered(c)) {
             return;
         }
         if (kind.equals(kindOf(c)) && label.equals(accessibleName(c)) && Math.abs(c.getLocationOnScreen().x - x) <= 4) {
@@ -1527,8 +1661,32 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
     }
 
+    /**
+     * Forms keeps the canvases of the other sub-tabs "showing", stacked behind the open one; only their order says which
+     * is on top (child 0 is painted last). True for a canvas that a canvas above it covers completely.
+     */
+    private static boolean isCovered(Component c) {
+        Container parent = c.getParent();
+        if (parent == null || !isCanvas(c)) {
+            return false;
+        }
+        for (Component above : parent.getComponents()) {
+            if (above == c) {
+                return false;
+            }
+            if (above.isVisible() && isCanvas(above) && above.getBounds().contains(c.getBounds())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isCanvas(Component c) {
+        return c.getClass().getName().endsWith(".FScrollBox");
+    }
+
     private static void walk(Component c, String window, Component focus, StringBuilder out) {
-        if (!c.isShowing()) {
+        if (!c.isShowing() || isCovered(c)) {
             return;
         }
         String label = accessibleName(c);

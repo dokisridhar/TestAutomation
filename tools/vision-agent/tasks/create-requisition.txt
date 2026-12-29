@@ -1,3 +1,5 @@
+Skill: requisitions
+
 The Navigator is showing and no form is open. Open the function "Requisitions" from the Navigator. Then create a new requisition.
 
 1. Press Ctrl+L in the Navigator, find Requisitions and open it.

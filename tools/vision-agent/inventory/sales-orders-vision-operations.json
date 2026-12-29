@@ -1,0 +1,800 @@
+[
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Customer",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Order Number",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Customer Number",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Customer Contact",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Order Type",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Salesperson",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Customer PO",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Price List",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Ship To Address1",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Ship To Address5",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Bill To Location",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Date Ordered",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Bill To Address1",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Currency",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Bill To Address2",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Bill To Address5",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Ship To Location",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Status",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Subtotal",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Tax",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Charges",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Blanket Number",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "BUTTON",
+    "label": "Open Folder...",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "FIELD",
+    "label": "Folder Title",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "BUTTON",
+    "label": "Configurator",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "BUTTON",
+    "label": "Actions",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "BUTTON",
+    "label": "Related Items",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "BUTTON",
+    "label": "Availability",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "BUTTON",
+    "label": "Book Order",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Customer",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Order Number",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Customer Number",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Customer Contact",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Order Type",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Salesperson",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Customer PO",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Price List",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Ship To Address1",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Ship To Address5",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Bill To Location",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Date Ordered",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Bill To Address1",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Currency",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Bill To Address2",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Bill To Address5",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Ship To Location",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Status",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Subtotal",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Tax",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Charges",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Blanket Number",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "BUTTON",
+    "label": "Open Folder...",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "FIELD",
+    "label": "Folder Title",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "BUTTON",
+    "label": "Configurator",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "BUTTON",
+    "label": "Actions",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "BUTTON",
+    "label": "Related Items",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "BUTTON",
+    "label": "Availability",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Order Information > Main",
+    "kind": "BUTTON",
+    "label": "Book Order",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Order Information",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Line Items",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Main",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Others",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Qty",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "UOM",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Request Date",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Schedule Ship Date",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Line Type",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Qty Cancelled",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Qty Shipped",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Reason",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Comments",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Tax Code",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Salesrep",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Order Source",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Order Source Reference",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Order Source Line Reference",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Unit Price",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Status",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Extended Price",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Line",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Ordered Item",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Line Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Service Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Line Qty",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Description",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "BUTTON",
+    "label": "Open Folder...",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Folder Title",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "FIELD",
+    "label": "Order Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "BUTTON",
+    "label": "Configurator",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "BUTTON",
+    "label": "Actions",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "BUTTON",
+    "label": "Related Items",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "BUTTON",
+    "label": "Availability",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Main",
+    "kind": "BUTTON",
+    "label": "Book Order",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Pricing",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Shipping",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Addresses",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Returns",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "",
+    "kind": "TAB",
+    "label": "Services",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Schedule Arrival Date",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Source Type",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Planning Priority",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Qty",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Warehouse",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Shipping Method",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Freight Terms",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Schedule Ship Date",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Request Date",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Promise Date",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Qty Shipped",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Ship Set",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Arrival Set",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Receiving Org",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Shipping Instructions",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Packing Instructions",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Shipment Priority",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Qty Reserved",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Fulfillment Set",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Line",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Ordered Item",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Line Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Service Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Line Qty",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Description",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "BUTTON",
+    "label": "Open Folder...",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Folder Title",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "FIELD",
+    "label": "Order Total",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "BUTTON",
+    "label": "Configurator",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "BUTTON",
+    "label": "Actions",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "BUTTON",
+    "label": "Related Items",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "BUTTON",
+    "label": "Availability",
+    "window": "Sales Orders (Vision Operations)"
+  },
+  {
+    "tab": "Line Items > Shipping",
+    "kind": "BUTTON",
+    "label": "Book Order",
+    "window": "Sales Orders (Vision Operations)"
+  }
+]

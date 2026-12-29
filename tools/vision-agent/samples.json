@@ -87,5 +87,110 @@
         }
       ]
     }
+  },
+  {
+    "name": "create a sales order for customer Busine",
+    "text": "create a sales order for customer Business World, item AS54888, quantity 1, warehouse M1, and check the order status is Entered"
+  },
+  {
+    "name": "create a sales order for configurator",
+    "text": "create a sales order for customer Business World, item CN97444, quantity 1, warehouse M1, and check the order status is Entered",
+    "form": "skill:sales-orders-vision-operations",
+    "values": {
+      "header": {
+        "customer": "Business World"
+      },
+      "lines": [
+        {
+          "orderedItem": "AS54888",
+          "qty": "1",
+          "warehouse": "M1"
+        }
+      ],
+      "expect": [
+        {
+          "field": "Status",
+          "value": "Entered",
+          "tab": "Order Information > Main"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Sales order with a configured item",
+    "text": "create a sales order for customer Business World, item CN97444, quantity 1, warehouse M1, configure with options CM54321 and CM13139, and check that Status is Entered",
+    "form": "skill:sales-orders-vision-operations",
+    "values": {
+      "header": {
+        "customer": "Business World"
+      },
+      "lines": [
+        {
+          "orderedItem": "CN97444",
+          "qty": "1",
+          "warehouse": "M1",
+          "configuration": "CM54321, CM13139"
+        }
+      ],
+      "expect": [
+        {
+          "field": "Status",
+          "value": "Entered",
+          "tab": "Order Information > Main"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Sales order with a configured item, then book it",
+    "text": "create a sales order for customer Business World, item CN97444, quantity 1, warehouse M1, configure with options CM54321 and CM13139, book the order, and check that Status is Booked",
+    "form": "skill:sales-orders-vision-operations",
+    "values": {
+      "header": {
+        "customer": "Business World",
+        "book": "yes"
+      },
+      "lines": [
+        {
+          "orderedItem": "CN97444",
+          "qty": "1",
+          "warehouse": "M1",
+          "configuration": "CM54321, CM13139"
+        }
+      ],
+      "expect": [
+        {
+          "field": "Status",
+          "value": "Booked",
+          "tab": "Order Information > Main"
+        }
+      ]
+    }
+  },
+  {
+    "name": "create a sales order for CN82441 New",
+    "text": "create a sales order for customer Business World, item CN82441, quantity 1, warehouse M1, configure with options CM15138, CM38060, CM08830 and SB86662, book the order, and check that Status is Booked",
+    "form": "skill:sales-orders-vision-operations",
+    "values": {
+      "header": {
+        "customer": "Business World",
+        "book": "yes"
+      },
+      "lines": [
+        {
+          "orderedItem": "CN82441",
+          "qty": "1",
+          "warehouse": "M1",
+          "configuration": "CM15138, CM38060, CM00830, SBB6662"
+        }
+      ],
+      "expect": [
+        {
+          "field": "Status",
+          "value": "Booked",
+          "tab": "Order Information > Main"
+        }
+      ]
+    }
   }
 ]
