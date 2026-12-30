@@ -1719,7 +1719,9 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             emitRows(c, currentWindow, type, out);
         } else if (type.endsWith(".LWMenuBar")) {
             emitMenuItems(c.getAccessibleContext(), "", true, currentWindow, type, out, 0);
-        } else if (type.endsWith(".VTList") && "Function List".equals(label)) {
+        } else if (type.endsWith(".VTList") && ("Function List".equals(label)
+                || label.isEmpty() && currentWindow.startsWith("Navigator"))) {
+            // some sessions leave the menu list unnamed; the other list beside it (Top Ten) always has a name
             emitMenuRows(c, currentWindow, type, out);
         }
         if (c instanceof Container) {

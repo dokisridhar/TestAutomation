@@ -177,6 +177,23 @@ public class OpenForms {
         return web;
     }
 
+    /** Logs out of the web pages in the browser this program signed in with; the browser stays open. */
+    static void logOut(java.util.function.Consumer<String> say) throws Exception {
+        if (!browserRunning()) {
+            say.accept("No signed-in browser is open, so there is nothing to log out of");
+            return;
+        }
+        configure();
+        DriverManager.getPage();
+        OafLoginPage web = new OafLoginPage();
+        web.openLoginPage(); // the Home page when still signed in, else the login page
+        if (web.isHomePageDisplayed()) {
+            web.logout();
+            if (!web.isLoggedOut()) throw new IllegalStateException("the login page did not appear after Logout");
+        }
+        say.accept("Logged out");
+    }
+
     /** The settings every program that signs in needs. */
     static void configure() {
         System.setProperty("app.id", "ebs");

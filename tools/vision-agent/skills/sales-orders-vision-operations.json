@@ -12,44 +12,57 @@
     "customer": {
       "title": "Customer",
       "label": "Customer",
-      "tab": "Order Information > Main",
-      "aliases": []
+      "aliases": [],
+      "tab": "Order Information > Main"
     },
     "book": {
       "title": "Book the order",
       "label": "Book Order",
-      "type": "button",
       "done": "Booked",
-      "aliases": ["book it", "book the order", "booking"]
+      "type": "button",
+      "aliases": [
+        "book it",
+        "book the order",
+        "booking"
+      ]
     }
   },
   "line": {
     "orderedItem": {
       "title": "Ordered Item",
       "label": "Ordered Item",
-      "tab": "Line Items > Main",
-      "aliases": []
+      "aliases": [],
+      "tab": "Line Items > Main"
     },
     "qty": {
       "title": "Qty",
       "label": "Qty",
-      "tab": "Line Items > Main",
       "type": "number",
-      "aliases": []
+      "aliases": [],
+      "tab": "Line Items > Main"
     },
     "warehouse": {
       "title": "Warehouse",
       "label": "Warehouse",
-      "tab": "Line Items > Shipping",
+      "aliases": [],
+      "tab": "Line Items > Shipping"
+    },
+    "scheduleShipDate": {
+      "title": "Schedule Ship Date",
+      "label": "Schedule Ship Date",
       "aliases": []
     },
     "configuration": {
       "title": "Configuration options",
       "label": "Configurator",
-      "type": "page",
-      "then": "click Finish",
       "expand": "Expand All",
-      "aliases": ["configure with", "options", "configuration"]
+      "then": "click Finish",
+      "type": "page",
+      "aliases": [
+        "configure with",
+        "options",
+        "configuration"
+      ]
     }
   }
 }

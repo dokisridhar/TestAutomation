@@ -166,6 +166,7 @@ final class Flow {
                     command.addAll(command.size() - 1, List.of("--quick", "--stay"));
                     if (VisionAgent.str(own, "unattended").equals("true")) command.add(command.size() - 1, "--unattended");
                     if (VisionAgent.str(own, "video").equals("true")) command.add(command.size() - 1, "--video");
+                    if (VisionAgent.str(own, "discard").equals("true")) command.add(command.size() - 1, "--discard");
                     Files.writeString(Path.of(command.getLast()), planned.toString());
                     if (agent != null && agent.isAlive()) {
                         JsonObject then = new JsonObject();
@@ -209,6 +210,9 @@ final class Flow {
                 emit(state);
                 if (!(mode.equals("save") || mode.equals("approve")) && !web) {
                     line("Stopping after step " + (i + 1) + ": only Fill and save, or approve, runs the next steps.");
+                    end(agent);
+                    agent = null;
+                    leave(own, mode, pid);
                     return;
                 }
                 String wait = VisionAgent.str(part, "wait");
@@ -222,10 +226,21 @@ final class Flow {
             else {
                 line("WORKFLOW complete.");
                 forget();
+                end(agent);
+                agent = null;
+                leave(own, mode, pid);
             }
         } finally {
             end(agent);
         }
+    }
+
+    /** Signs out once the workflow has succeeded, when that was asked for. */
+    static void leave(JsonObject own, String mode, String pid) throws Exception {
+        if (!AgentGui.leaves(own, mode)) return;
+        ProcessBuilder out = AgentGui.signOut(pid, own);
+        if (out == null) line(AgentGui.SEVERAL_FORMS);
+        else follow(out.start());
     }
 
     /** Closing its input tells a waiting agent there are no more steps. */

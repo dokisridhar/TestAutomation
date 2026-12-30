@@ -63,6 +63,11 @@ Also:
 - F4 closes an open form. On the bare Navigator F4 exits Oracle Applications, so never press it there.
 - Switching responsibility has no shortcut (see above).
 
+## Changing responsibility
+- Forms disables File > Switch Responsibility while a form is open.
+- The program does this by itself: it closes each open form with F4 until only the Navigator is left, then uses File > Switch Responsibility.
+- F4 is never pressed on the bare Navigator. If Forms asks to save changes while a form is closing, the person answers.
+
 ## Buttons
 - A button that is named is looked for on the form that has the cursor, and nowhere else. A dialog such as New Document has its own "Create"; the one on the window behind it is not the same button.
 - Several forms can have the same title. The one with the cursor is the one meant, not any window with that name.

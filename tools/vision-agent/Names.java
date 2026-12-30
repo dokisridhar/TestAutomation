@@ -69,6 +69,33 @@ final class Names {
                 .thenComparingInt(n -> distance(plain(wanted), plain(n)))).limit(most).toList();
     }
 
+    /**
+     * The heading of the second column in list rows that read "first value Heading:value": the capitalized words
+     * before the last colon that every row ends with. Empty when the rows have one column.
+     */
+    static String column(List<String> rows) {
+        List<String> shared = null;
+        for (String row : rows) {
+            int colon = row.lastIndexOf(':');
+            if (colon < 0) return "";
+            String[] words = row.substring(0, colon).trim().split(" +");
+            List<String> tail = new ArrayList<>();
+            // The first word is never the heading: a row starts with its first column.
+            for (int i = words.length - 1; i > 0 && words[i].matches("\\p{Lu}[\\p{L}-]*"); i--) tail.add(0, words[i]);
+            if (shared == null) shared = tail;
+            while (!shared.isEmpty() && (tail.size() < shared.size()
+                    || !tail.subList(tail.size() - shared.size(), tail.size()).equals(shared))) shared.remove(0);
+        }
+        return shared == null ? "" : String.join(" ", shared);
+    }
+
+    /** The rows without the column of that heading and what follows it. */
+    static List<String> firstColumn(List<String> rows, String header) {
+        if (header.isEmpty()) return rows;
+        Pattern rest = Pattern.compile("\\s+" + Pattern.quote(header) + ":.*$");
+        return rows.stream().map(row -> rest.matcher(row).replaceFirst("").trim()).toList();
+    }
+
     /** A name a run used in place of the one it was given: what it names, the given one, the real one. */
     record Correction(String what, String from, String to) {}
 

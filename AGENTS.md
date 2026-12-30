@@ -32,6 +32,10 @@ From now on, make changes only inside the `tools/vision-agent/` folder. The rest
 
 Write only generic logic. No code is specific to one page, form, button, field, responsibility or business object. What differs between them belongs in data (skills, notes, settings), not in code. When you find specific code, make it generic. Code outside `tools/vision-agent` is still changed only when asked (see above): report it there instead.
 
+## Standing rule: a change does not break earlier use
+
+When code is changed, what worked before must still work: every other skill and workflow, saved samples, earlier runs in History and the other ways of using a page. A change made for one skill (such as sales orders) is checked against the others (such as requisition to AutoCreate PO) before it is called done: run the self-test, read and plan a saved request of each skill and workflow affected, and say which were checked and which were not.
+
 ## Standing rule: recording, step phrases and playback stay in sync
 
 Every feature that works through the Forms agent must be done on all of these in the same change:

@@ -18,6 +18,7 @@ framework.
 | Path | Purpose |
 |---|---|
 | `VisionAgent.java` | The vision-only agent: loop, prompts, guards, screen, mouse, keyboard, progress window |
+| `Demo.java` | Teach by doing: records a demonstration and drafts skills from it |
 | `HybridAgent.java` | The hybrid agent. Reuses `VisionAgent.java` for the model, screen, keyboard and progress window |
 | `shared/forms.md` | Forms knowledge given to the model: keys, working rules, how to open forms, window notes |
 | `tasks/*.txt` | One plain-language task per file |
@@ -421,6 +422,17 @@ your words -> model: values only -> you check them -> skills/requisitions.json: 
 The model never names a field or orders a step. "Check only" types nothing; "Fill, do not save" is the default.
 
 Limits: only Requisitions is set up; a new form needs a dictionary and, at present, a change to `AgentGui.dictionary()`; more than one line has not been tried on the live form.
+
+## Teach by doing
+
+**Teach > Start recording** records one demonstration and **Stop and draft** turns it into skills (`Demo.java`). Forms is
+recorded through the Forms agent and the web pages through the Chrome on port 9333, with the framework's own recorders.
+A skill keeps where the person ended up: a corrected value, a cleared record (F5 to F8) and searches in lists of values
+are left out and listed. Approve is never a step; it only marks that approval is allowed. Each record made is a skill, and
+a later one that enters a number shown by an earlier one takes it through a workflow. A web page opened by a Forms button
+becomes a `page` field. A value picked from a Forms list of values is read from the field when the list closes, and a
+run types it into the field, taking the exact entry if a list opens. Error boxes (and errors and warnings on web pages)
+are listed with the draft and written to the skill's notes. Status bar messages are not read.
 
 ## Skills, run history and timing
 

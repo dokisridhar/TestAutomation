@@ -22,6 +22,10 @@ public class SelfTest {
     }
 
     public static void main(String[] args) throws Exception {
+        var menu = List.of("Window", "Window > Cascade", "Window > 1 Navigator - A", "Window > 2 Orders (B) - [New]");
+        check("an open window is found by its numbered entry in the Window menu",
+                "Window > 2 Orders (B) - [New]".equals(HybridAgent.windowEntry(menu, "Orders (B) - [New]")));
+        check("a window the menu does not list is not chosen", HybridAgent.windowEntry(menu, "Orders") == null);
         review();
         fixes();
         namespaces();
@@ -30,9 +34,67 @@ public class SelfTest {
         names();
         titles();
         forms();
+        dates();
+        flatReply();
         webPages();
+        signOut();
+        demo();
         System.out.println(failed == 0 ? "All " + checks + " checks passed." : failed + " of " + checks + " checks failed.");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    static void demo() {
+        var e = new ArrayList<com.centroid.testautomation.core.record.RecordedEvent>();
+        java.util.function.BiConsumer<String, String[]> forms = (type, x) -> e.add(new com.centroid.testautomation.core.record.RecordedEvent(
+                e.size() * 1000L, "FORMS", type, x[0], x[1], x[2], x[3], x[4]));
+        String first = "Orders (Org) - [New]", second = "Buy - [New]";
+        for (String c : "Acx".split("")) forms.accept("CHAR", new String[] {"FIELD", first, "Customer Required", c, ""});
+        forms.accept("KEY", new String[] {"FIELD", first, "Customer Required", "Backspace", ""});
+        forms.accept("CHAR", new String[] {"FIELD", first, "Customer Required", "m", ""});
+        forms.accept("CHAR", new String[] {"FIELD", first, "Lines tab page Qty", "2", "row:1"});
+        forms.accept("KEY", new String[] {"FIELD", first, "Qty", "Ctrl+S", ""});
+        forms.accept("KEY", new String[] {"FIELD", first, "Qty", "F4", ""});
+        forms.accept("CHAR", new String[] {"FIELD", second, "Order", "90001", ""});
+        var saved = Map.of("Orders", Map.of("Order Number", "90001"));
+        JsonObject out = Demo.draft(e, Set.of(), Map.of(), saved, Set.of());
+        var parts = out.getAsJsonArray("parts");
+        check("a record made from another is a second skill", parts.size() == 2);
+        JsonObject one = parts.get(0).getAsJsonObject(), values = one.getAsJsonObject("values");
+        check("a corrected word is one value", values.getAsJsonObject("header").get("customer").getAsString().equals("Acm"));
+        check("a row of a table is a line", values.getAsJsonArray("lines").size() == 1
+                && one.getAsJsonObject("dictionary").getAsJsonObject("line").getAsJsonObject("qty").get("tab").getAsString().equals("Lines"));
+        check("the number is named and passed on", one.getAsJsonObject("dictionary").get("number").getAsString().equals("Order Number")
+                && parts.get(1).getAsJsonObject().getAsJsonArray("pass").toString().contains("header.order"));
+        var at = new ArrayList<>(e.subList(0, 5));
+        at.add(new com.centroid.testautomation.core.record.RecordedEvent(4500, "FORMS", "CHANGE", "FIELD", first, "Customer Required", "Acme Ltd", "list"));
+        JsonObject picked = Demo.draft(at, Set.of(), Map.of(), Map.of(), Set.of(),
+                List.of(new Demo.Said(4700, "Orders", "Customer", "Choose another")));
+        check("a value picked from a list replaces what was typed, without a warning", picked.get("dropped").getAsJsonArray().isEmpty()
+                && picked.getAsJsonArray("parts").get(0).getAsJsonObject().getAsJsonObject("values").getAsJsonObject("header")
+                        .get("customer").getAsString().equals("Acme Ltd"));
+        check("a message is kept for the notes", picked.getAsJsonArray("parts").get(0).getAsJsonObject().get("messages").toString().contains("Choose another"));
+        check("parts can be joined", Demo.draft(e, Set.of(), Map.of(), saved, Set.of(2)).getAsJsonArray("parts").size() == 1);
+        check("the draft is a sheet that reads back", Sheet.read(one.get("sheet").getAsString()).getAsJsonObject("header").has("customer"));
+    }
+
+    static void dates() {
+        var day = java.time.LocalDate.of(2027, 1, 31);
+        for (var e : Map.of("today", "31-JAN-2027", "Today + 7", "07-FEB-2027", "today-1", "30-JAN-2027", "tomorrow", "01-FEB-2027",
+                "today+2w", "14-FEB-2027", "today+1m", "28-FEB-2027", "today+1y", "31-JAN-2028", "05-JAN-2027", "05-JAN-2027",
+                "today's order", "today's order").entrySet())
+            check(e.getKey() + " means " + e.getValue(), AgentGui.date(e.getKey(), day).equals(e.getValue()));
+        JsonObject form = json("{'header':{'note':{},'due':{'type':'date'}},'line':{}}");
+        JsonObject values = json("{'header':{'note':'today','due':'today'},'lines':[]}");
+        AgentGui.dated(form, values);
+        check("a lone word is a date only in a date field", values.getAsJsonObject("header").get("note").getAsString().equals("today")
+                && !values.getAsJsonObject("header").get("due").getAsString().equals("today"));
+    }
+
+    static void flatReply() throws Exception {
+        JsonObject form = json("{'header':{'note':{}},'line':{'item':{}}}");
+        JsonObject out = AgentGui.clean(form, json("{'note':'n','item':'A1'}"));
+        check("values given side by side are not dropped", out.getAsJsonObject("header").get("note").getAsString().equals("n")
+                && out.getAsJsonArray("lines").get(0).getAsJsonObject().get("item").getAsString().equals("A1"));
     }
 
     static void webPages() throws Exception {
@@ -97,6 +159,23 @@ public class SelfTest {
         check("nor with a list of values", HybridAgent.norm("Pricing tab page Ordered ItemList of Values").equals("ordered item"));
         check("Related Items Exists is information", HybridAgent.INFORMATION.contains("APP-ONT-251402"));
         check("a refused value still stops the run", !HybridAgent.INFORMATION.contains("FRM-40212"));
+        check("every open form is closed before switching, never the Navigator",
+                HybridAgent.openForms(titled("Forms main frame", "A form", "Navigator - X", "Another form"))
+                        .equals(List.of("A form", "Another form")));
+        check("nothing is closed on the bare Navigator", HybridAgent.openForms(titled("Forms main frame", "Navigator - X")).isEmpty());
+    }
+
+    static void signOut() {
+        FormsSnapshot asking = FormsSnapshot.parse(List.of("LABEL\tForms main frame\tExit Oracle Applications?\t\t0\t0\t1\t1\ttrue\tfalse\t"));
+        check("the exit question is recognised", HybridAgent.asksToExit(asking, "Exit Oracle Applications?"));
+        check("the Navigator alone asks nothing", !HybridAgent.asksToExit(titled("Forms main frame", "Navigator - X"), "Exit Oracle Applications?"));
+        check("signing out only when asked for", !AgentGui.leaves(json("{}"), "save"));
+        check("signing out after a save", AgentGui.leaves(json("{'exit':true}"), "save"));
+        check("never after fill, do not save", !AgentGui.leaves(json("{'exit':true}"), "fill"));
+    }
+
+    static FormsSnapshot titled(String... titles) {
+        return FormsSnapshot.parse(Arrays.stream(titles).map(t -> "WINDOW\t" + t + "\t" + t + "\t\t0\t0\t1\t1\ttrue\tfalse\t").toList());
     }
 
     static void review() {
@@ -191,6 +270,13 @@ public class SelfTest {
             check(typed + " is corrected", Names.match(typed, real).equals(Optional.of(real.get(0))));
         for (String typed : new String[] {"Order Management Super User", "Inventory, Org M3", "Payables, Vision Operations (USA)"})
             check(typed + " is not guessed", Names.match(typed, real).isEmpty());
+        List<String> rows = List.of("Assets, Vision Operations (USA) Security Group:Standard",
+                "Application Developer Security Group:Standard", "Alert Manager, Vision Enterprises Security Group:Standard");
+        check("the second column is recognized", Names.column(rows).equals("Security Group"));
+        check("the second column is cut from a row", Names.firstColumn(List.of("Purchasing, Vision Operations (USA) Security Group:Standard"),
+                Names.column(rows)).equals(List.of("Purchasing, Vision Operations (USA)")));
+        check("rows of one column are left alone", Names.column(List.of("Sales Orders", "Customers:  Standard")).isEmpty()
+                && Names.firstColumn(List.of("Sales Orders"), "").equals(List.of("Sales Orders")));
         check("two equally near names are not guessed", Names.match("Sales Ordes", List.of("Sales Order", "Sales Orders")).isEmpty());
         JsonObject skill = json("{'responsibility':'Purchasing, Vision Operatons (USA)','function':'Requisitons > Requisitions','window':'Requisitions'}");
         check("the skill's responsibility is corrected", Names.update(skill, new Names.Correction("responsibility",

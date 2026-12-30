@@ -1,5 +1,6 @@
 import com.centroid.testautomation.core.forms.FormsAgentClient;
 import com.centroid.testautomation.core.forms.NavigatorMenu;
+import com.centroid.testautomation.core.config.ConfigManager;
 import com.centroid.testautomation.core.forms.FormsSnapshot;
 import com.centroid.testautomation.core.forms.FormsSnapshot.Element;
 import com.centroid.testautomation.core.forms.PopListChooser;
@@ -20,7 +21,7 @@ import java.util.List;
  * No OCR. Screen, mouse, keyboard, model and progress window come from VisionAgent.java, which is unchanged.
  *
  * <p>Run from the project root after "mvn compile":
- * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/HybridAgent.java --pid N [--no-save] [--no-approve] [--yes-save] [--dry-run] task.txt
+ * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/HybridAgent.java --pid N [--no-save] [--no-approve] [--yes-save] [--dry-run] [--discard] task.txt
  * With --plan the file is the JSON that AgentGui.java writes, and the model does no planning.
  */
 public class HybridAgent {
@@ -63,6 +64,7 @@ public class HybridAgent {
     static final Set<String> knownIds = new HashSet<>(); // the same windows by the agent's id, which a new title keeps
     static final Set<String> known = new HashSet<>(); // the windows of the forms being filled; any other is Forms objecting
     static boolean typed; // this step has typed its value
+    static boolean discardUnsaved; // unsaved changes in a form that was already open are thrown away
     static String notes = ""; // what is written about these forms, for planning and for reviewing a failed step
     static final List<JsonObject> entered = new ArrayList<>(); // values set since the last save, for the check by eye
     static final Map<String, String> captured = new HashMap<>(); // numbers one transaction hands to the next
@@ -86,7 +88,7 @@ public class HybridAgent {
 
     public static void main(String[] args) throws Exception {
         Path home = Path.of("tools/vision-agent"), task = null;
-        boolean dry = false;
+        boolean dry = false, leaving = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--pid" -> VisionAgent.pid = args[++i];
@@ -98,13 +100,16 @@ public class HybridAgent {
                 case "--dry-run" -> dry = true;
                 case "--unattended" -> VisionAgent.unattended = true; // never ask; fail instead
                 case "--video" -> Video.on = true;
+                case "--discard" -> discardUnsaved = true; // chosen on the page: answer No to a save question
+                case "--leave" -> leaving = true; // no task: exit Oracle Forms and log out
                 case "--quick" -> quick = true; // a workflow runs the next step straight away
                 case "--stay" -> stay = true; // more steps of a workflow follow in this window, one "NEXT" line each
                 case "--plan" -> ready = true; // the task file is JSON {"goal", "steps"}; answers come on standard input
                 default -> task = Path.of(args[i]);
             }
         }
-        if (VisionAgent.pid == null || task == null) throw new IllegalArgumentException("usage: --pid <forms pid> [--no-save] [--no-approve] [--yes-save] [--dry-run] [--unattended] <task file>");
+        if (leaving && VisionAgent.pid == null) leave(); // no Forms client is open: only the web session is left
+        if (VisionAgent.pid == null || task == null && !leaving) throw new IllegalArgumentException("usage: --pid <forms pid> [--no-save] [--no-approve] [--yes-save] [--dry-run] [--unattended] <task file>");
         // The program that started this one shows each line as it happens, so nothing may sit in a buffer.
         if (ready) System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         System.setProperty("forms.agent.pid", VisionAgent.pid); // the agent must use this Forms client, not another open one
@@ -112,7 +117,8 @@ public class HybridAgent {
         int[] b = agent.windowBounds().orElseThrow(() -> new IllegalStateException("the Forms agent did not report the Forms window"));
         forms = new Rectangle(b[0], b[1], b[2], b[3]);
         VisionAgent.win = new Rectangle(forms);
-        newRunFolder();
+        if (leaving) Files.createDirectories(VisionAgent.out = Path.of("target/vision-agent/sign-out")); // not a run of its own
+        else newRunFolder();
         VisionAgent.robot = new Robot();
         ui = VisionAgent.progress = new VisionAgent.Progress();
         // Beside Forms when there is room, else minimized: it never covers Forms, so screenshots show the whole window.
@@ -124,6 +130,7 @@ public class HybridAgent {
         });
         ui.log("Forms window " + forms.width + "x" + forms.height + " at " + forms.x + "," + forms.y);
         if (ready) listen();
+        if (leaving) leave();
         while (true) {
             try {
                 ui.log("Bringing the Forms window to the front");
@@ -159,6 +166,56 @@ public class HybridAgent {
         ui.status("Finished. Log: " + VisionAgent.out);
         if (!dry && !quick && !VisionAgent.unattended) Thread.sleep(8_000);
         System.exit(exit);
+    }
+
+    /**
+     * After a run that succeeded, when asked for: exits Oracle Forms, then logs out of the web pages, and ends the
+     * program. The run stays successful whatever happens here, so a problem is only said.
+     */
+    static void leave() {
+        int code = 0;
+        try {
+            if (VisionAgent.pid != null) exitForms();
+            OpenForms.logOut(HybridAgent::say);
+        } catch (Exception e) {
+            say("NOT SIGNED OUT: " + e.getMessage());
+            code = 1;
+        }
+        System.exit(code);
+    }
+
+    static void say(String line) {
+        if (ui == null) System.out.println(line);
+        else ui.log(line);
+    }
+
+    /** Whether Forms is asking to be exited: the question is in a box inside the main window. */
+    static boolean asksToExit(FormsSnapshot s, String question) {
+        String said = popup(s);
+        return said != null && said.contains(question)
+                || s.elements().stream().anyMatch(e -> e.kind().equals("LABEL") && (e.label() + " " + e.text()).contains(question));
+    }
+
+    /** Closes the open forms, presses F4 on the Navigator and answers OK to the exit question only. */
+    static void exitForms() throws Exception {
+        say("Exiting Oracle Forms");
+        VisionAgent.front();
+        closeForms();
+        String question = ConfigManager.getInstance().get("vision.exit.question", "Exit Oracle Applications?");
+        FormsSnapshot s = snapshot();
+        if (!asksToExit(s, question)) {
+            if (!front(s).startsWith("Navigator")) throw new Problem("the Navigator is not in front");
+            VisionAgent.press("F4");
+            for (long end = System.currentTimeMillis() + 10_000; !asksToExit(s = await(), question); )
+                if (System.currentTimeMillis() > end) throw new Problem("F4 on the Navigator did not ask \"" + question + "\"");
+        }
+        var answered = agent.click("Forms main frame", "OK", 0);
+        if (!answered.ok()) throw new Problem("OK on the exit question: " + answered.why());
+        long pid = Long.parseLong(VisionAgent.pid);
+        for (long end = System.currentTimeMillis() + 30_000; ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)
+                && agent.snapshot().map(open -> !open.windows().isEmpty()).orElse(false); Thread.sleep(500))
+            if (System.currentTimeMillis() > end) throw new Problem("Forms is still open after OK");
+        say("Oracle Forms is closed");
     }
 
     /** A workflow runs several steps in one process: the first that did not succeed gives the exit code. */
@@ -686,7 +743,7 @@ public class HybridAgent {
 
     static void responsibility(String name) throws Exception {
         VisionAgent.front();
-        FormsSnapshot s = snapshot();
+        FormsSnapshot s = settled(snapshot());
         String now = currentResponsibility(s);
         JsonObject saved = Names.saved();
         if (saved.has("responsibilities") && Names.match(name, saved.getAsJsonArray("responsibilities").asList().stream()
@@ -696,13 +753,10 @@ public class HybridAgent {
             how.add("already in this responsibility");
             return;
         }
-        if (asksToSave(s)) throw new IllegalStateException(SAVE_QUESTION);
         ui.log("   responsibility " + (now.isEmpty() ? "not shown" : "is " + now) + ", switching to " + name);
-        List<String> offered = switchList();
-        if (!offered.isEmpty()) name = resolve(name, offered, "responsibility");
-        choose(await(), name, "responsibility");
+        name = switchTo(name);
         for (long end = System.currentTimeMillis() + 20_000; !currentResponsibility(s = await()).equalsIgnoreCase(name); ) {
-            if (asksToSave(s)) throw new IllegalStateException(SAVE_QUESTION);
+            s = settled(s);
             if (System.currentTimeMillis() > end) throw new Problem("Forms did not switch to " + name
                     + (currentResponsibility(s).isEmpty() ? "" : "; it shows " + currentResponsibility(s)));
         }
@@ -730,13 +784,140 @@ public class HybridAgent {
         }
     }
 
-    /** Opens File > Switch Responsibility and returns the names it lists; the list stays open. */
-    static List<String> switchList() throws Exception {
+    /** The windows of open forms and their dialogs, front to back: all but the main frame and the Navigator. */
+    static List<String> openForms(FormsSnapshot s) {
+        return s.windows().stream().filter(w -> !w.equals("Forms main frame") && !w.startsWith("Navigator")).toList();
+    }
+
+    /**
+     * Closes every open form, until only the Navigator is left: Forms disables Switch Responsibility while a form is
+     * open. File > Close Form is used, or F4 where that is not offered (a dialog). Either is used only with a form in
+     * front, as F4 on the bare Navigator exits Oracle Applications. A question about saving is the person's to answer.
+     */
+    static void closeForms() throws Exception {
+        FormsSnapshot s = snapshot();
+        for (int tries = 0; !openForms(s = settled(s)).isEmpty(); tries++) {
+            String form = openForms(s).get(0);
+            if (tries == 10) throw new Problem("the open forms did not close: close \"" + form + "\" in Forms");
+            if (!front(s).equals(form)) { // the Navigator is in front of it
+                s = bringForward(form);
+            }
+            ui.log("   closing " + form);
+            if (!agent.menu("File > Close Form").ok()) VisionAgent.press("F4");
+            s = await();
+        }
+    }
+
+    /**
+     * Forms with no question about saving open. Where the run was started with --discard the question is answered No;
+     * otherwise it is the person's to answer, and the run stops.
+     */
+    static FormsSnapshot settled(FormsSnapshot s) throws Exception {
+        for (int answered = 0; asksToSave(s); answered++) {
+            Element no = s.elements().stream().filter(e -> e.window().equals("Forms main frame") && e.kind().equals("BUTTON")
+                    && e.enabled() && norm(e.label()).equals("no")).findFirst().orElse(null);
+            if (!discardUnsaved || no == null || answered == 5) throw new IllegalStateException(SAVE_QUESTION);
+            ui.log("   discarding the unsaved changes (No to the save question)");
+            clickAt(no);
+            s = await();
+        }
+        return s;
+    }
+
+    /**
+     * Brings an open window to the front from the Window menu. Forms lists the open windows there, each with a number
+     * before its title, only once the menu has been opened.
+     */
+    static FormsSnapshot bringForward(String window) throws Exception {
+        String failed = "close the form \"" + window + "\" in Forms";
+        var opened = agent.menu("Window");
+        if (!opened.ok()) throw new Problem(failed + ": " + opened.why());
+        String entry = windowEntry(await().elements().stream().filter(e -> e.kind().equals("MENUITEM")).map(Element::label).toList(), window);
+        if (entry == null) {
+            VisionAgent.press("ESC"); // the menu is not left open
+            throw new Problem(failed + ": the Window menu does not list it");
+        }
+        var picked = agent.menu(entry);
+        if (!picked.ok()) throw new Problem(failed + ": " + picked.why());
+        FormsSnapshot s = await();
+        if (!front(s).equals(window)) throw new Problem(failed + ": it did not come to the front");
+        return s;
+    }
+
+    /** The menu path of a window's entry in the Window menu, such as "Window > 2 Title"; null when it is not listed. */
+    static String windowEntry(List<String> menu, String window) {
+        String numbered = "Window > \\S+ " + java.util.regex.Pattern.quote(window);
+        return menu.stream().filter(path -> path.matches(numbered)).findFirst().orElse(null);
+    }
+
+    /** Opens File > Switch Responsibility; the list stays open. Returns the rows it shows, which may be only the first of many. */
+    static FormsSnapshot switchList() throws Exception {
+        closeForms();
         var shown = agent.menu("File > Switch Responsibility");
         if (!shown.ok()) throw new Problem("File > Switch Responsibility: " + shown.why());
         FormsSnapshot s = await();
         for (long end = System.currentTimeMillis() + 3000; listRows(s).isEmpty() && System.currentTimeMillis() < end; ) s = await();
-        return names(listRows(s));
+        return s;
+    }
+
+    /**
+     * Picks a responsibility in File > Switch Responsibility and returns its name. The list is long and shows only its
+     * first rows, so the name is typed into Find, as for a function. When that finds no such name, the list is filtered
+     * by the first word alone, to offer what is near.
+     */
+    static String switchTo(String name) throws Exception {
+        FormsSnapshot s = switchList();
+        List<String> first = names(listRows(s));
+        String header = Names.column(first);
+        if (field(s, "Find", 0) == null) { // a short list without a Find box shows all its names
+            name = resolve(name, Names.firstColumn(first, header), "responsibility");
+            pickRow(s, name, header);
+            return name;
+        }
+        s = filter(name);
+        if (s == null) return name; // the only match: Forms takes it and closes the list
+        if (rowNamed(s, name, header) == null) {
+            String word = name.trim().split("[^\\p{L}\\p{N}]+")[0];
+            s = filter(word);
+            if (s != null && listRows(s).isEmpty()) s = filter("%");
+            if (s == null) return word; // one responsibility has this word; the title check reports what was opened
+            List<String> offered = Names.firstColumn(names(listRows(s)), header);
+            name = resolve(name, offered, "responsibility");
+            if (rowNamed(s, name, header) == null) {
+                s = filter(name);
+                if (s == null) return name;
+            }
+        }
+        pickRow(s, name, header);
+        return name;
+    }
+
+    /** Filters the open list by a name. Null when Forms closed it, which it does when one row matches. */
+    static FormsSnapshot filter(String name) throws Exception {
+        FormsSnapshot s = snapshot();
+        Element find = clear(s, "Find", 0);
+        var r = agent.type(find.window(), find.label(), ordinal(snapshot(), find), name);
+        if (!r.ok()) throw new Problem("typing the responsibility: " + r.why());
+        s = await();
+        if (field(s, "Find", 0) == null) return null;
+        click("Find");
+        s = await();
+        return field(s, "Find", 0) == null ? null : s;
+    }
+
+    static Element rowNamed(FormsSnapshot s, String name, String header) {
+        return listRows(s).stream().filter(e -> Names.firstColumn(names(List.of(e)), header).stream()
+                .anyMatch(n -> n.equalsIgnoreCase(name.trim()))).findFirst().orElse(null);
+    }
+
+    static void pickRow(FormsSnapshot s, String name, String header) throws Exception {
+        Element row = rowNamed(s, name, header);
+        if (row == null) throw new Problem("the list has no responsibility called " + name);
+        if (s.selectedRow(row.window()).filter(r -> r.label().equals(row.label())).isEmpty()) {
+            clickAt(row);
+            await();
+        }
+        click("OK");
     }
 
     static List<String> names(List<Element> rows) {
@@ -795,11 +976,16 @@ public class HybridAgent {
 
     /** A function that may show no window of its own, such as Change Organization: typed into the function finder. */
     static void function(String name) throws Exception {
-        if (NavigatorMenu.path(name).size() > 1) {
-            follow(name);
-            return;
-        }
         FormsSnapshot s = snapshot();
+        List<String> names = NavigatorMenu.path(name);
+        if (names.size() > 1) {
+            if (menuRead(s) || menuRead(s = await())) {
+                follow(name);
+                return;
+            }
+            name = names.get(names.size() - 1);
+            byName(name);
+        }
         if (asksToSave(s)) throw new IllegalStateException(SAVE_QUESTION);
         String front = front(s);
         if (!front.isEmpty() && !front.startsWith("Navigator") && field(s, "Find", 0) == null) {
@@ -858,23 +1044,26 @@ public class HybridAgent {
 
     static void open(String name, String expected, String path) throws Exception {
         FormsSnapshot s = snapshot();
-        if (!skill.equals("new") && asksToSave(s)) throw new IllegalStateException(SAVE_QUESTION);
+        if (!skill.equals("new")) s = settled(s);
         String front = front(s), open = window(s, expected);
         if (open != null && open.equals(front)) {
             how.add("already open");
             return;
         }
-        if (!path.isEmpty()) {
-            follow(path);
-            if (!formOpens(expected)) throw new Problem("the form " + name + " did not open from " + path);
-            return;
-        }
-        // Ctrl+L finds a function only in the Navigator; in another form it opens that field's list of values.
+        // A form in front hides the Navigator, and Ctrl+L there opens that field's list of values.
         if (!front.isEmpty() && !front.startsWith("Navigator") && field(s, "Find", 0) == null) {
             var shown = agent.menu("View > Show Navigator");
             if (!shown.ok()) throw new Problem("another form is in front and the Navigator could not be shown: " + shown.why());
             how.add("Navigator shown from the View menu");
             s = await();
+        }
+        if (!path.isEmpty()) {
+            if (menuRead(s) || menuRead(s = await())) {
+                follow(path);
+                if (!formOpens(expected)) throw new Problem("the form " + name + " did not open from " + path);
+                return;
+            }
+            byName(name);
         }
         if (field(s, "Find", 0) == null) VisionAgent.press("Ctrl+L");
         for (long end = System.currentTimeMillis() + 8000; field(s = await(), "Find", 0) == null; )
@@ -904,6 +1093,16 @@ public class HybridAgent {
         }
         click("OK");
         if (!formOpens(expected)) throw new Problem("the form " + function + " did not open");
+    }
+
+    /** Whether the Navigator's menu entries can be read; some Forms windows give none, though they are on screen. */
+    static boolean menuRead(FormsSnapshot s) {
+        return s.elements().stream().anyMatch(e -> e.kind().equals("ROW") && e.window().startsWith("Navigator"));
+    }
+
+    static void byName(String function) {
+        ui.log("   the Navigator menu cannot be read, so " + function + " is looked up by name with Ctrl+L");
+        how.add("menu not readable: looked up by name");
     }
 
     /**
@@ -942,8 +1141,9 @@ public class HybridAgent {
 
     static boolean formOpens(String name) throws Exception {
         for (long end = System.currentTimeMillis() + 4000; System.currentTimeMillis() < end; Thread.sleep(300)) {
+            if (discardUnsaved) settled(snapshot());
             if (asksToSave(snapshot())) {
-                // Saving or discarding another record is the person's decision, never the program's.
+                // Without --discard, saving or discarding another record is the person's decision.
                 if (!skill.equals("new")) throw new IllegalStateException(SAVE_QUESTION); // a run does not stop to ask
                 String answer = ui.ask("Forms asks whether to save the changes on the form that was open. Answer it in Forms "
                         + "(Yes saves that record, No discards it), then type done. Type stop to end the run.").trim();
@@ -1089,11 +1289,18 @@ public class HybridAgent {
         if (!r.ok()) throw new Problem("the agent could not type: " + r.why());
         typed = true;
         how.add("typed by agent");
+        boolean listBefore = !listRows(s).isEmpty() || field(s, "Find", 0) != null;
         Thread.sleep(250);
         Shots.field(e, name + (line > 0 ? " on line " + line : "") + " = " + value);
         if (Shots.aiOn() && Shots.truncated(e, value)) wholeValue(e, name + (line > 0 ? " on line " + line : ""));
         VisionAgent.press("Tab"); // Forms validates on leaving the field
         s = defaulted();
+        // Forms opens a list when more than one value fits what was typed: the exact one is taken from it.
+        if (!listBefore && !norm(name).equals("find") && (!listRows(s).isEmpty() || field(s, "Find", 0) != null)) {
+            choose(s, value, "entry");
+            how.add("picked from the list that opened");
+            s = defaulted();
+        }
         check(s);
         Element after = field(s, name, line);
         if (after == null) return; // Tab moved to another tab page; the value left the view
@@ -1293,7 +1500,8 @@ public class HybridAgent {
     static void responsibilities() throws Exception {
         FormsSnapshot s = snapshot();
         if (asksToSave(s)) throw new IllegalStateException(SAVE_QUESTION);
-        List<String> offered = switchList();
+        List<String> rows = names(listRows(switchList()));
+        List<String> offered = Names.firstColumn(rows, Names.column(rows));
         if (offered.isEmpty()) {
             ui.log("   the list of responsibilities showed no names");
         } else {
