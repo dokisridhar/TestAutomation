@@ -799,6 +799,13 @@ public class HybridAgent {
         for (int tries = 0; !openForms(s = settled(s)).isEmpty(); tries++) {
             String form = openForms(s).get(0);
             if (tries == 10) throw new Problem("the open forms did not close: close \"" + form + "\" in Forms");
+            Element cancel = listCancel(s, form);
+            if (cancel != null) { // a list left open, by a stopped run say, ignores Close Form
+                ui.log("   cancelling the list " + form);
+                clickAt(cancel);
+                s = await();
+                continue;
+            }
             if (!front(s).equals(form)) { // the Navigator is in front of it
                 s = bringForward(form);
             }
@@ -806,6 +813,15 @@ public class HybridAgent {
             if (!agent.menu("File > Close Form").ok()) VisionAgent.press("F4");
             s = await();
         }
+    }
+
+    /** The Cancel button of a window that is a list to choose from: it has a Find box and rows. Else null. */
+    static Element listCancel(FormsSnapshot s, String window) {
+        List<Element> in = s.elements().stream().filter(e -> e.window().equals(window)).toList();
+        if (in.stream().noneMatch(e -> e.kind().equals("ROW"))
+                || in.stream().noneMatch(e -> e.kind().equals("FIELD") && norm(e.label()).equals("find"))) return null;
+        return in.stream().filter(e -> e.kind().equals("BUTTON") && e.enabled() && e.label().startsWith("Cancel"))
+                .findFirst().orElse(null);
     }
 
     /**
@@ -866,43 +882,73 @@ public class HybridAgent {
      * by the first word alone, to offer what is near.
      */
     static String switchTo(String name) throws Exception {
+        String before = currentResponsibility(snapshot());
         FormsSnapshot s = switchList();
         List<String> first = names(listRows(s));
         String header = Names.column(first);
         if (field(s, "Find", 0) == null) { // a short list without a Find box shows all its names
             name = resolve(name, Names.firstColumn(first, header), "responsibility");
-            pickRow(s, name, header);
+            pickRow(s, name, header, "responsibility");
             return name;
         }
-        s = filter(name);
-        if (s == null) return name; // the only match: Forms takes it and closes the list
-        if (rowNamed(s, name, header) == null) {
-            String word = name.trim().split("[^\\p{L}\\p{N}]+")[0];
-            s = filter(word);
-            if (s != null && listRows(s).isEmpty()) s = filter("%");
-            if (s == null) return word; // one responsibility has this word; the title check reports what was opened
-            List<String> offered = Names.firstColumn(names(listRows(s)), header);
-            name = resolve(name, offered, "responsibility");
-            if (rowNamed(s, name, header) == null) {
-                s = filter(name);
-                if (s == null) return name;
-            }
-        }
-        pickRow(s, name, header);
-        return name;
+        Found found = search(name, header, "responsibility");
+        if (found.list() == null) return found.shorter() ? taken(name, before) : name;
+        pickRow(found.list(), found.name(), header, "responsibility");
+        return found.name();
+    }
+
+    /**
+     * Where a search of an open list ended: the name meant, and the list filtered to show it. No list means Forms
+     * closed it, having taken the only match; "shorter" says that match was for less than the whole name.
+     */
+    record Found(String name, FormsSnapshot list, boolean shorter) {}
+
+    /**
+     * Searches an open list for a name. A long list shows only its first rows, so the name is typed into Find before
+     * anything is judged. Only when that shows no such name is the list filtered by the first word, to offer what is near.
+     */
+    static Found search(String name, String header, String what) throws Exception {
+        FormsSnapshot s = filter(name, what);
+        if (s == null || rowNamed(s, name, header) != null) return new Found(name, s, false);
+        String word = name.trim().split("[^\\p{L}\\p{N}]+")[0];
+        s = filter(word, what);
+        if (s != null && listRows(s).isEmpty()) s = filter("%", what);
+        if (s == null) return new Found(name, null, true);
+        String real = resolve(name, Names.firstColumn(names(listRows(s)), header), what);
+        if (rowNamed(s, real, header) == null) s = filter(real, what);
+        return new Found(real, s, false);
+    }
+
+    /**
+     * Forms took the only responsibility a shorter filter matched and closed the list. The Navigator title says which
+     * one; it is accepted only when it is the one meant.
+     */
+    static String taken(String wanted, String before) throws Exception {
+        String now = currentResponsibility(await());
+        for (long end = System.currentTimeMillis() + 10_000; (now.isEmpty() || now.equals(before)) && System.currentTimeMillis() < end; )
+            now = currentResponsibility(await());
+        if (Names.match(wanted, List.of(now)).isEmpty()) throw new Problem("there is no responsibility called " + wanted
+                + (now.isEmpty() ? "" : "; Forms took the only one the filter matched, " + now));
+        return resolve(wanted, List.of(now), "responsibility");
     }
 
     /** Filters the open list by a name. Null when Forms closed it, which it does when one row matches. */
-    static FormsSnapshot filter(String name) throws Exception {
+    static FormsSnapshot filter(String name, String what) throws Exception {
         FormsSnapshot s = snapshot();
         Element find = clear(s, "Find", 0);
         var r = agent.type(find.window(), find.label(), ordinal(snapshot(), find), name);
-        if (!r.ok()) throw new Problem("typing the responsibility: " + r.why());
+        if (!r.ok()) throw new Problem("typing the " + what + " name: " + r.why());
         s = await();
-        if (field(s, "Find", 0) == null) return null;
+        if (!listOpen(s, find.window())) return null;
         click("Find");
         s = await();
-        return field(s, "Find", 0) == null ? null : s;
+        return listOpen(s, find.window()) ? s : null;
+    }
+
+    /** The form that a function opens may have a Find box of its own: only the list's window counts. */
+    static boolean listOpen(FormsSnapshot s, String window) {
+        Element find = field(s, "Find", 0);
+        return find != null && find.window().equals(window);
     }
 
     static Element rowNamed(FormsSnapshot s, String name, String header) {
@@ -910,9 +956,9 @@ public class HybridAgent {
                 .anyMatch(n -> n.equalsIgnoreCase(name.trim()))).findFirst().orElse(null);
     }
 
-    static void pickRow(FormsSnapshot s, String name, String header) throws Exception {
+    static void pickRow(FormsSnapshot s, String name, String header, String what) throws Exception {
         Element row = rowNamed(s, name, header);
-        if (row == null) throw new Problem("the list has no responsibility called " + name);
+        if (row == null) throw new Problem("the list has no " + what + " called " + name);
         if (s.selectedRow(row.window()).filter(r -> r.label().equals(row.label())).isEmpty()) {
             clickAt(row);
             await();
@@ -997,8 +1043,10 @@ public class HybridAgent {
         for (long end = System.currentTimeMillis() + 8000; field(s = await(), "Find", 0) == null; )
             if (System.currentTimeMillis() > end) throw new Problem("Ctrl+L did not open a window with a Find box");
         Element finder = field(s, "Find", 0);
-        name = resolve(name, names(listRows(s)), "function");
-        choose(s, name, "function");
+        String header = Names.column(names(listRows(s)));
+        Found found = search(name, header, "function");
+        if (found.shorter()) throw new Problem("there is no function called " + name + "; Forms ran the only one its first word matched");
+        if (found.list() != null) pickRow(found.list(), found.name(), header, "function");
         how.add("run from the function list");
         for (long end = System.currentTimeMillis() + 5000; System.currentTimeMillis() < end; ) {
             FormsSnapshot now = await();
@@ -1068,31 +1116,16 @@ public class HybridAgent {
         if (field(s, "Find", 0) == null) VisionAgent.press("Ctrl+L");
         for (long end = System.currentTimeMillis() + 8000; field(s = await(), "Find", 0) == null; )
             if (System.currentTimeMillis() > end) throw new Problem("Ctrl+L did not open a window with a Find box");
-        // The list is still unfiltered: a misspelled name is put right before it becomes the filter.
-        String real = resolve(name, names(listRows(s = snapshot())), "function");
-        if (expected.equals(name)) expected = real;
-        String function = real;
-        // The box holds %: the name replaces it, so that the filter is the name alone.
-        Element find = clear(s, "Find", 0);
-        var r = agent.type(find.window(), find.label(), ordinal(snapshot(), find), function);
-        if (!r.ok()) throw new Problem("typing the function name: " + r.why());
+        String header = Names.column(names(listRows(snapshot())));
+        Found found = search(name, header, "function");
+        if (expected.equals(name)) expected = found.name();
         how.add("Ctrl+L by keyboard, name typed by agent over the %");
-        if (formOpens(expected)) return; // Forms opens it by itself when one function matches
-        click("Find");
-        if (formOpens(expected)) return;
-        s = snapshot();
-        List<Element> offered = listRows(s);
-        Element exact = offered.stream().filter(e -> e.label().replaceFirst("^[^:]*:", "").trim().equalsIgnoreCase(function))
-                .findFirst().orElse(null);
-        if (exact == null) throw new Problem("there is no function called " + function + (offered.isEmpty() ? ""
-                : ". The list offers: " + offered.stream().limit(8).map(e -> e.label().replaceFirst("^[^:]*:", ""))
-                .collect(java.util.stream.Collectors.joining("; "))) + ". Correct \"Function\" in the skill");
-        if (s.selectedRow(find.window()).filter(chosen -> chosen.label().equals(exact.label())).isEmpty()) {
-            clickAt(exact);
-            await();
+        if (found.list() != null) {
+            if (formOpens(expected)) return;
+            pickRow(found.list(), found.name(), header, "function");
         }
-        click("OK");
-        if (!formOpens(expected)) throw new Problem("the form " + function + " did not open");
+        if (!formOpens(expected)) throw new Problem("the form " + found.name() + " did not open"
+                + (found.shorter() ? ": there is no function of that name, and Forms ran the only one its first word matched" : ""));
     }
 
     /** Whether the Navigator's menu entries can be read; some Forms windows give none, though they are on screen. */
