@@ -33,6 +33,13 @@ final class Procedures {
             if (s != null) s.addProperty("commit", "true");
             return s;
         }
+        if (!web && (m = match("(?i)(.*?) and view its page(, then close it)?", line)) != null) {
+            JsonObject s = action(m.group(1), false);
+            if (s != null) s.addProperty("opens", m.group(2) == null ? "page" : "page-closed");
+            return s;
+        }
+        if (!web && (m = match("(?i)switch responsibility to \"([^\"]+)\"", line)) != null)
+            return step("op", "responsibility", "name", m.group(1));
         if ((m = match("(?i)click \"([^\"]+)\"", line)) != null)
             return web ? step("op", "select", "target", m.group(1)) : step("op", "click", "target", m.group(1));
         if ((m = match("(?i)set \"([^\"]+)\" to " + VALUE, line)) != null)

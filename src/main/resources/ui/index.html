@@ -255,6 +255,7 @@
   <div class="cap">Author</div>
   <button data-tab="discover"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Discover client</button>
   <button data-tab="record"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>Record</button>
+  <button id="assistantBtn" type="button" title="Describe a task in plain words and let the assistant do it" onclick="openAssistant(this)"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Assistant</span></button>
   <div class="cap">Execute</div>
   <button data-tab="run"><svg class="i" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>Run tests</button>
   <div class="cap">Analyze</div>
@@ -639,6 +640,16 @@ async function api(path, opts) {
 async function post(path, body) {
   try { await api(path, {method: 'POST', body: JSON.stringify(body || {})}); } catch (e) { toast(e.message, 'err'); }
   refresh();
+}
+
+// The assistant is a separate page; it opens in this tab and shows a Back button to here.
+async function openAssistant(b) {
+  const label = b.querySelector('span');
+  b.disabled = true; label.innerHTML = '<span class="spinner"></span> Opening assistant';
+  const reset = () => { b.disabled = false; label.textContent = 'Assistant'; };
+  addEventListener('pageshow', reset, {once: true});
+  try { location.href = (await api('assistant/open', {method: 'POST', body: '{}'})).url + '#panel'; }
+  catch (e) { reset(); toast(e.message, 'err'); }
 }
 
 document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.onclick = () => {

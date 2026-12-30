@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run a task with nobody at the keyboard. A question ends the run instead of waiting for an answer.
 #
-#   run-unattended.sh forms [--pid N | --responsibility NAME --menu "A > B"] [--model M]
+#   run-unattended.sh forms [--pid N | --responsibility NAME --menu "A > B" | --function NAME] [--model M]
 #                           [--yes-save] [--no-save] [--no-approve] [--dry-run] [--plan] <task file>
 #   run-unattended.sh web   [--model M] <plan.json>
 #
@@ -22,15 +22,16 @@ shift
 start_dir=$(pwd)
 cd "$(dirname "$0")/../.." || exit 4   # the project root: the agents use paths relative to it
 
-pid= responsibility= menu= model= flags= file=
+pid= responsibility= menu= function_name= model= flags= file=
 while [ $# -gt 0 ]; do
     case $1 in
-        --pid|--responsibility|--menu|--model)
+        --pid|--responsibility|--menu|--function|--model)
             [ $# -ge 2 ] || usage
             case $1 in
                 --pid) pid=$2 ;;
                 --responsibility) responsibility=$2 ;;
                 --menu) menu=$2 ;;
+                --function) function_name=$2 ;;
                 --model) model=$2 ;;
             esac
             shift 2 ;;
@@ -45,12 +46,12 @@ case $file in /*) ;; *) file=$start_dir/$file ;; esac
 [ -d target/classes ] && [ -d target/lib ] || not_ready "target/classes or target/lib is missing. Build the project first."
 CP="target/classes:src/test/resources:target/lib/*"
 # One job at a time: they share the mouse, the keyboard and the browser.
-pgrep -f 'java .*vision-agent/(HybridAgent|WebTask|OpenForms)\.java' >/dev/null && not_ready "another run is going"
+pgrep -f 'java .*tools/assistant/(HybridAgent|WebTask|OpenForms)\.java' >/dev/null && not_ready "another run is going"
 if command -v caffeinate >/dev/null; then caffeinate -dimsu -w $$ & fi   # no sleep while this runs
 
 if [ "$kind" = web ]; then
     # A model is only asked when a step fails, so it is not required here.
-    java -cp "$CP" tools/vision-agent/WebTask.java ${model:+--model "$model"} "$file" </dev/null
+    java -cp "$CP" tools/assistant/WebTask.java ${model:+--model "$model"} "$file" </dev/null
     exit $?
 fi
 
@@ -61,11 +62,11 @@ if [ -z "$pid" ]; then
     opened=$(mktemp) || exit 4
     trap 'rm -f "$opened"' EXIT
     # tee keeps the output visible while it is kept for the process id.
-    java -cp "$CP" tools/vision-agent/OpenForms.java ${responsibility:+--responsibility "$responsibility"} \
-        ${menu:+--menu "$menu"} ${model:+--model "$model"} </dev/null | tee "$opened"
+    java -cp "$CP" tools/assistant/OpenForms.java ${responsibility:+--responsibility "$responsibility"} \
+        ${menu:+--menu "$menu"} ${function_name:+--function "$function_name"} ${model:+--model "$model"} </dev/null | tee "$opened"
     pid=$(sed -n 's/^FORMS_PID //p' "$opened" | tail -1)
     [ -n "$pid" ] || { echo "Forms did not open. Nothing was run." >&2; exit 1; }
 fi
 
 # $flags holds only the fixed words matched above, so it is left unquoted.
-java -cp "$CP" tools/vision-agent/HybridAgent.java --pid "$pid" --unattended ${model:+--model "$model"} $flags "$file" </dev/null
+java -cp "$CP" tools/assistant/HybridAgent.java --pid "$pid" --unattended ${model:+--model "$model"} $flags "$file" </dev/null

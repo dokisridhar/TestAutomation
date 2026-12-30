@@ -46,7 +46,7 @@ final class Review {
 
     static Answer ask(String goal, JsonObject failed, String problem, String rest, String view, String notes,
                       List<JsonObject> entered, BufferedImage screen) throws Exception {
-        JsonObject r = VisionAgent.json(VisionAgent.chat(
+        JsonObject r = Assistant.json(Assistant.chat(
                 "You operate as the reviewer of a program that fills an Oracle Forms window. A step failed. Look at the field list"
                         + (screen == null ? "" : " and the screenshot") + ", say what is wrong, and give the steps that get the program back to the failed step.\n\n"
                         + OPS + "\n\nNotes about these forms, written by the people who use them. They may name actions of another program; "
@@ -59,7 +59,7 @@ final class Review {
                         + "\"ask\":\"empty, or what the person must change\"}. "
                         + "If the failed step is already complete on screen, give an empty steps list and empty ask.",
                 screen, schema()));
-        String diagnosis = VisionAgent.str(r, "diagnosis"), ask = VisionAgent.str(r, "ask");
+        String diagnosis = Assistant.str(r, "diagnosis"), ask = Assistant.str(r, "ask");
         List<JsonObject> proposed = new ArrayList<>();
         if (r.has("steps") && r.get("steps").isJsonArray()) r.getAsJsonArray("steps").forEach(x -> proposed.add(x.getAsJsonObject()));
         String why = refusal(proposed, failed, entered);
@@ -75,7 +75,7 @@ final class Review {
     /** Why the proposal cannot be used, or null. One step that is not allowed rejects all of it. */
     static String refusal(List<JsonObject> proposed, JsonObject failed, List<JsonObject> entered) {
         for (JsonObject step : proposed) {
-            boolean allowed = switch (VisionAgent.str(step, "op")) {
+            boolean allowed = switch (Assistant.str(step, "op")) {
                 case "click", "key", "menu" -> navigation(step);
                 case "open", "set", "read" -> given(step, failed, entered) != null;
                 default -> false;
@@ -87,13 +87,13 @@ final class Review {
 
     /** A step that moves about or closes a message, and changes no data. */
     static boolean navigation(JsonObject step) {
-        return switch (VisionAgent.str(step, "op")) {
+        return switch (Assistant.str(step, "op")) {
             case "click" -> {
-                String target = VisionAgent.str(step, "target").strip();
-                yield !target.isEmpty() && !target.matches(Stuck.RISKY) && !VisionAgent.str(step, "commit").equals("true");
+                String target = Assistant.str(step, "target").strip();
+                yield !target.isEmpty() && !target.matches(Stuck.RISKY) && !Assistant.str(step, "commit").equals("true");
             }
-            case "key" -> KEYS.stream().anyMatch(k -> k.equalsIgnoreCase(VisionAgent.str(step, "key").replace(" ", "")));
-            case "menu" -> VisionAgent.str(step, "path").replace(" ", "").equalsIgnoreCase(NAVIGATOR.replace(" ", ""));
+            case "key" -> KEYS.stream().anyMatch(k -> k.equalsIgnoreCase(Assistant.str(step, "key").replace(" ", "")));
+            case "menu" -> Assistant.str(step, "path").replace(" ", "").equalsIgnoreCase(NAVIGATOR.replace(" ", ""));
             default -> false;
         };
     }
@@ -101,11 +101,11 @@ final class Review {
     /** The step the program already has that this one repeats, with its own value; null when it repeats none. */
     private static JsonObject given(JsonObject step, JsonObject failed, List<JsonObject> entered) {
         List<JsonObject> known = new ArrayList<>(List.of(failed));
-        if (VisionAgent.str(step, "op").equals("set")) known.addAll(entered);
+        if (Assistant.str(step, "op").equals("set")) known.addAll(entered);
         for (JsonObject k : known) {
             boolean same = true;
             for (String key : new String[] {"op", "name", "field", "value"})
-                same &= VisionAgent.str(k, key).strip().equalsIgnoreCase(VisionAgent.str(step, key).strip());
+                same &= Assistant.str(k, key).strip().equalsIgnoreCase(Assistant.str(step, key).strip());
             if (same && line(k) == line(step)) return k;
         }
         return null;
@@ -123,11 +123,11 @@ final class Review {
         List<JsonObject> out = new ArrayList<>();
         boolean again = false;
         for (JsonObject step : proposed) {
-            JsonObject own = VisionAgent.str(step, "op").matches("open|set|read") ? given(step, failed, entered) : null;
+            JsonObject own = Assistant.str(step, "op").matches("open|set|read") ? given(step, failed, entered) : null;
             again |= own == failed;
             out.add((own == null ? step : own).deepCopy());
         }
-        if (!out.isEmpty() && !again && VisionAgent.str(failed, "op").matches("open|set|read")) out.add(failed.deepCopy());
+        if (!out.isEmpty() && !again && Assistant.str(failed, "op").matches("open|set|read")) out.add(failed.deepCopy());
         return out;
     }
 }

@@ -24,13 +24,13 @@ When you hit one, stop and report it. Say what is blocked, the evidence, and the
 
 Do not raise or enforce anything else: style, conventions, process, naming, documentation, or checklists. Use your own judgment for the rest.
 
-## Standing rule: change only `tools/vision-agent`
+## Standing rule: change only `tools/assistant`
 
-From now on, make changes only inside the `tools/vision-agent/` folder. The rest of the repository, including the Cucumber and framework code under `src/` and `pom.xml`, works and must not be edited. Reading and running that code is fine. If something cannot be done without changing it, stop and say so instead of editing it. Edit a file outside the folder only when asked to by name.
+From now on, make changes only inside the `tools/assistant/` folder. The rest of the repository, including the Cucumber and framework code under `src/` and `pom.xml`, works and must not be edited. Reading and running that code is fine. If something cannot be done without changing it, stop and say so instead of editing it. Edit a file outside the folder only when asked to by name.
 
 ## Standing rule: logic is generic
 
-Write only generic logic. No code is specific to one page, form, button, field, responsibility or business object. What differs between them belongs in data (skills, notes, settings), not in code. When you find specific code, make it generic. Code outside `tools/vision-agent` is still changed only when asked (see above): report it there instead.
+Write only generic logic. No code is specific to one page, form, button, field, responsibility or business object. What differs between them belongs in data (skills, notes, settings), not in code. When you find specific code, make it generic. Code outside `tools/assistant` is still changed only when asked (see above): report it there instead.
 
 ## Standing rule: a change does not break earlier use
 
@@ -58,7 +58,7 @@ Any navigation (Back, Next and the like) placed below the content is also availa
 
 ## Standing rule: every button shows it is working
 
-A button that starts work shows it at once (spinner, and words saying what is being done when it takes more than a moment) and takes no second click until the work ends, including work that goes on in the background after the request returns. This applies to every page and to buttons added later. In `tools/vision-agent/gui.html` it is automatic when the `onclick` handler returns its promise, and `JOBS` lists the requests that start background work.
+A button that starts work shows it at once (spinner, and words saying what is being done when it takes more than a moment) and takes no second click until the work ends, including work that goes on in the background after the request returns. This applies to every page and to buttons added later. In `tools/assistant/gui.html` it is automatic when the `onclick` handler returns its promise, and `JOBS` lists the requests that start background work.
 
 ## Standing rule: show progress
 
@@ -67,6 +67,30 @@ Before each command, test run or live action against EBS or the browser, say in 
 - When something is run again, say so first: which attempt it is, what failed or is still unknown, and what is different this time.
 - Run long or repeated work one attempt at a time, not in a silent loop, and report each result before starting the next.
 - If the same failure happens twice, stop and report it instead of trying again.
+
+## Standing rule: macOS first, and written for Windows too
+
+Every feature is built to work on macOS first, and is developed for Windows in the same change: no macOS-only call, path, script or default without its Windows counterpart (a `.sh` script has a `.cmd`). Windows cannot be tested right now; that comes later. Until then, say what has not been run on Windows and add it to the list below.
+
+Not yet run on Windows:
+- The assistant (`tools/assistant`): bringing Forms to the front (`WindowFront`), starting the browser, `gui.cmd`, `run-unattended.cmd` (`Unattended.java`), the default model, screen positions under display scaling.
+- The control panel's **Assistant** button.
+- Verified plans in the assistant (`Verified.java`, the verdict after a run, reuse of a verified request).
+- The assistant's audit report (`Report.java`, History > **Audit report**) and the **Saved plans** tab.
+- The assistant's **Sample request** button on the Skills page (`Example.java`).
+- The assistant's data file run (`Batch.java`, Saved plans > **With data file**).
+
+## TO DO
+
+Not started. Build only when asked.
+
+- **Seal the audit report (assistant).** Today the report (`tools/assistant/Report.java`) is built from the run folder's files and cannot show whether they were edited. The Cucumber reports are not sealed either.
+  1. When a run ends, write `seal.json` in its run folder with a SHA-256 fingerprint of every file (log, screenshots, actions, video).
+  2. When the tester gives a verdict, add a second seal for it.
+  3. Chain the seals, each including the previous one, so a removed or replaced run shows up.
+  4. In the audit report, recheck the files and print "Unchanged since the run" or "Changed" with the file name, and one short seal code. Older runs show "Not sealed".
+  - A seal kept only on the tester's computer can be redone after an edit. For audit evidence the seal code must also be kept where the tester cannot change it: sent to the auditor or attached to the test ticket (nothing to build), appended to a write-once or team-controlled location, or a trusted timestamp service (only the fingerprint is sent). Ask the auditors which is enough.
+  - Sealing the Cucumber report means changing framework code under `src/`; do it only if asked.
 
 ## Status
 

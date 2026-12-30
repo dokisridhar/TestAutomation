@@ -61,7 +61,7 @@ final class Video {
         byte[] last = null;
         try {
             while (recorder == Thread.currentThread()) {
-                byte[] now = jpeg(half(robot.createScreenCapture(new Rectangle(VisionAgent.win))));
+                byte[] now = jpeg(half(robot.createScreenCapture(new Rectangle(Assistant.win))));
                 if (!Arrays.equals(now, last)) Files.write(folder.resolve("%09d.jpg".formatted(System.currentTimeMillis() - begun)), now);
                 last = now;
                 Thread.sleep(EVERY);

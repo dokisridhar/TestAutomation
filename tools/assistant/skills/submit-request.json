@@ -1,0 +1,52 @@
+{
+  "@context": "../context.jsonld",
+  "@id": "skill:submit-request",
+  "@type": "Skill",
+  "about": "create a record in Submit Request",
+  "responsibility": "System Administrator",
+  "function": "Submit Request",
+  "record": "record",
+  "number": "Number",
+  "header": {
+    "runThisRequestName": {
+      "title": "Run this Request: Name",
+      "label": "Run this Request: Name",
+      "aliases": [],
+      "tab": "Functions"
+    },
+    "name": {
+      "title": "Name",
+      "label": "Name",
+      "aliases": [],
+      "tab": "Functions"
+    },
+    "requestor": {
+      "title": "Requestor",
+      "label": "Requestor",
+      "aliases": [],
+      "tab": "Functions"
+    },
+    "selectTheNumberOfDaysToView": {
+      "title": "Select the Number of Days to View:",
+      "label": "Select the Number of Days to View:",
+      "type": "number",
+      "aliases": [],
+      "tab": "Functions"
+    }
+  },
+  "line": {},
+  "after": [
+    {
+      "op": "click",
+      "target": "Submit"
+    },
+    {
+      "op": "click",
+      "target": "What type of Requests do you want to find? Specific Requests"
+    },
+    {
+      "op": "click",
+      "target": "View Log"
+    }
+  ]
+}

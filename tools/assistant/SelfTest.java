@@ -5,7 +5,7 @@ import java.util.*;
 
 /**
  * Checks the rules that must not depend on a model, without Forms or Ollama. Run from the project root after
- * "mvn compile": java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/SelfTest.java
+ * "mvn compile": java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/SelfTest.java
  */
 public class SelfTest {
     static int checks, failed;
@@ -15,6 +15,57 @@ public class SelfTest {
         if (ok) return;
         failed++;
         System.out.println("FAILED: " + what);
+    }
+
+    /** Export writes only phrases the framework has, and what it writes can be read back. */
+    static void frameworkLink() throws Exception {
+        List<JsonObject> did = new ArrayList<>();
+        for (String a : new String[] {
+                "{'op':'open','name':'Orders','responsibility':'R'}", "{'op':'enter','window':'W','label':'Item','value':'A1'}",
+                "{'op':'key','value':'Tab'}", "{'op':'choose','window':'W','label':'Type','value':'Standard'}",
+                "{'op':'click','window':'W','label':'Approve...'}", "{'op':'click','window':'W','label':'OK'}",
+                "{'op':'tab','window':'W','label':'Lines'}", "{'op':'key','value':'Commit'}",
+                "{'op':'capture','window':'W','label':'Number','as':'n'}", "{'op':'selectall','window':'W'}",
+                "{'op':'menu','value':'File > Save'}", "{'op':'responsibility','name':'R2'}", "{'op':'wait','value':'2'}"})
+            did.add(json(a));
+        String text = FrameworkLink.export("a run", did, "", "Folder > Orders").feature();
+        List<java.util.regex.Pattern> known = new ArrayList<>();
+        try (var files = Files.walk(Path.of("src/test/java/com/centroid/testautomation/stepdefs"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                var m = java.util.regex.Pattern.compile("@(?:Given|When|Then|And)\\(\"((?:[^\"\\\\]|\\\\.)*)\"\\)").matcher(Files.readString(file));
+                while (m.find()) {
+                    String phrase = m.group(1).replace("\\\"", "\"").replace("\\\\", "\\");
+                    if (!phrase.startsWith("^"))
+                        phrase = "^\\Q" + phrase.replace("{string}", "\\E\"[^\"]*\"\\Q").replace("{int}", "\\E\\d+\\Q")
+                                .replace("{word}", "\\E\\S+\\Q") + "\\E$";
+                    known.add(java.util.regex.Pattern.compile(phrase));
+                }
+            }
+        }
+        List<String> unknown = text.lines().map(String::strip).filter(l -> l.matches("(Given|When|Then|And) .*"))
+                .map(l -> l.substring(l.indexOf(' ') + 1)).filter(l -> known.stream().noneMatch(p -> p.matcher(l).find())).toList();
+        check("every exported line is a step the framework has: " + unknown, !known.isEmpty() && unknown.isEmpty());
+
+        FrameworkLink.Import back = FrameworkLink.read(text, "");
+        String ops = back.steps().stream().map(s -> s.get("op").getAsString()).collect(java.util.stream.Collectors.joining(" "));
+        check("an exported test is read back: " + ops,
+                ops.equals("open set set approve click save read selectall menu responsibility wait") && back.skipped().isEmpty());
+        check("the sign-in step gives the responsibility and menu", back.responsibility().equals("R") && back.menu().equals("Folder > Orders"));
+        FrameworkLink.Import web = FrameworkLink.read("""
+                Feature: f
+                  Scenario: s
+                    When the user selects "Resp"
+                    And the user selects "Resp › Folder › Function"
+                    And the Oracle Forms window should be open
+                    And in Forms the user clicks the unnamed control at position 1,2 of the Forms window
+                """, "");
+        check("web menu clicks give the responsibility and menu", web.responsibility().equals("Resp") && web.menu().equals("Folder > Function"));
+        check("a step the assistant cannot do is listed", web.skipped().size() == 1 && web.steps().isEmpty());
+        String own = FrameworkLink.export("a run", List.of(json("{'op':'open','name':'Orders','responsibility':'R','menu':'A > Orders'}"),
+                json("{'op':'enter','window':'W','label':'ItemList of Values','value':'A1'}")), "", "").feature();
+        check("the run's own menu path signs in, and its form is not opened twice",
+                own.contains("opened the Forms function \"A > Orders\"") && !own.contains("opens the function"));
+        check("a field is named without what Forms adds to it", own.contains("in the \"Item\" field"));
     }
 
     static JsonObject json(String text) {
@@ -28,14 +79,20 @@ public class SelfTest {
         check("a window the menu does not list is not chosen", HybridAgent.windowEntry(menu, "Orders") == null);
         review();
         fixes();
+        frameworkLink();
         namespaces();
         sheets();
         expected();
+        verified();
+        report();
         names();
         titles();
         forms();
+        dataFiles();
         dates();
+        signedIn();
         flatReply();
+        sampleRequests();
         webPages();
         signOut();
         demo();
@@ -73,8 +130,55 @@ public class SelfTest {
                 && picked.getAsJsonArray("parts").get(0).getAsJsonObject().getAsJsonObject("values").getAsJsonObject("header")
                         .get("customer").getAsString().equals("Acme Ltd"));
         check("a message is kept for the notes", picked.getAsJsonArray("parts").get(0).getAsJsonObject().get("messages").toString().contains("Choose another"));
+        java.util.function.BiFunction<String, String, com.centroid.testautomation.core.record.RecordedEvent> made = (type, value) ->
+                new com.centroid.testautomation.core.record.RecordedEvent(0, "FORMS", type, type.equals("CLICK") ? "BUTTON" : "", "Orders", type.equals("CLICK") ? value : "",
+                        type.equals("CLICK") ? "" : value, "");
+        var switched = new ArrayList<>(List.of(made.apply("LOGIC", Demo.AT + "First"), made.apply("CLICK", "Switch Responsibility"),
+                made.apply("CLICK", "Pick Me"), made.apply("LOGIC", Demo.SWITCHED + "Second"), e.get(0),
+                made.apply("CLICK", "View Log"), made.apply("LOGIC", Demo.PAGE)));
+        JsonObject viewed = Demo.draft(switched, Set.of(), Map.of(), Map.of(), Set.of()).getAsJsonArray("parts").get(0)
+                .getAsJsonObject().getAsJsonObject("dictionary");
+        check("a switched responsibility is the skill's, and the clicks that made it are not steps",
+                viewed.get("responsibility").getAsString().equals("Second") && !viewed.toString().contains("Pick Me"));
+        check("a button that opened a page says so", viewed.getAsJsonArray("before").toString().contains("\"opens\":\"page\""));
+        check("the bar names both", Demo.lines(switched).contains("Switch responsibility to Second")
+                && Demo.lines(switched).getLast().equals("A web page opened"));
+        var submitted = new ArrayList<>(List.of(e.get(0), made.apply("CLICK", "Submit"), made.apply("CLICK", "No"),
+                made.apply("CLICK", "View Log"), made.apply("LOGIC", Demo.PAGE), made.apply("LOGIC", Demo.CLOSED)));
+        JsonObject whole = Demo.draft(submitted, Set.of(), Map.of(), Map.of(), Set.of()).getAsJsonArray("parts").get(0).getAsJsonObject();
+        JsonObject again = Sheet.read(whole.get("sheet").getAsString());
+        List<String> order = new ArrayList<>();
+        again.getAsJsonArray("before").forEach(s -> order.add(HybridAgent.describe(s.getAsJsonObject())));
+        check("every step is kept in order, answers to boxes too", order.size() == 4 && order.get(0).contains("{customer}")
+                && order.get(1).equals("click Submit") && order.get(2).equals("click No") && order.get(3).equals("click View Log"));
+        check("the saved sheet keeps the page and that it was closed", again.toString().contains("page-closed")
+                && again.get("asRecorded").getAsString().equals("yes"));
+        java.util.function.BiFunction<String, String, com.centroid.testautomation.core.record.RecordedEvent> typed = (window, value) ->
+                new com.centroid.testautomation.core.record.RecordedEvent(0, "FORMS", "CHAR", "FIELD", window, "Name", value, "");
+        var across = List.of(typed.apply("Request", "one"), new com.centroid.testautomation.core.record.RecordedEvent(0, "FORMS", "CLICK", "BUTTON",
+                "Request", "Functions", "", ""), typed.apply("Find", "two"));
+        JsonObject two = Demo.draft(across, Set.of("Functions"), Map.of(), Map.of(), Set.of()).getAsJsonArray("parts").get(0).getAsJsonObject();
+        JsonObject kept = Sheet.read(two.get("sheet").getAsString()).getAsJsonObject("header");
+        check("the same label in another window is its own field, and does not take that window's tab",
+                kept.size() == 2 && kept.getAsJsonObject("nameFind").get("label").getAsString().equals("Name")
+                && kept.getAsJsonObject("nameFind").get("window").getAsString().equals("Find") && !kept.toString().contains("Functions"));
         check("parts can be joined", Demo.draft(e, Set.of(), Map.of(), saved, Set.of(2)).getAsJsonArray("parts").size() == 1);
         check("the draft is a sheet that reads back", Sheet.read(one.get("sheet").getAsString()).getAsJsonObject("header").has("customer"));
+    }
+
+    static void signedIn() {
+        System.out.println("Who is signed in");
+        check("the name is read from the page text", SignedIn.find("Logged In As\u00a0OPERATIONS\nLast Login 30-Dec", SignedIn.pattern()).equals("OPERATIONS"));
+        check("a page without it gives none", SignedIn.find("Home", SignedIn.pattern()).isEmpty());
+        HybridAgent.captured.put(SignedIn.NAME, "OPERATIONS");
+        HybridAgent.captured.put("requestor", SignedIn.TOKEN);
+        try {
+            check("{logged_in_user} is filled in, also through another value",
+                    HybridAgent.filled("{logged_in_user} {requestor}").equals("OPERATIONS OPERATIONS"));
+        } catch (Exception e) {
+            check("{logged_in_user} is filled in: " + e.getMessage(), false);
+        }
+        HybridAgent.captured.clear();
     }
 
     static void dates() {
@@ -88,6 +192,28 @@ public class SelfTest {
         AgentGui.dated(form, values);
         check("a lone word is a date only in a date field", values.getAsJsonObject("header").get("note").getAsString().equals("today")
                 && !values.getAsJsonObject("header").get("due").getAsString().equals("today"));
+    }
+
+    static void sampleRequests() throws Exception {
+        Map<String, JsonObject> forms = Map.of(
+                "a", json("{'about':'make a thing','header':{},'line':{'item':{'title':'Item','required':'true'},"
+                        + "'count':{'title':'Count','type':'number','required':'true'},'due':{'title':'Due','type':'date'},"
+                        + "'go':{'title':'Go','type':'button'}}}"),
+                "b", json("{'about':'use a thing','header':{'ref':{'title':'Reference','required':'true'}},'line':{}}"),
+                "w", json("{'about':'both','header':{},'line':{},'parts':[{'skill':'skill:a'},{'skill':'skill:b','pass':[{'from':'1.number','to':'header.ref'}]}]}"));
+        JsonArray samples = JsonParser.parseString("[{'form':'a','values':{'header':{},'lines':[{'item':'X1','due':'01-JAN-2020','go':'yes'}]}}]"
+                .replace('\'', '"')).getAsJsonArray();
+        JsonObject made = Example.build("a", forms, samples);
+        JsonObject line = made.getAsJsonObject("values").getAsJsonArray("lines").get(0).getAsJsonObject();
+        check("a sample request takes saved values, fills a number and moves an old date on", line.get("item").getAsString().equals("X1")
+                && line.get("count").getAsString().equals("1") && line.get("due").getAsString().equals("today+1") && !line.has("go"));
+        check("its sentence names the values", made.get("text").getAsString().equals("Make a thing with Item X1, Count 1, Due tomorrow."));
+        check("a required value nobody has is named", Example.build("b", forms, samples).get("missing").toString().equals("[\"Reference\"]"));
+        JsonObject flow = Example.build("w", forms, samples);
+        check("a workflow leaves out what an earlier step hands on", flow.getAsJsonObject("values").getAsJsonArray("parts").size() == 2
+                && flow.get("missing").getAsJsonArray().isEmpty());
+        check("a wording that changes a value is refused", Example.worded("Make X1, 1 of it, tomorrow", made.getAsJsonObject("values")).length() > 0
+                && Example.worded("Make X2, 1 of it, tomorrow", made.getAsJsonObject("values")).isEmpty());
     }
 
     static void flatReply() throws Exception {
@@ -291,6 +417,127 @@ public class SelfTest {
         check("notes change only whole names", Names.renamed("Open Order, not Orders.", new Names.Correction("function", "Order", "Sales Order"))
                 .equals("Open Sales Order, not Orders."));
         check("the likeliest is offered first", Names.closest("Order Management", real, 2).get(0).startsWith("Order Management"));
+    }
+
+    /** A verified plan keeps what a run needed beyond its steps, and is matched by what a request gives. */
+    static void report() {
+        try {
+            Path folder = Files.createDirectories(Files.createTempDirectory("report").resolve("hybrid-20260101-101500"));
+            Files.writeString(folder.resolve("run.log"), String.join("\n", "Task: orders | fill and save",
+                    Report.runBy("tester", "", "host.example", "ops"), "Request: one <b> order",
+                    "SHOT hybrid-20260101-101500/s001.png  Item = A", "[AGENT] 1. set Item = \"A\"   ok, 1.0 s",
+                    "[AGENT] 2. click Save   FAILED, 2.0 s", "RUN FAILED: no button", "Who did each step:",
+                    "[AGENT] 3. listed again   ok, 1.0 s", "SHOT hybrid-20260101-101500/s002.png  at the end"));
+            Files.write(folder.resolve("s001.png"), new byte[] {1, 2, 3});
+            Files.write(folder.resolve("s002.png"), new byte[] {4, 5, 6});
+            String page = Report.html(List.of(folder));
+            check("the report says who ran it, when and against what", page.contains("<td>tester</td>")
+                    && page.contains("2026-01-01 10:15:00") && page.contains("host.example") && page.contains("not recorded"));
+            check("the report shows each step once, passed or failed, with its picture", page.contains("data:image/png;base64,AQID")
+                    && page.contains("data:image/png;base64,BAUG") && page.contains("class=\"fail\">FAILED") && !page.contains("<td>listed again"));
+            check("the report of a failed run says so and does not let the log write markup",
+                    page.contains("not completed") && page.contains("one &lt;b&gt; order") && !page.contains("one <b>"));
+            for (String name : new String[] {"run.log", "s001.png", "s002.png"}) Files.delete(folder.resolve(name));
+            Files.delete(folder);
+            Files.delete(folder.getParent());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    static void verified() {
+        JsonObject open = json("{'op':'open','name':'Orders'}"), item = json("{'op':'set','field':'Item','line':'1','value':'A'}");
+        JsonObject tab = json("{'op':'click','target':'Lines'}");
+        JsonObject beyond = Verified.beyond(List.of(open, item), List.of(open, tab, item));
+        JsonArray steps = new JsonArray();
+        steps.add(open);
+        steps.add(json("{'op':'set','field':'Item','line':'1','value':'B'}"));
+        check("navigation a run needed goes before the same step, whatever its value",
+                beyond.getAsJsonArray("cannot").isEmpty() && Verified.insert(steps, beyond.getAsJsonArray("corrections")) == 1
+                        && steps.get(1).getAsJsonObject().get("target").getAsString().equals("Lines"));
+        check("a kept step that is needed again is kept again", Verified.beyond(List.of(open, item),
+                List.of(open, steps.get(1).getAsJsonObject(), item)).getAsJsonArray("corrections").size() == 1);
+        check("another value set by a correction is said not to repeat", !Verified.beyond(List.of(open),
+                List.of(open, json("{'op':'set','field':'Site','value':'x'}"))).getAsJsonArray("cannot").isEmpty());
+        check("a step left out is said", !Verified.beyond(List.of(open, item), List.of(item)).getAsJsonArray("cannot").isEmpty());
+        JsonArray samples = JsonParser.parseString("[{'name':'n','form':'skill:x','values':{'header':{'d':'1'},'lines':[{'item':'A'}]},"
+                .concat("'verified':{'skill':'f','mode':'save','at':'now'}}]").replace('\'', '"')).getAsJsonArray();
+        JsonObject same = json("{'header':{'d':'1'},'lines':[{'item':'A'}]}"), other = json("{'header':{'d':'2'},'lines':[{'item':'B'}]}");
+        check("the same values are the same plan", Verified.match(samples, "x", same, "f").kind().equals("same"));
+        check("other values are the same use case", Verified.match(samples, "x", other, "f").kind().equals("values"));
+        check("another value given is only similar", Verified.match(samples, "x", json("{'header':{},'lines':[{'item':'A'}]}"), "f")
+                .kind().equals("similar"));
+        samples.get(0).getAsJsonObject().getAsJsonObject("verified").add("fresh", JsonParser.parseString("[\"header.d\"]"));
+        check("a value made new for the run is still the same plan", Verified.match(samples, "x",
+                json("{'header':{'d':'1 #260101-010101'},'lines':[{'item':'A'}]}"), "f").kind().equals("same"));
+        check("a changed skill needs checking again", Verified.match(samples, "x", same, "g").stale());
+        check("another skill has no match", Verified.match(samples, "y", same, "f") == null);
+        java.time.LocalDate ran = java.time.LocalDate.of(2026, 12, 30);
+        check("a date asked for by the day stays relative", Verified.relative("31-DEC-2026", "needed tomorrow", ran).equals("today+1"));
+        check("an old date for \"tomorrow\" is not taken for today", Verified.relative("30-DEC-2026", "needed tomorrow", ran).equals("30-DEC-2026"));
+        check("a written date stays", Verified.relative("31-DEC-2026", "needed 31 December", ran).equals("31-DEC-2026"));
+        check("a new value replaces the earlier run time", Verified.renewed(Verified.renewed("PO 1", java.time.LocalDateTime.of(2026, 1, 1, 1, 1)),
+                java.time.LocalDateTime.of(2026, 1, 2, 1, 1)).equals("PO 1 #260102-010100"));
+        JsonObject old = json("{'name':'n','text':'t','values':{'a':'1'},'verified':{'mode':'save'}}");
+        JsonObject kept = json("{'name':'n','text':'t','values':{'a':'1'}}"), changed = json("{'name':'n','text':'t','values':{'a':'2'}}");
+        Verified.carry(old, kept);
+        Verified.carry(old, changed);
+        check("saving the same values keeps it verified", kept.has("verified"));
+        check("saving other values keeps the verified one as earlier", !changed.has("verified") && changed.getAsJsonArray("earlier").size() == 1);
+        check("a failed run cannot be verified", !AgentGui.finished(List.of("All steps done.", "RUN FAILED: x"))
+                && AgentGui.finished(List.of("Stopping before save (--no-save). Check the form.")));
+    }
+
+    /** A saved plan with a data file: columns matched by name, rows grouped, one line per row, the rest kept. */
+    static void dataFiles() throws Exception {
+        var data = com.centroid.testautomation.core.data.DataSheet.read("a.csv",
+                "PO Group,Description,Part,Qty\nA,First,X1,2\nB,Second,X2,3\nA,First,X3,4\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        for (String id : List.of("requisitions", "requisition-to-autocreate-po")) {
+            boolean flow = id.startsWith("requisition-to");
+            String line = "{'header':{'description':'old'},'lines':[{'item':'I','quantity':'1','supplier':'S'}]}";
+            JsonObject base = AgentGui.clean(AgentGui.dictionary(id),
+                    json(flow ? "{'parts':[" + line + ",{'header':{},'lines':[{}]}]}" : line));
+            var targets = Batch.targets(id, base);
+            String at = flow ? "1." : "";
+            var mapping = Batch.suggest(data.columns(), targets);
+            check(id + ": columns are matched by name and by other words",
+                    mapping.equals(Map.of("Description", at + "header.description", "Part", at + "line.item", "Qty", at + "line.quantity")));
+            check(id + ": a value handed from an earlier step is not offered",
+                    targets.stream().noneMatch(t -> t.id().equals("2.header.requisition")));
+            var groups = Batch.group(data, Batch.suggestGroup(data.columns()));
+            check(id + ": rows of a group make one document", groups.equals(Map.of("A", List.of(0, 2), "B", List.of(1))));
+            JsonObject made = Batch.values(base, targets, mapping, data, groups.get("A"));
+            JsonObject own = flow ? made.getAsJsonArray("parts").get(0).getAsJsonObject() : made;
+            var lines = own.getAsJsonArray("lines");
+            check(id + ": each row is a line, and unmapped fields keep the saved value", lines.size() == 2
+                    && lines.get(1).getAsJsonObject().get("item").getAsString().equals("X3")
+                    && lines.get(1).getAsJsonObject().get("supplier").getAsString().equals("S")
+                    && own.getAsJsonObject("header").get("description").getAsString().equals("First"));
+            boolean refused = false;
+            try {
+                Batch.values(base, targets, mapping, data, Batch.group(data, Batch.WHOLE).get("All rows"));
+            } catch (IllegalArgumentException e) {
+                refused = true;
+            }
+            check(id + ": a header value that differs within a document is refused", refused);
+        }
+        check("each row can be its own document", Batch.group(data, Batch.EACH).size() == 3);
+        var where = com.centroid.testautomation.core.data.DataSheet.read("b.csv",
+                "Responsibility,Menu Path,Item,Quantity\nOther Resp,Folder > Requisitions,X1,1\n,,X2,1\n"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        JsonObject base = AgentGui.clean(AgentGui.dictionary("requisitions"), json("{'lines':[{'item':'I','quantity':'1'}]}"));
+        var targets = Batch.targets("requisitions", base);
+        var mapping = Batch.suggest(where.columns(), targets);
+        for (int row : new int[] {0, 1}) {
+            JsonObject request = json("{'form':'requisitions','mode':'fill'}");
+            JsonObject values = Batch.values(base, targets, mapping, where, List.of(row));
+            if (values.has("chosen")) request.add("chosen", values.remove("chosen"));
+            request.add("values", values);
+            String steps = AgentGui.plan(request).getAsJsonArray("steps").toString();
+            check(row == 0 ? "a file's responsibility and menu path come before the skill's" : "a blank cell keeps the skill's",
+                    row == 0 ? steps.contains("Other Resp") && steps.contains("Folder > Requisitions")
+                            : steps.contains("Purchasing, Vision Operations (USA)") && !steps.contains("Other Resp"));
+        }
     }
 
     static void expected() {

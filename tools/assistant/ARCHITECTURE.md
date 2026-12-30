@@ -1,8 +1,8 @@
-# Vision agent: architecture and details
+# Test Automation Assistant: architecture and details
 
 There are two agents here, and both take the same task file:
 
-- **`VisionAgent.java`** works from screenshots alone. It is described first.
+- **`Assistant.java`** works from screenshots alone. It is described first.
 - **`HybridAgent.java`** uses the project's Java Forms agent to do the work and the vision model as a reviewer. See
   [Hybrid agent](#hybrid-agent-forms-agent-first-vision-second), which includes a worked example.
 
@@ -17,21 +17,21 @@ framework.
 
 | Path | Purpose |
 |---|---|
-| `VisionAgent.java` | The vision-only agent: loop, prompts, guards, screen, mouse, keyboard, progress window |
+| `Assistant.java` | The vision-only agent: loop, prompts, guards, screen, mouse, keyboard, progress window |
 | `Demo.java` | Teach by doing: records a demonstration and drafts skills from it |
-| `HybridAgent.java` | The hybrid agent. Reuses `VisionAgent.java` for the model, screen, keyboard and progress window |
+| `HybridAgent.java` | The hybrid agent. Reuses `Assistant.java` for the model, screen, keyboard and progress window |
 | `shared/forms.md` | Forms knowledge given to the model: keys, working rules, how to open forms, window notes |
 | `tasks/*.txt` | One plain-language task per file |
 | `BusyProbe.java` | Diagnostic only: logs the Forms mouse cursor through the Java Forms agent |
-| `target/vision-agent/<timestamp>/` | Output of each run: `run.log` and numbered screenshots |
+| `target/assistant/<timestamp>/` | Output of each run: `run.log` and numbered screenshots |
 
 ## Running it
 
 Run from the project root, with Ollama running and Forms open where the task expects it:
 
 ```sh
-java -cp target/lib/gson-2.15.0.jar tools/vision-agent/VisionAgent.java \
-     --pid <forms pid> tools/vision-agent/tasks/create-requisition.txt
+java -cp target/lib/gson-2.15.0.jar tools/assistant/Assistant.java \
+     --pid <forms pid> tools/assistant/tasks/create-requisition.txt
 ```
 
 | Option | Meaning | Default |
@@ -131,7 +131,7 @@ is still while Forms is working can be mistaken for finished.
 ### Rules for `HybridAgent`
 
 - **After a value is entered** (`defaulted`): Forms can start defaulting late, so it waits until the snapshot has not
-  changed, with no wait cursor, for `vision.defaulting.quiet.millis` (1500; 30 s at most).
+  changed, with no wait cursor, for `assistant.defaulting.quiet.millis` (1500; 30 s at most).
 - **Window identity** (`follow`): a window whose agent id (`WINDOWS` command) is known is the same window. Without
   that, names decide: Forms adds text before or after a title as a record fills or is queried. A new
   title that keeps the name (the part before " - ") of a known window that is gone is that window. Names listed under
@@ -142,12 +142,12 @@ is still while Forms is working can be mistaken for finished.
 
 Forms changes the mouse cursor while busy, which would be a better signal than the screen. Robot screenshots do
 not include the pointer, so it has to be read inside the Forms JVM. The Forms agent has a read-only `CURSOR` command
-for this (`FormsAgentClient.cursors()`). `HybridAgent` uses it (below); `VisionAgent` does **not** yet. To test it, run the probe and save a
+for this (`FormsAgentClient.cursors()`). `HybridAgent` uses it (below); `Assistant` does **not** yet. To test it, run the probe and save a
 record while it watches:
 
 ```sh
 ./mvnw -q compile
-java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/BusyProbe.java 90
+java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/BusyProbe.java 90
 ```
 
 A Forms client keeps the first agent build it loaded. After changing the agent, restart Forms.
@@ -174,7 +174,7 @@ history and wait changes. Each run prints its own breakdown at the end of `run.l
 - The window position and size are fixed (see Running it).
 - Locating targets depends on the model; columns scrolled out of view cost extra calls.
 - Verification is by the model reading the screen, so a misread can pass.
-- macOS only: bringing windows to the front uses `osascript`.
+- Built and used on macOS. The Windows paths (window switching in `WindowFront`, browser location, `*.cmd` scripts) have not been run on Windows yet.
 
 ## Possible next steps
 
@@ -205,11 +205,11 @@ task file + shared/forms.md + window, field and button names from the Forms agen
 ### Running it
 
 Run from the project root after `./mvnw compile`, with Ollama running, Forms open and
-`forms.agent.enabled=true`. Launching it needs JDK 22 or later, because it compiles `VisionAgent.java` along with it.
+`forms.agent.enabled=true`. Launching it needs JDK 22 or later, because it compiles `Assistant.java` along with it.
 
 ```sh
-java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/HybridAgent.java \
-     --pid <forms pid> tools/vision-agent/tasks/create-requisition.txt
+java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/HybridAgent.java \
+     --pid <forms pid> tools/assistant/tasks/create-requisition.txt
 ```
 
 | Option | Meaning |
@@ -224,7 +224,7 @@ java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/Hyb
 **Without `--no-save` or `--no-approve`, the requisition task creates a real requisition and submits it for approval.**
 
 The window position and size come from the Forms agent, so no `--width` is needed. Each run writes `run.log` and any
-review screenshots to `target/vision-agent/hybrid-<timestamp>/`.
+review screenshots to `target/assistant/hybrid-<timestamp>/`.
 
 ### Screenshots and the vision summary
 
@@ -234,7 +234,7 @@ ten, and the model reads them without being told what was entered. The result is
 how many read as entered, what differs, and what was not checked. It never pauses or fails a run; the save
 confirmation shows the values the agent reads, not the model's opinion.
 
-Every picture is kept in the run folder under `.ta-profile/vision-runs/` and named by a `SHOT` line in the log, which
+Every picture is kept in the run folder under `.ta-profile/assistant-runs/` and named by a `SHOT` line in the log, which
 the page shows as a link (also under Run history). The pictures show business data.
 
 Separately, before a save, an approval or a creating click, the Forms agent reads every entered supplier, quantity and
@@ -334,7 +334,7 @@ The vision-only agent's last measured run of this task took 365 s, including 59 
 - A column more than 14 Tabs away is not reached.
 - The reviewer can misjudge a navigation problem: it has retried the same step when the cause was in the program.
 - When there is no room beside the Forms window, the progress window starts minimized and opens only to ask a question.
-- macOS only, as for the vision-only agent.
+- Windows: untried, as for the vision-only agent.
 
 ### Reviewer limits and learned fixes
 
@@ -392,6 +392,15 @@ closed tab, or the last button being gone ends the step. A Yes/No question is an
 button, `done` is what a message or the Status field shows once it has worked. It runs only when the request asks,
 never with `--no-save`, and is never pressed twice.
 
+## Link to the test framework
+
+`FrameworkLink.java`. The framework's folders are only read.
+
+- **Export** (History > Export to framework). A run keeps what each successful step did in `actions.jsonl` beside its log. The export turns that into a `.feature` file in the framework's step phrases, zipped so that the control panel's Import takes it. Only finished Forms runs made with this version can be exported. Lines the framework has no step for (a field value check, a web page, a click found by sight) become comments and are listed, and tab switches are marked to be checked. The file is tagged `@wip`.
+- **Import** (no tab in the page for now; `/api/features`, `/api/import`, `/api/import-run`). A feature of the framework, or an uploaded one, becomes steps that `HybridAgent --plan` runs without planning by a model. Cursor-only key presses are dropped because the agent finds each field itself. Lines it cannot do are listed, and then the scenario can only be checked or filled. Later lines of a table, scenario outlines, position clicks, secrets and web steps after Forms are not supported.
+
+**Audit report** (History > Audit report, `Report.java`). One HTML file for a run or a workflow's runs: who ran it, when and against what, the request, each step passed or failed with its screenshots, the records created, the tester's verdict and the run log. It is made from the run's folder; runs made before the `Run by:` line was logged show that as not recorded. The video is not included.
+
 ## Namespaces
 
 Skill and workflow files are JSON-LD (W3C). `context.jsonld` declares the prefixes `skill:` and `workflow:`. A
@@ -406,7 +415,7 @@ matters for the steps.
 Run from the project root after `mvn compile`, then open the address it prints. It listens on this computer only, and the address carries a token that changes each start.
 
 ```
-java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/AgentGui.java
+java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/AgentGui.java
 ```
 
 ```
@@ -420,6 +429,8 @@ your words -> model: values only -> you check them -> skills/requisitions.json: 
 | `skills/requisitions.json` | Field dictionary: value names, field labels, the words people use, and what is required. Its order is the fill order |
 
 The model never names a field or orders a step. "Check only" types nothing; "Fill, do not save" is the default.
+
+**Saved plans.** After a run the page asks whether it did what was wanted; a yes keeps the request as a verified sample (`Verified.java`). The **Saved plans** tab lists these, and **Run** there loads the plan on the Run page and presses Run in the chosen mode, so the question before saving still comes. It stops without running when the skill has changed, a date is in the past or the values have a problem.
 
 Limits: only Requisitions is set up; a new form needs a dictionary and, at present, a change to `AgentGui.dictionary()`; more than one line has not been tried on the live form.
 
@@ -441,8 +452,8 @@ are listed with the draft and written to the skill's notes. Status bar messages 
 - **No skill.** The model answers "none" and nothing runs. The page can draft a skill from a function name or from the open form; the person checks it and saves it.
 - **Switching forms.** With another form in front, the Navigator is shown with View > Show Navigator. A "save changes?" question is never answered by the program: a run stops and can be resumed; teaching a skill waits for the person.
 - **Saved record.** A run stops if the form already shows a record number, so it is not typed over.
-- **History.** Logs are in `.ta-profile/vision-runs/` (git-ignored, survives `mvn clean`). They include the values entered. The page builds its timing view from them.
-- **App.** `tools/vision-agent/gui.sh start|stop|restart|status`.
+- **History.** Logs are in `.ta-profile/assistant-runs/` (git-ignored, survives `mvn clean`). They include the values entered. The page builds its timing view from them.
+- **App.** `tools/assistant/gui.sh start|stop|restart|status`; on Windows `tools\assistant\gui.cmd` and `gui.cmd stop`.
 
 ## Flows: several transactions in one run
 
@@ -477,8 +488,9 @@ Steps in `then` (`{name}` in any text is replaced by a captured, asked or header
 ## Unattended runs
 
 ```sh
-tools/vision-agent/run-unattended.sh forms --yes-save task.txt
-tools/vision-agent/run-unattended.sh web plan.json
+tools/assistant/run-unattended.sh forms --yes-save task.txt
+tools/assistant/run-unattended.sh web plan.json
+tools\assistant\run-unattended.cmd forms --yes-save task.txt   (Windows)
 ```
 
 `run-unattended.sh` without arguments lists the options. It checks that the screen is unlocked and Ollama answers (Forms only), keeps the Mac awake, opens Forms unless `--pid` is given, and runs the agent with `--unattended`.

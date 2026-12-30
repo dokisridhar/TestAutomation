@@ -6,26 +6,26 @@ import java.util.*;
  * How well a local model does this program's two jobs, to compare models and prompt changes. Nothing is run in EBS.
  * Requests come from samples.json and eval/cases.json; reviewer cases from eval/cases.json. Run from the project root
  * after "mvn compile", with Ollama running:
- * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/Eval.java [--model name]
+ * java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/Eval.java [--model name]
  */
 public class Eval {
     public static void main(String[] args) throws Exception {
-        for (int i = 0; i + 1 < args.length; i++) if (args[i].equals("--model")) VisionAgent.model = args[i + 1];
+        for (int i = 0; i + 1 < args.length; i++) if (args[i].equals("--model")) Assistant.model = args[i + 1];
         JsonObject cases = JsonParser.parseString(Files.readString(Store.HOME.resolve("eval/cases.json"))).getAsJsonObject();
         List<JsonObject> requests = new ArrayList<>();
         JsonParser.parseString(Files.readString(Store.HOME.resolve("samples.json"))).getAsJsonArray().forEach(s -> requests.add(s.getAsJsonObject()));
         cases.getAsJsonArray("requests").forEach(s -> requests.add(s.getAsJsonObject()));
-        System.out.println("Model " + VisionAgent.model);
+        System.out.println("Model " + Assistant.model);
 
         int passed = 0, total = 0;
         long began = System.currentTimeMillis();
         for (JsonObject c : requests) {
             total++;
-            String name = VisionAgent.str(c, "name"), form = Ids.local(VisionAgent.str(c, "form"));
+            String name = Assistant.str(c, "name"), form = Ids.local(Assistant.str(c, "form"));
             try {
-                JsonObject got = AgentGui.understand(VisionAgent.str(c, "text"));
+                JsonObject got = AgentGui.understand(Assistant.str(c, "text"));
                 List<String> wrong = new ArrayList<>();
-                String chosen = got.has("noSkill") ? "none" : VisionAgent.str(got, "form");
+                String chosen = got.has("noSkill") ? "none" : Assistant.str(got, "form");
                 if (!chosen.equals(form)) wrong.add("task " + chosen + " instead of " + form);
                 else if (c.has("values")) compare("", c.get("values"), got, wrong);
                 if (wrong.isEmpty()) passed++;
@@ -37,14 +37,14 @@ public class Eval {
         for (JsonElement e : cases.getAsJsonArray("reviews")) {
             total++;
             JsonObject c = e.getAsJsonObject(), failed = c.getAsJsonObject("failed");
-            String name = VisionAgent.str(c, "name");
+            String name = Assistant.str(c, "name");
             try {
                 Review.forget();
-                Review.Answer a = Review.ask(VisionAgent.str(c, "goal"), failed, VisionAgent.str(c, "problem"), "[]",
-                        VisionAgent.str(c, "view"), "", List.of(), null);
+                Review.Answer a = Review.ask(Assistant.str(c, "goal"), failed, Assistant.str(c, "problem"), "[]",
+                        Assistant.str(c, "view"), "", List.of(), null);
                 String gave = a.refused() != null ? a.refused() : a.steps().toString();
                 boolean ok = a.refused() == null && (c.has("click") ? a.steps().stream().anyMatch(s ->
-                        VisionAgent.str(s, "op").equals("click") && VisionAgent.str(s, "target").equalsIgnoreCase(VisionAgent.str(c, "click")))
+                        Assistant.str(s, "op").equals("click") && Assistant.str(s, "target").equalsIgnoreCase(Assistant.str(c, "click")))
                         : !a.ask().isEmpty());
                 if (ok) passed++;
                 System.out.println((ok ? "ok     " : "WRONG  ") + name + (ok ? "" : ": " + gave + " " + a.ask()));

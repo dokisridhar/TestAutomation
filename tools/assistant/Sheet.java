@@ -41,7 +41,7 @@ final class Sheet {
     static final String[][] SETTINGS = {
             {"Skill", "about"}, {"Application", "app"}, {"Responsibility", "responsibility"}, {"Menu", "menu"},
             {"Function", "function"}, {"Window", "window"}, {"Creates", "record"}, {"Number field", "number"},
-            {"Can be approved", "approve"}, {"Pictures", "pictures"}, {"Procedures", "needs"}, {"Give at least one of", "requireOne"}};
+            {"Can be approved", "approve"}, {"As recorded", "asRecorded"}, {"Pictures", "pictures"}, {"Procedures", "needs"}, {"Give at least one of", "requireOne"}};
 
     // ---- to text ----
 
@@ -84,6 +84,7 @@ final class Sheet {
                 if (f.has("label") && !text(f, "title").equals(text(f, "label"))) out.append(", shown as \"").append(text(f, "title")).append('"');
                 if (text(f, "required").equals("true")) out.append(", required");
                 if (f.has("type")) out.append(", ").append(text(f, "type"));
+                if (f.has("window")) out.append(", in window \"").append(text(f, "window")).append('"');
                 if (f.has("tab")) out.append(", on tab \"").append(text(f, "tab")).append('"');
                 for (var p : PAGE.entrySet()) if (f.has(p.getKey())) out.append(", ").append(p.getValue()).append(" \"").append(text(f, p.getKey())).append('"');
                 if (text(f, "current").equals("true")) out.append(", on the current line");
@@ -141,8 +142,10 @@ final class Sheet {
             case "selectall" -> "select all lines of \"" + text(s, "window") + "\"";
             case "read" -> "read \"" + field + "\"";
             case "ask" -> "ask \"" + text(s, "question") + "\"";
+            case "responsibility" -> "switch responsibility to \"" + name + "\"";
             default -> text(s, "op");
         };
+        if (text(s, "opens").startsWith("page")) line += " and view its page" + (text(s, "opens").equals("page") ? "" : ", then close it");
         return text(s, "commit").equals("true") ? line + " and create the record" : line;
     }
 
@@ -206,6 +209,11 @@ final class Sheet {
                     if (shown.find()) {
                         f.addProperty("title", shown.group(1));
                         rest = shown.replaceFirst("");
+                    }
+                    Matcher in = Pattern.compile(",\\s*in window " + QUOTED).matcher(rest);
+                    if (in.find()) {
+                        f.addProperty("window", in.group(1));
+                        rest = in.replaceFirst("");
                     }
                     Matcher tab = Pattern.compile(",\\s*on tab " + QUOTED).matcher(rest);
                     if (tab.find()) {

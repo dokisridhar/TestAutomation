@@ -9,7 +9,7 @@ import java.util.*;
  * carry on, "error" stops it, and so does a code that is not listed.
  */
 final class Messages {
-    static final Path FILE = Path.of("tools/vision-agent/messages.json");
+    static final Path FILE = Path.of("tools/assistant/messages.json");
 
     static JsonArray list() throws IOException {
         return JsonParser.parseString(Files.readString(FILE)).getAsJsonArray();

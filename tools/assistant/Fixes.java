@@ -35,12 +35,12 @@ final class Fixes {
     /** What a fix is about: the step's kind and the field, button or function it names, never a value. */
     static String subject(JsonObject step) {
         for (String key : new String[] {"field", "target", "name"})
-            if (!VisionAgent.str(step, key).isEmpty()) return VisionAgent.str(step, key);
+            if (!Assistant.str(step, key).isEmpty()) return Assistant.str(step, key);
         return "";
     }
 
     private static String key(JsonObject step) {
-        return VisionAgent.str(step, "op") + " " + subject(step).toLowerCase() + " " + VisionAgent.str(step, "line");
+        return Assistant.str(step, "op") + " " + subject(step).toLowerCase() + " " + Assistant.str(step, "line");
     }
 
     /** A correction is about to be tried for this step. */
@@ -67,7 +67,7 @@ final class Fixes {
                 match = false;
             } else if (inside) {
                 Matcher when = WHEN.matcher(line);
-                if (when.matches()) match = steps.isEmpty() && when.group(1).equalsIgnoreCase(VisionAgent.str(failed, "op"))
+                if (when.matches()) match = steps.isEmpty() && when.group(1).equalsIgnoreCase(Assistant.str(failed, "op"))
                         && when.group(2).equalsIgnoreCase(subject(failed));
                 else if (match && line.startsWith("- ")) {
                     JsonObject s = Procedures.action(line.substring(2), false);
@@ -81,13 +81,13 @@ final class Fixes {
 
     /** The fix as the notes write it; null when a step of it has no wording there. */
     static String entry(Candidate c) {
-        StringBuilder out = new StringBuilder("### " + VisionAgent.str(c.failed(), "op") + " " + subject(c.failed()) + "\nWhen: "
-                + VisionAgent.str(c.failed(), "op") + " \"" + subject(c.failed()) + "\" fails\n");
+        StringBuilder out = new StringBuilder("### " + Assistant.str(c.failed(), "op") + " " + subject(c.failed()) + "\nWhen: "
+                + Assistant.str(c.failed(), "op") + " \"" + subject(c.failed()) + "\" fails\n");
         for (JsonObject s : c.steps()) {
-            switch (VisionAgent.str(s, "op")) {
-                case "click" -> out.append("- click \"").append(VisionAgent.str(s, "target")).append("\"\n");
-                case "key" -> out.append("- press ").append(VisionAgent.str(s, "key")).append('\n');
-                case "menu" -> out.append("- menu \"").append(VisionAgent.str(s, "path")).append("\"\n");
+            switch (Assistant.str(s, "op")) {
+                case "click" -> out.append("- click \"").append(Assistant.str(s, "target")).append("\"\n");
+                case "key" -> out.append("- press ").append(Assistant.str(s, "key")).append('\n');
+                case "menu" -> out.append("- menu \"").append(Assistant.str(s, "path")).append("\"\n");
                 default -> { return null; }
             }
         }

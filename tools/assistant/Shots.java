@@ -40,13 +40,13 @@ class Shots {
 
     /** Whether the model server answers. Without it a run goes on and does without the model's opinion. */
     static boolean aiOn() {
-        if (ai == null && !VisionAgent.useAi) {
+        if (ai == null && !Assistant.useAi) {
             ai = false;
             HybridAgent.ui.log("AI is turned off: vision checks are skipped");
         }
         if (ai == null) {
             try {
-                var request = HttpRequest.newBuilder(URI.create(VisionAgent.ollama).resolve("/api/tags"))
+                var request = HttpRequest.newBuilder(URI.create(Assistant.ollama).resolve("/api/tags"))
                         .timeout(Duration.ofSeconds(3)).build();
                 ai = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
                         .send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
@@ -67,7 +67,7 @@ class Shots {
     /** After the last action: the model reads the pictures and the result is only reported. */
     static void summary() {
         later(HybridAgent.entered);
-        if (pending.isEmpty() || VisionAgent.stop || !aiOn()) return;
+        if (pending.isEmpty() || Assistant.stop || !aiOn()) return;
         try {
             HybridAgent.ui.status("Vision is reading the entered values for the summary");
             check(pending);
@@ -84,8 +84,8 @@ class Shots {
         if (kind != null && !automatic.contains(kind)) return;
         try {
             String file = "s%03d.png".formatted(++count);
-            ImageIO.write(image, "png", VisionAgent.out.resolve(file).toFile());
-            HybridAgent.ui.log("SHOT " + VisionAgent.out.getFileName() + "/" + file + "  " + about);
+            ImageIO.write(image, "png", Assistant.out.resolve(file).toFile());
+            HybridAgent.ui.log("SHOT " + Assistant.out.getFileName() + "/" + file + "  " + about);
         } catch (Exception e) {
             HybridAgent.ui.log("   no screenshot: " + e.getMessage());
         }
@@ -97,7 +97,7 @@ class Shots {
 
     /** The screen, kept unless the skill left that kind out. A null kind is a picture the steps ask for: always kept. */
     static BufferedImage screen(String kind, String about) {
-        BufferedImage image = VisionAgent.robot.createScreenCapture(VisionAgent.win);
+        BufferedImage image = Assistant.robot.createScreenCapture(Assistant.win);
         keep(image, kind, about);
         return image;
     }
@@ -167,7 +167,7 @@ class Shots {
             HybridAgent.reviewAt = "after the last step";
             long since = System.currentTimeMillis();
             int wrong = differs.size(), missed = unread.size(), agreed = same;
-            JsonObject r = VisionAgent.json(VisionAgent.chat("You read text from pictures of Oracle Forms fields exactly. Do not guess.",
+            JsonObject r = Assistant.json(Assistant.chat("You read text from pictures of Oracle Forms fields exactly. Do not guess.",
                     "The image shows " + some.size() + " numbered fields, one per row. Reply with ONLY JSON "
                             + "{\"seen\":[{\"n\":row number,\"text\":\"what the field shows, or empty when unreadable\"}]}.", sheet,
                     Schema.object("seen", Schema.list(Schema.object("n", Schema.number(), "text", Schema.text())))));

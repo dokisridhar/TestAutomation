@@ -4,7 +4,7 @@ import java.time.LocalTime;
 /**
  * Logs every change of the Forms mouse cursor, to see whether it shows when Forms is busy. Read-only.
  * Run from the project root after "mvn compile", then save a record in Forms:
- * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/BusyProbe.java 90
+ * java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/BusyProbe.java 90
  */
 public class BusyProbe {
     public static void main(String[] args) throws Exception {

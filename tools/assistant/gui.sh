@@ -1,13 +1,13 @@
 #!/bin/sh
 # Start, stop and restart the Test Automation Assistant web page (AgentGui).
-#   tools/vision-agent/gui.sh start|stop|restart|status
+#   tools/assistant/gui.sh start|stop|restart|status
 # Options after "start" or "restart" go to AgentGui, for example: gui.sh start --port 8766
 
 cd "$(dirname "$0")/../.." || exit 1   # the project root: AgentGui uses paths relative to it
 
-LOG=target/vision-agent/gui.log
-SERVER='java .*vision-agent/AgentGui\.java'
-AGENT='java .*vision-agent/HybridAgent\.java .*--plan'   # a run started from the page
+LOG=target/assistant/gui.log
+SERVER='java .*tools/assistant/AgentGui\.java'
+AGENT='java .*tools/assistant/HybridAgent\.java .*--plan'   # a run started from the page
 
 running() { pgrep -f "$SERVER" >/dev/null; }
 address() { grep -o 'http://127[^ ]*' "$LOG" 2>/dev/null | tail -1; }
@@ -21,10 +21,10 @@ start() {
         echo "target/classes or target/lib is missing. Build the project first."
         return 1
     fi
-    mkdir -p target/vision-agent
+    mkdir -p target/assistant
     : > "$LOG"
     chmod 600 "$LOG"   # it holds the page's access token
-    nohup java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/AgentGui.java "$@" >> "$LOG" 2>&1 &
+    nohup java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/AgentGui.java "$@" >> "$LOG" 2>&1 &
     pid=$!
     for _ in $(seq 60); do
         if [ -n "$(address)" ]; then

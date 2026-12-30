@@ -129,6 +129,83 @@ public final class UiServer {
         }
     }
 
+    // ------------------------------------------------------------------ assistant
+
+    private static final java.util.regex.Pattern ASSISTANT_ADDRESS =
+            java.util.regex.Pattern.compile("http://127\\.0\\.0\\.1:[0-9]+/\\?t=[0-9a-zA-Z]+");
+
+    /**
+     * Address of the assistant's page (tools/assistant), a separate program that is started when it is not already
+     * running. It shares the log with tools/assistant/gui.sh, so that script can show and stop it.
+     */
+    private synchronized String assistantUrl() throws IOException {
+        Path source = projectDir.resolve("tools/assistant/AgentGui.java");
+        if (!Files.isRegularFile(source)) {
+            throw new IllegalArgumentException("The assistant is not in this project (tools/assistant).");
+        }
+        Path log = projectDir.resolve("target/assistant/gui.log");
+        String running = assistantAddress(log);
+        if (running != null && answers(running)) {
+            return running;
+        }
+        Files.createDirectories(log.getParent());
+        Files.writeString(log, "");
+        log.toFile().setReadable(false, false); // it holds the page's access token
+        log.toFile().setReadable(true, true);
+        Process started = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", String.join(java.io.File.pathSeparator, "target/classes", "src/test/resources", "target/lib/*"),
+                "tools/assistant/AgentGui.java")
+                .directory(projectDir.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(log.toFile())
+                .start();
+        long until = System.currentTimeMillis() + 30_000;
+        while (System.currentTimeMillis() < until) {
+            String address = assistantAddress(log);
+            if (address != null) {
+                return address;
+            }
+            if (!started.isAlive()) {
+                break;
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        started.destroy();
+        throw new IllegalArgumentException("The assistant did not start. See target/assistant/gui.log.");
+    }
+
+    private static String assistantAddress(Path log) throws IOException {
+        if (!Files.isRegularFile(log)) {
+            return null;
+        }
+        java.util.regex.Matcher m = ASSISTANT_ADDRESS.matcher(Files.readString(log));
+        String last = null;
+        while (m.find()) {
+            last = m.group();
+        }
+        return last;
+    }
+
+    private static boolean answers(String address) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) java.net.URI.create(address).toURL().openConnection();
+            c.setConnectTimeout(2000);
+            c.setReadTimeout(2000);
+            try {
+                return c.getResponseCode() == 200;
+            } finally {
+                c.disconnect();
+            }
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     // ------------------------------------------------------------------ routing
 
     private void route(HttpExchange ex) throws IOException {
@@ -317,6 +394,7 @@ public final class UiServer {
                 jobs.stop();
                 sendJson(ex, 200, Map.of("stopping", true));
             }
+            case "POST assistant/open" -> sendJson(ex, 200, Map.of("url", assistantUrl()));
             case "POST shutdown" -> {
                 sendJson(ex, 200, Map.of("stopping", true));
                 Thread t = new Thread(() -> {

@@ -97,6 +97,7 @@
   h2.split { display:flex; justify-content:space-between; align-items:center; } h2 button { padding:0 10px; font-size:12px; }
   #error { display:none; color:var(--bad); max-width:1300px; margin:12px auto 0; padding:0 24px; }
   .warn { color:var(--warn); margin-bottom:10px; }
+  #dataBody th, #dataBody td { text-align:left; vertical-align:top; padding:3px 14px 3px 0; }
   .bar { display:flex; gap:2px; height:10px; margin:3px 0; }
   .bar i { border-radius:0 4px 4px 0; min-width:1px; }
   .act { background:var(--act); } .wait { background:var(--wait); }
@@ -258,6 +259,15 @@
     #expect .checkrow { margin:0 0 4px; } #expect .checkrow label { margin:0; }
     #expect .checkrow input, #expect .checkrow > button { height:32px; }
   }
+  /* Run fills the window too: the last card takes the height that is left and scrolls inside itself. */
+  @media (min-width:901px) {
+    #runPages:has(> #page3:not(.hidden)) { height:100%; }
+    #page3:not(.hidden) { display:flex; flex-direction:column; height:100%; }
+    #page3 > * { flex:none; }
+    #page3 > #runCard { flex:0 1 auto; min-height:200px; overflow-y:auto; scrollbar-width:thin; }
+    #page3 > #summaryCard, #page3 > #resultCard { flex:1 1 0; min-height:180px; overflow-y:auto; scrollbar-width:thin; }
+    #page3 > .row.next:not(.top) { display:none; }
+  }
   /* The divider between the two panels: drag it, or use its buttons. A question or a failure keeps its panel on screen. */
   #splitter { display:flex; flex-direction:column; align-items:center; gap:4px; min-height:0; cursor:col-resize; touch-action:none; user-select:none; }
   #splitter::after { content:''; flex:1; width:2px; margin-bottom:16px; background:var(--line); }
@@ -287,6 +297,7 @@
   <h1>Test Automation Assistant</h1>
   <nav role="tablist">
     <button role="tab" id="navRun" aria-selected="true">Run</button>
+    <button role="tab" id="navPlans" aria-selected="false">Saved plans</button>
     <button role="tab" id="navTeach" aria-selected="false">Teach</button>
     <button role="tab" id="navSkills" aria-selected="false">Skills</button>
     <button role="tab" id="navHistory" aria-selected="false">History</button>
@@ -368,11 +379,13 @@
       <div id="valuesBody">
       <div id="other" class="warn hidden"></div>
       <div id="values"></div>
+      <datalist id="userWords"><option value="{logged_in_user}"></option></datalist>
       <datalist id="dateWords"><option value="today"></option><option value="today+1"></option><option value="today+7"></option><option value="today+30"></option><option value="today+1m"></option></datalist>
       <button id="addLine">Add line</button>
       <div class="hint formsOnly" style="margin-top:8px">Use exact Forms values for item, supplier and site. More than one line has not been tried on the live form.</div>
       </div>
       <div id="expect"></div>
+      <div class="warn hidden verifiedNote"></div>
       <div id="checkProblems" class="warn"></div>
     </section>
     <div class="row next"><button id="back2">← Back</button><button class="primary" id="next2">Next: run →</button></div>
@@ -400,6 +413,8 @@
         <button id="restartRun" disabled>Restart</button>
         <span class="hint" id="problems"></span>
       </div>
+      <div class="warn hidden verifiedNote"></div>
+      <div id="verdict" class="block hidden" style="margin-top:10px"></div>
       <div id="runFeedback"></div>
     </section>
     <section id="summaryCard" class="hidden">
@@ -428,6 +443,7 @@
       <h2>Or do it once yourself</h2>
       <div class="row" style="margin:0"><button class="primary" id="demoStart">Start recording</button><button id="demoStop" disabled>Stop and draft</button></div>
       <div class="hint" id="demoHint" style="margin-top:8px">Open Forms first. Then do the task by hand, in Forms or on the web pages. Passwords are not recorded.</div>
+      <ol class="hint" id="demoSteps" style="max-height:140px;overflow:auto;margin:6px 0 0"></ol>
     </section>
     <div class="row next"><button class="primary" id="tNext1">Next: pick the form →</button></div>
     </div>
@@ -493,7 +509,7 @@
       <div class="row"><button class="primary" id="send">Send</button></div>
     </section>
     <section id="side">
-      <h2 class="split"><span class="tabs" role="tablist"><button role="tab" id="tabFail" aria-selected="false">Run failed</button><button role="tab" id="tabLog" aria-selected="true">Activity log</button><button role="tab" id="tabPlan" aria-selected="false">Plan</button></span> <span><button id="copyLog">Copy</button> <button id="clearLog">Clear</button></span></h2>
+      <h2 class="split"><span class="tabs" role="tablist"><button role="tab" id="tabFail" aria-selected="false">Run failed</button><button role="tab" id="tabLog" aria-selected="true">Activity log</button><button role="tab" id="tabPlan" aria-selected="false">Plan</button></span> <span><button id="stopSide" class="danger hidden">Stop</button> <button id="copyLog">Copy</button> <button id="clearLog">Clear</button></span></h2>
       <div id="failure" class="hidden">
         <p id="failStep"></p>
         <pre id="failError"></pre>
@@ -508,7 +524,7 @@
 <main id="skillsView" class="single hidden">
   <section>
     <h2><span class="tabs" role="tablist"><button role="tab" data-kind="skills" aria-selected="true">Skills</button><button role="tab" data-kind="workflows" aria-selected="false">Workflows</button><button role="tab" data-kind="shared" aria-selected="false">Shared notes</button></span></h2>
-    <div class="row" style="margin:0"><select id="skillPick" aria-label="Skill to review"></select><button id="editSkill">Edit skill</button><button id="newSkill">Teach a new skill</button><button id="combine">New workflow</button><button id="probe">Read names from Forms</button></div>
+    <div class="row" style="margin:0"><select id="skillPick" aria-label="Skill to review"></select><button id="editSkill">Edit skill</button><button id="exampleUse" class="hidden" title="Make a sample request from this skill and open it on the Run tab. Use AI, at the top, decides who words it.">Sample request</button><button id="newSkill">Teach a new skill</button><button id="combine">New workflow</button><button id="probe">Read names from Forms</button></div>
     <div id="probeResult" style="margin-top:10px;max-height:40vh;overflow:auto"></div>
     <datalist id="respNames"></datalist>
     <datalist id="fnNames"></datalist>
@@ -550,16 +566,71 @@ Workflow steps: 1. run skill-name, save and approve, then wait 20 seconds   - ta
 <main id="messagesView" class="single hidden">
   <section>
     <h2>Forms messages</h2>
-    <div class="hint">Codes from the Forms status line. <b>Information</b> and <b>warning</b> let a run carry on; <b>error</b>, and any code not listed, stops it. The levels are this tool's choice, not Oracle's: change them in tools/vision-agent/messages.json. Message boxes are not affected.</div>
+    <div class="hint">Codes from the Forms status line. <b>Information</b> and <b>warning</b> let a run carry on; <b>error</b>, and any code not listed, stops it. The levels are this tool's choice, not Oracle's: change them in tools/assistant/messages.json. Message boxes are not affected.</div>
     <div class="row" style="flex-wrap:nowrap"><input id="messageSearch" type="search" placeholder="Search code or text" aria-label="Search messages" style="flex:1;width:auto;min-width:0"><select id="messageLevel" aria-label="Level" style="width:auto"><option value="">All levels</option><option>information</option><option>warning</option><option>error</option></select><button id="messageReload">Refresh</button></div>
     <div id="messageList"></div>
+  </section>
+</main>
+<main id="plansView" class="single hidden">
+  <section>
+    <h2>Saved plans</h2>
+    <div class="hint">Requests you confirmed worked. <b>Run</b> starts one with its saved values, without the model. <b>Open</b> loads it without starting, so you can change values first. It uses the Forms window of the Run page. The run options are the same ones as on the Run page, and are remembered.</div>
+    <div class="row" style="flex-wrap:nowrap"><label for="planMode" style="margin:0">Run as</label><select id="planMode" style="width:auto; flex:0 0 auto"><option value="fill" selected>Fill, do not save</option><option value="save">Fill and save</option><option value="approve">Fill, save and approve</option><option value="check">Check only</option></select></div>
+    <div id="planOptions" class="row" style="flex-wrap:wrap; gap:6px 18px">
+      <label class="hint" style="display:flex;gap:6px;margin:0" title="Never ask me. If anything needs an answer, the run fails."><input type="checkbox" data-for="unattended" style="width:auto"> Unattended</label>
+      <label class="hint" style="display:flex;gap:6px;margin:0" title="If a form that is already open asks to be saved, answer No."><input type="checkbox" data-for="discard" style="width:auto"> Discard unsaved changes</label>
+      <label class="hint" style="display:flex;gap:6px;margin:0" title="Small pictures of the Forms window, played back in History."><input type="checkbox" data-for="video" style="width:auto"> Record video</label>
+      <label class="hint" style="display:flex;gap:6px;margin:0" title="Summarize the run when it completes, fails or is stopped."><input type="checkbox" data-for="wantFeedback" style="width:auto"> AI feedback</label>
+      <label class="hint" style="display:flex;gap:6px;margin:0" title="Exit and log out of Oracle when the run succeeds. Not with Fill, do not save."><input type="checkbox" data-for="exitAfter" style="width:auto"> Exit and log out after success</label>
+    </div>
+    <div id="planList" style="max-height:calc(100vh - 340px); overflow:auto"></div>
+    <div id="filePanel" class="hidden">
+      <div class="row"><button id="fileBack">← Back to saved plans</button><b id="fileTitle"></b></div>
+      <div class="row">
+        <input id="dataFile" type="file" accept=".xlsx,.xls,.csv" aria-label="Data file" style="width:auto">
+        <label for="dataGroup" style="margin:0">One document per</label><select id="dataGroup" style="width:auto; flex:0 0 auto" disabled></select>
+        <button class="primary" id="dataRun" disabled>Run</button>
+        <button class="danger" id="dataStop" disabled>Stop</button>
+        <button id="dataResults" disabled>Download results</button>
+      </div>
+      <div class="hint" style="margin-top:8px">A header row, then one record per row (.xlsx, .xls or .csv). A column fills the field chosen for it; the other fields keep the saved plan's values. Rows of one document become its lines. A responsibility or menu path column replaces the skill's; a blank cell keeps it.</div>
+      <div id="dataNote" class="warn" role="status"></div>
+      <div id="dataBody" style="max-height:max(180px,calc(100vh - 430px)); overflow:auto">
+        <div id="dataStatus"></div>
+        <div id="dataMap"></div>
+        <div id="dataDocs"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<main id="frameworkView" class="single hidden">
+  <section>
+    <h2>Run a framework test</h2>
+    <div class="hint">Turns a feature of the test framework into steps the assistant runs without a model. The feature is only read.
+      To go the other way, use <b>Export to framework</b> on the History page.</div>
+    <div class="grid" style="margin-top:10px">
+      <div><label for="featurePick">Feature of the framework</label><select id="featurePick"></select></div>
+      <div><label for="featureFile">Or a feature file of your own</label><input type="file" id="featureFile" accept=".feature"></div>
+      <div><label for="scenarioPick">Scenario</label><select id="scenarioPick"></select></div>
+    </div>
+    <div id="importFacts" class="hint" style="margin-top:8px"></div>
+    <div id="importSkipped" class="warn hidden" style="max-height:120px; overflow:auto"></div>
+    <ol id="importSteps" style="max-height:32vh; overflow:auto"></ol>
+    <div class="row">
+      <select id="importMode" aria-label="How to run it" style="width:auto"><option value="check">Check only</option><option value="fill" selected>Fill, do not save</option><option value="save">Fill and save</option><option value="approve">Fill, save and approve</option></select>
+      <button class="primary" id="importRun" disabled>Run these steps</button>
+      <span class="hint" id="importHint">Uses the Forms window chosen on the Run page.</span>
+    </div>
   </section>
 </main>
 <main id="historyView" class="single hidden">
   <section>
     <h2>Run history and timing</h2>
     <div class="row" style="margin:0 0 14px; flex-wrap:nowrap"><select id="runs" aria-label="Past runs" style="min-width:0"></select><button id="openPage" disabled
-      title="Show this run's plan, results and activity log as the Run page showed them">Open on Run page</button></div>
+      title="Show this run's plan, results and activity log as the Run page showed them">Open on Run page</button><button id="exportRun"
+      title="Download this run as a test the framework's control panel can import">Export to framework</button><button id="auditRun"
+      title="Download this run as one file for an audit: who, when, what was entered, each step with its screenshots">Audit report</button></div>
+    <div id="exportNotes" class="hint"></div>
     <div id="stats"></div>
   </section>
 </main>
@@ -609,7 +680,7 @@ function shotLink(file, about) {
 
 /* Every button shows that it is working, and takes no second click until it is done. A handler that returns a
    promise is covered by itself; a job the server goes on with (JOBS) keeps the pressed button busy until it ends. */
-const JOBS = ['/api/run', '/api/open', '/api/learn', '/api/learn-web', '/api/probe'];
+const JOBS = ['/api/import-run', '/api/batch-run', '/api/run', '/api/open', '/api/learn', '/api/learn-web', '/api/probe'];
 let pressed = null, job = null;
 const pending = new Map(); // button -> when it started working
 function showWorking() {
@@ -682,7 +753,7 @@ function icon(button, name, label) {
   return button;
 }
 for (const [id, name] of Object.entries({ useSample: 'check', removeSample: 'trash', understand: 'read', manual: 'pencil', teach: 'teach',
-  saveSample: 'bookmark', renameSample: 'pencil', updateSample: 'save', updateLoaded: 'save', reset: 'fresh', tryCheck: 'check', tryFill: 'play', learn: 'open', learnCurrent: 'window', saveSkill: 'save', editSkill: 'pencil', newSkill: 'teach', combine: 'plus', probe: 'check', saveEdit: 'save', reloadSkill: 'restart', comboSave: 'save', comboAdd: 'plus', comboCancel: 'close', saveAnyway: 'check', addLine: 'lineAdd', run: 'play',
+  saveSample: 'bookmark', renameSample: 'pencil', updateSample: 'save', updateLoaded: 'save', reset: 'fresh', tryCheck: 'check', tryFill: 'play', learn: 'open', learnCurrent: 'window', saveSkill: 'save', editSkill: 'pencil', exampleUse: 'play', newSkill: 'teach', combine: 'plus', probe: 'check', saveEdit: 'save', reloadSkill: 'restart', comboSave: 'save', comboAdd: 'plus', comboCancel: 'close', saveAnyway: 'check', addLine: 'lineAdd', run: 'play',
   stop: 'stop', resumeRun: 'resume', restartRun: 'restart', resume: 'resume', abort: 'close', send: 'send', copyLog: 'copy', clearLog: 'trash' }))
   if (id === 'clearLog' || id === 'copyLog') icon($(id), name, $(id).textContent);
   else { // the everyday buttons keep their words beside the icon
@@ -731,10 +802,12 @@ for (const row of document.querySelectorAll('.row.next')) {
 }
 // A jump made by a button or by the program is remembered, so that Back returns; the tabs at the top start afresh.
 let teaching = false, screen = 'run', trail = [];
-const SCREENS = { run: 'Run', teach: 'Teach', skills: 'Skills', history: 'History', messages: 'Messages' };
+const SCREENS = { run: 'Run', plans: 'Saved plans', teach: 'Teach', skills: 'Skills', history: 'History', messages: 'Messages' };
+const fromPanel = location.hash === '#panel';   // opened by the control panel's Assistant button
+const navId = n => 'nav' + n[0].toUpperCase() + n.slice(1);
 function showBack() {
-  $('backBar').classList.toggle('hidden', !trail.length);
-  $('goBack').textContent = '← Back to ' + SCREENS[trail.at(-1)];
+  $('backBar').classList.toggle('hidden', !trail.length && !fromPanel);
+  $('goBack').textContent = '← Back to ' + (trail.length ? SCREENS[trail.at(-1)] : 'control panel');
 }
 function view(name, back = false) {
   if (!back && name !== screen) trail.push(screen);
@@ -743,8 +816,8 @@ function view(name, back = false) {
   teaching = name === 'teach';
   if (!teaching) $('runView').classList.remove('noPlan');
   $('runView').classList.toggle('hidden', name !== 'run' && !teaching);
-  for (const n of ['skills', 'history', 'messages']) $(n + 'View').classList.toggle('hidden', n !== name);
-  for (const n of Object.keys(SCREENS)) $('nav' + n[0].toUpperCase() + n.slice(1)).setAttribute('aria-selected', n === name);
+  for (const n of ['plans', 'skills', 'history', 'messages']) $(n + 'View').classList.toggle('hidden', n !== name);
+  for (const n of Object.keys(SCREENS)) $(navId(n)).setAttribute('aria-selected', n === name);
   for (const id of ['train', 'runPages']) $(id).classList.toggle('hidden', teaching);
   for (const id of ['teachTrain', 'teachPages']) $(id).classList.toggle('hidden', !teaching);
   // The one Forms window picker is shown where the window is needed.
@@ -754,9 +827,11 @@ function openScreen(name, back) {
   view(name, back);
   if (name === 'teach') teachGo();
   if (name === 'messages') return loadMessages();
+  if (name === 'plans') { if (!back) showPlans(true); return loadPlans(); }
 }
-for (const n of Object.keys(SCREENS)) $('nav' + SCREENS[n]).onclick = () => { const work = openScreen(n); trail = []; showBack(); return work; };
-$('goBack').onclick = () => openScreen(trail.pop(), true);
+for (const n of Object.keys(SCREENS)) $(navId(n)).onclick = () => { const work = openScreen(n); trail = []; showBack(); return work; };
+$('goBack').onclick = () => trail.length ? openScreen(trail.pop(), true) : history.back();
+showBack();
 let messages = [];
 function showMessages() {
   const words = $('messageSearch').value.toLowerCase().split(/\s+/).filter(Boolean), level = $('messageLevel').value;
@@ -811,6 +886,8 @@ function showSessions(list, select) {
   // Keep the choice. A first window is taken over from "open new"; a newly added one is not chosen silently.
   const kept = was && !(was === 'new' && !before.length && list.length) && [...$('session').options].some(o => o.value === was);
   $('session').value = kept ? was : list.length > 1 ? '' : list.length ? list[0].pid : 'new';
+  windowUsers = Object.fromEntries(list.map(s => [s.pid, s.user]));
+  document.querySelectorAll('[data-meant]').forEach(b => b.dispatchEvent(new Event('meant')));
 }
 function showSettings(s) {
   $('ownResponsibility').placeholder = s.responsibility; $('ownMenu').placeholder = s.menu;
@@ -899,6 +976,12 @@ function relativeDate(text) {
 // What a value means today, where it is a relative date.
 const dateMeant = (key, field, value) => field.type === 'date' || key.startsWith('+') || /[+-]/.test(value) ? relativeDate(value) : '';
 
+/* {logged_in_user} stands for who is signed in: the name read for the chosen Forms window, else the sign-in name. */
+const USER = '{logged_in_user}';
+let windowUsers = {};
+const userName = () => windowUsers[$('session').value] || $('username').value.trim().toUpperCase();
+const userMeant = value => value.includes(USER) && userName() ? value.replaceAll(USER, userName()) : '';
+
 /* A field whose button is pressed or not: a checkbox, kept as 'yes' or empty. */
 function tick(key, field, target) {
   const box = el('input', { type: 'checkbox', checked: !/^(|no|false|0)$/i.test((target[key] || '').trim()), disabled: running, style: 'width:auto;margin:0' });
@@ -911,6 +994,7 @@ function input(block, key, field, target) {
   if (field.type === 'button') return tick(key, field, target);
   const box = el('input', { value: target[key] || '', placeholder: field.required ? 'required' : 'optional' });
   if (field.type === 'date') { box.placeholder = 'DD-MON-YYYY or today+7'; box.setAttribute('list', 'dateWords'); }
+  else if (field.type !== 'page') box.setAttribute('list', 'userWords');
   if (field.type === 'page') box.placeholder = 'e.g. CM54321, CM13139 x2, Label=value, or defaults';
   box.classList.toggle('need', !!field.required && !target[key]);
   box.disabled = running;
@@ -921,12 +1005,14 @@ function input(block, key, field, target) {
   // A relative date shows beside the title what it means today.
   const label = el('label', { textContent: field.title });
   const meant = () => {
-    const date = dateMeant(key, field, box.value);
-    label.textContent = field.title + (date ? ' · ' + date : '');
-    label.title = date ? box.value + ' is ' + date + ' today' : '';
+    const date = dateMeant(key, field, box.value), who = userMeant(box.value);
+    label.textContent = field.title + (date || who ? ' · ' + (date || who) : '');
+    label.title = date ? box.value + ' is ' + date + ' today' : who ? box.value + ' is ' + who : '';
   };
   meant();
   box.addEventListener('input', meant);
+  box.addEventListener('meant', meant);
+  box.dataset.meant = '';
   return el('div', { className: 'field' }, label, box);
 }
 
@@ -1079,7 +1165,8 @@ function shownValue(key, field, target, from) {
   if (field.type === 'button') return as(/^(|no|false|0)$/i.test(raw.trim()) ? 'No' : 'Yes');
   if (!raw) return field.required ? as('required', 'need shown') : as('—', 'unset', 'empty');
   const date = dateMeant(key, field, raw);
-  return date ? as(date, '', raw + ' is ' + date + ' today') : as(raw);
+  const who = userMeant(raw);
+  return date ? as(date, '', raw + ' is ' + date + ' today') : who ? as(who, '', raw + ' is ' + who) : as(raw);
 }
 
 function showSection(nodes, skill, v, pass, part) {
@@ -1241,6 +1328,7 @@ async function replan() {
   const p = await call('/api/plan', { form: formId, values, mode: mode() }).catch(fail);
   if (!p || n !== asked) return;
   steps = p.steps; problems = p.problems; stale = false;
+  verifiedNote(p.verified);
   $('problems').textContent = problems.join(' · ');
   $('checkProblems').textContent = problems.filter(t => /check|^Which |must show/.test(t)).join(' · ');
   $('run').disabled = running || problems.length > 0;
@@ -1253,7 +1341,237 @@ const describe = s => s.op === 'webpage' ? `${s.button} page${s.at ? ' for line 
   : s.op === 'open' ? 'Open ' + s.name : s.op === 'read' ? 'Read the ' + s.field : s.op === 'save' ? 'Save'
   : s.op === 'clear' ? 'Clear ' + s.field : s.op === 'click' ? 'Click ' + s.target : s.op === 'key' ? 'Press ' + s.key : s.op === 'wait' ? 'Wait ' + s.seconds + ' s'
   : s.op === 'part' ? '— ' + s.name : s.op === 'responsibility' ? 'Responsibility: ' + s.name : s.op === 'function' ? 'Run ' + s.name
-  : s.op === 'picture' ? 'Take a picture' + (s.name ? ' "' + s.name + '"' : '') : s.op === 'pick' ? 'Pick ' + s.value + ' if a list opens' : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : 'Approve' + (s.record ? ' the ' + s.record : '');
+  : s.op === 'picture' ? 'Take a picture' + (s.name ? ' "' + s.name + '"' : '') : s.op === 'pick' ? 'Pick ' + s.value + ' if a list opens' : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : s.op === 'responsibility' ? 'Switch responsibility to ' + s.name : 'Approve' + (s.record ? ' the ' + s.record : '');
+
+/* What a verified plan has to do with the values on screen. */
+function verifiedNote(text) {
+  document.querySelectorAll('.verifiedNote').forEach(n => { n.textContent = text || ''; n.classList.toggle('hidden', !text); });
+}
+
+/* After a run: did it do what was wanted? Only a yes saves the plan as verified. */
+async function showVerdict() {
+  const box = $('verdict'), v = await call('/api/verdict', {});
+  box.classList.toggle('hidden', !v.offer);
+  if (!v.offer) return;
+  const text = $('text').value.trim();
+  const name = el('input', { value: loaded || text.slice(0, 40) || 'My verified plan' });
+  const fresh = v.fresh.map(f => ({ name: f.name, box: el('input', { type: 'checkbox', style: 'width:auto' }), label: f.title + ': ' + f.value }));
+  const fields = v.checks ? await call('/api/inventory', { form: v.form }).then(r => r.fields).catch(() => []) : [];
+  const names = el('datalist', { id: 'verdictFields' }, ...[...new Set(fields.map(f => f.field))].map(value => el('option', { value })));
+  const checks = [], rows = el('div', { className: 'checks' });
+  const addCheck = el('button', { textContent: 'Add a result to check next time', onclick: () => {
+    const field = el('input', { placeholder: 'Field on the screen' }), value = el('input', { placeholder: 'Must show' });
+    field.setAttribute('list', 'verdictFields');
+    checks.push({ field, value });
+    rows.append(el('div', { className: 'row checkrow' }, field, value));
+  } });
+  const wrong = el('textarea', { placeholder: 'What was wrong?', rows: 2 });
+  const said = el('div', { className: 'hint' });
+  const answer = async ok => {
+    fail();
+    try {
+      const r = await call('/api/verdict', { ok: String(ok), name: name.value, text: $('text').value, wrong: wrong.value,
+        fresh: fresh.filter(f => f.box.checked).map(f => f.name),
+        expect: checks.map(c => ({ field: c.field.value, value: c.value.value })) });
+      if (r.samples) showSamples(r.samples, r.saved || undefined);
+      if (r.saved) setLoaded(r.saved);
+      note(r.note);
+      box.replaceChildren(el('div', { textContent: r.note }));
+      loadHistory();
+    } catch (e) { fail(e); }
+  };
+  const yes = el('button', { className: 'primary', textContent: 'Yes, save as verified', onclick: () => answer(true) });
+  const no = el('button', { textContent: 'No', onclick: () => {
+    yesPart.classList.add('hidden'); noPart.classList.remove('hidden'); wrong.focus();
+  } });
+  const yesPart = el('div', {},
+    el('div', { className: 'field' }, el('label', { textContent: 'Name of the verified plan' }), name),
+    ...(fresh.length ? [el('div', { className: 'hint', textContent: 'Tick what must be new on every run (the run time is added to it):' }),
+      el('div', { style: 'max-height:110px;overflow:auto' }, ...fresh.map(f => el('label', { className: 'hint', style: 'display:flex;gap:8px' }, f.box, f.label)))] : []),
+    ...(v.checks ? [names, rows, el('div', { className: 'row' }, addCheck)] : []),
+    el('div', { className: 'row' }, yes, no));
+  const noPart = el('div', { className: 'hidden' }, wrong, el('div', { className: 'row' },
+    el('button', { textContent: 'Back', onclick: () => { noPart.classList.add('hidden'); yesPart.classList.remove('hidden'); } }),
+    el('button', { className: 'primary', textContent: 'Send', onclick: () => answer(false) })));
+  if (!v.finished) { yesPart.classList.add('hidden'); noPart.classList.remove('hidden'); noPart.querySelector('button').classList.add('hidden'); }
+  box.replaceChildren(el('h3', { textContent: v.finished ? 'Did this do what you wanted?' : 'The run did not finish. What went wrong?' }),
+    ...(v.finished ? [el('div', { className: 'hint', textContent: 'Check the form and the results below before answering.' })] : []),
+    yesPart, noPart, said);
+}
+
+/* A request worded as a verified one, or a chosen verified sample: its values, without asking the model. */
+async function loadVerified(body) {
+  const v = await call('/api/verified', body);
+  if (!v.form) return false;
+  formId = v.form; form = forms[formId]; values = v.values;
+  other();
+  setLoaded(v.name);
+  document.querySelector('[value=fill]').checked = true;
+  showValues();
+  go(2);
+  tab(true);
+  $('readTime').textContent = v.note + ' Check the values, and choose the run mode.';
+  note(v.note);
+  return v;
+}
+
+/* The verified samples, each run with one click. */
+async function loadPlans() {
+  try {
+    const list = (await call('/api/samples', {})).samples;
+    showSamples(list, $('samples').value);
+    const plans = list.filter(s => s.verified);
+    $('planList').replaceChildren(!plans.length ? el('div', { className: 'hint', textContent: 'No saved plans yet. After a run, answer "Yes, save as verified".' })
+      : el('table', {}, el('tr', {}, ...['Name', 'Request', 'Verified', ''].map(t => el('th', { textContent: t }))),
+        ...plans.map(s => el('tr', {}, el('td', { textContent: s.name }), el('td', { textContent: s.text }),
+          el('td', { textContent: s.stale ? 'Needs re-check: the skill has changed' : ({ fill: 'filled', save: 'saved', approve: 'approved', check: 'checked' }[s.verified.mode] || s.verified.mode) + ', ' + s.verified.at }),
+          el('td', {}, el('div', { className: 'row', style: 'flex-wrap:nowrap' },
+            ...s.stale ? [] : [el('button', { className: 'primary', textContent: 'Run', onclick: () => runPlan(s, true) }),
+              el('button', { textContent: 'With data file', onclick: () => openDataFile(s) })],
+            el('button', { textContent: 'Open', onclick: () => runPlan(s, false) })))))));
+    showPlanOptions();
+  } catch (e) { fail(e); }
+}
+
+/* A saved plan run with a data file: its columns are mapped to the plan's fields, and its rows grouped into documents. */
+let data = null, batch = null; // the plan and file chosen; the last file run as the server tells it
+function showPlans(list) {
+  $('filePanel').classList.toggle('hidden', list);
+  $('planList').classList.toggle('hidden', !list);
+}
+function openDataFile(plan) {
+  fail();
+  if (data?.name !== plan.name) {
+    data = { name: plan.name };
+    $('dataFile').value = '';
+    $('dataGroup').replaceChildren();
+    $('dataGroup').disabled = true;
+    $('dataMap').replaceChildren(); $('dataDocs').replaceChildren(); $('dataNote').textContent = '';
+  }
+  $('fileTitle').textContent = plan.name;
+  showPlans(false);
+  showBatch();
+}
+$('fileBack').onclick = () => showPlans(true);
+const dataRequest = () => ({ name: data.name, file: data.file, content: data.content, mode: $('planMode').value,
+  ...(data.mapping ? { mapping: data.mapping, group: data.group } : {}) });
+function dataReady() {
+  $('dataRun').disabled = running || !data?.ready;
+}
+let dataReads = 0;
+async function readData() {
+  if (!data?.content) return;
+  const mine = ++dataReads;
+  data.ready = 0; dataReady();
+  $('dataNote').textContent = 'Reading the file and planning each document…';
+  try {
+    const p = await call('/api/batch-preview', dataRequest());
+    if (mine !== dataReads) return; // a later choice is being read
+    data.group = p.group;
+    data.mapping = Object.fromEntries(p.columns.map(c => [c.name, c.field]));
+    $('dataGroup').replaceChildren(el('option', { value: '', textContent: 'file (all rows)' }), el('option', { value: '*', textContent: 'row' }),
+      ...p.columns.map(c => el('option', { value: c.name, textContent: 'value of ' + c.name })));
+    $('dataGroup').value = p.group;
+    $('dataGroup').disabled = false;
+    $('dataMap').replaceChildren(el('table', {}, el('tr', {}, ...['Column', 'First row', 'Fills'].map(t => el('th', { textContent: t }))),
+      ...p.columns.map(c => {
+        const pick = el('select', { ariaLabel: 'Field filled by ' + c.name }, el('option', { value: '', textContent: '(not used)' }),
+          ...p.fields.map(f => el('option', { value: f.id, textContent: f.label })));
+        pick.value = c.field;
+        pick.onchange = () => { data.mapping[c.name] = pick.value; readData(); };
+        return el('tr', {}, el('td', { textContent: c.name }), el('td', { textContent: c.first }), el('td', {}, pick));
+      })));
+    const bad = p.documents.filter(d => d.problems.length).length;
+    $('dataNote').textContent = p.problem || (bad ? bad + ' of ' + p.documents.length + ' documents have problems; correct the file or the mapping.' : '');
+    $('dataDocs').replaceChildren(el('table', {}, el('tr', {}, ...['Document', 'Rows', 'What is done'].map(t => el('th', { textContent: t }))),
+      ...p.documents.map(d => el('tr', {}, el('td', { textContent: d.name }), el('td', { textContent: d.rows }),
+        el('td', { textContent: d.problems.length ? d.problems.join('; ') : d.entered, className: d.problems.length ? 'warn' : '' })))));
+    data.ready = p.problem || bad ? 0 : p.documents.length;
+    $('dataRun').textContent = data.ready ? 'Run ' + data.ready + (data.ready === 1 ? ' document' : ' documents') : 'Run';
+    dataReady();
+  } catch (e) { if (mine === dataReads) $('dataNote').textContent = e.message; }
+}
+$('dataFile').onchange = () => {
+  const file = $('dataFile').files[0];
+  if (!file || !data) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    data = { name: data.name, file: file.name, content: reader.result.slice(reader.result.indexOf(',') + 1) };
+    readData();
+  };
+  reader.readAsDataURL(file);
+};
+$('dataGroup').onchange = () => { data.group = $('dataGroup').value; readData(); };
+$('planMode').addEventListener('change', readData);
+$('dataRun').onclick = async () => {
+  fail();
+  const m = $('planMode').value;
+  if ((m === 'save' || m === 'approve') && !confirm((m === 'save' ? 'Save ' : 'Save and submit for approval ') + data.ready
+    + (data.ready === 1 ? ' document' : ' documents') + ' from ' + data.file + '? This creates real records in EBS.')) return;
+  try {
+    await call('/api/batch-run', { ...dataRequest(), session: session(), unattended: $('unattended').checked, discard: $('discard').checked,
+      video: $('video').checked, exit: $('exitAfter').checked && m !== 'fill' });
+    const s = await call('/api/state');
+    planned = s.run; run = 0; lines = []; kept = null;
+    batch = s.batch; showBatch();
+  } catch (e) { fail(e); $('dataNote').textContent = e.message; }
+};
+$('dataStop').onclick = () => call('/api/input', { line: 'stop' }).catch(fail);
+$('dataResults').onclick = async () => {
+  try {
+    const r = await call('/api/batch-results');
+    const link = el('a', { href: URL.createObjectURL(new Blob([r.csv], { type: 'text/csv' })), download: r.name });
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (e) { fail(e); }
+};
+/* The documents of the last file run for this plan, each as it goes. */
+function showBatch() {
+  const mine = batch && batch.plan === data?.name ? batch : null;
+  $('dataStop').disabled = !batch?.active;
+  $('dataResults').disabled = !batch;
+  dataReady();
+  $('dataStatus').replaceChildren(...mine ? [el('h3', { textContent: (mine.active ? 'Running ' : 'Last run of ') + mine.file }),
+    ...(mine.stopped ? [el('div', { className: 'warn', textContent: mine.stopped })] : []),
+    el('table', {}, el('tr', {}, ...['Document', 'Rows', 'Result', 'Detail'].map(t => el('th', { textContent: t }))),
+      ...mine.documents.map(d => el('tr', {}, el('td', { textContent: d.name }), el('td', { textContent: d.rows }),
+        el('td', { textContent: d.status }), el('td', { textContent: d.detail })))),
+    ...(mine.active ? [el('div', { className: 'row' }, el('button', { textContent: 'See the current run', onclick: () => view('run') }))] : [])] : []);
+}
+
+/* Loads the plan on the Run page with the mode chosen under "Run as". With start, presses Run there, so the same
+   checks and the question before saving apply. It stops before that when something needs the person: a changed
+   skill, a past date or a problem in the values. */
+async function runPlan(s, start) {
+  if (running) return fail('A run is already going.');
+  const wanted = $('planMode').value;
+  fail();
+  $('text').value = s.text;
+  setOwn(s);
+  clearCards();
+  view('run');
+  try {
+    const found = !s.stale && await loadVerified({ name: s.name });
+    if (!found) {
+      useValues(s);
+      return note('The skill has changed since "' + s.name + '" was verified: check the values, run it and check it again.');
+    }
+    const radio = document.querySelector('[name=mode][value=' + wanted + ']');
+    if (!isWeb()) {
+      if (radio.disabled) {
+        if (start) return fail('This plan cannot be run that way. Choose the run mode here.');
+      } else radio.checked = true;
+      exitChoice();
+    }
+    await replan();
+    if (found.past) return note('A date in this plan is in the past. Change it, then press Run.');
+    if (problems.length) return fail(problems.join(' · '));
+    if (!start) return;
+    go(3);
+    pressed = $('run');
+    $('run').click();
+  } catch (e) { fail(e); }
+}
 
 /* Before a run: the steps the page planned. During and after: the agent's own lines. */
 /* The last state a workflow reported: {steps:[...], have:{}}. */
@@ -1548,6 +1866,8 @@ async function poll() {
     $('modelChip').textContent = s.model;
     const was = running;
     running = s.running;
+    if (JSON.stringify(s.batch) !== JSON.stringify(batch)) { batch = s.batch; showBatch(); }
+    if (was !== running) dataReady();
     let changed = was !== running;
     const ended = was && !running;
     if (s.run && (s.run === planned || s.running)) {
@@ -1563,9 +1883,13 @@ async function poll() {
     }
     if (asked && asked === job && !s.running) endJob();
     $('stop').disabled = !running;
+    $('stopSide').classList.toggle('hidden', !running);
     runButtons();
+    // Resume and Restart run the values on the Run page, which are not those of an imported test.
+    if (fromImport()) $('resumeRun').disabled = $('restartRun').disabled = true;
     $('run').disabled = running || problems.length > 0 || !values;
-    for (const id of ['understand', 'manual', 'addLine', 'useSample', 'reset', 'teach', 'earlier', 'renameSample', 'updateSample', 'updateLoaded', 'openForms', 'session', 'saveEdit', 'saveAnyway', 'useAi', 'refreshForms']) $(id).disabled = running;
+    $('importRun').disabled = running || !importable;
+    for (const id of ['understand', 'manual', 'addLine', 'useSample', 'reset', 'teach', 'earlier', 'renameSample', 'updateSample', 'updateLoaded', 'openForms', 'session', 'saveEdit', 'saveAnyway', 'useAi', 'refreshForms', 'exampleUse']) $(id).disabled = running;
     document.querySelectorAll('.readMore').forEach(b => b.disabled = running);
     if (!$('useAi').checked) $('understand').disabled = true;
     const asks = s.question && $('question').classList.contains('hidden');
@@ -1589,8 +1913,10 @@ async function poll() {
     }
     if (changed) showSummary();
     if (ended && probing) showProbe();
-    if (ended) { note('Run finished.'); loadHistory(); listEarlier().catch(fail); if (!learning) showFailure(); }
+    if (ended) { note('Run finished.'); loadHistory(); listEarlier().catch(fail); if (!learning && !fromImport()) showFailure(); }
     if (ended && trying) showTry();
+    if (running) $('verdict').classList.add('hidden');
+    else if (ended && !learning && !probing && !fromImport()) showVerdict().catch(fail);
     if (changed) teachGo();
     const found = lines.find(l => l.startsWith('FIELDS ')), page = lines.find(l => l.startsWith('PAGE_FIELDS '));
     if (ended && reading) {
@@ -1610,6 +1936,7 @@ $('understand').onclick = async () => {
   note('Reading your request with the model…');
   outdated();
   try {
+    if (await loadVerified({ text: $('text').value })) return;
     const r = await call('/api/understand', { text: $('text').value });
     if (r.noSkill) { $('readTime').textContent = ''; noSkill(r.function); return; }
     note('Request read in ' + r.seconds + ' s.');
@@ -1827,6 +2154,85 @@ async function openPage(id) {
 }
 $('openPage').onclick = () => { fail(); return openPage(runs.find(r => r.id === $('runs').value).page).catch(fail); };
 
+// ---- the link to the test framework ----
+const fromImport = () => lines.some(l => l.startsWith('Request: Imported test'));
+$('stopSide').onclick = () => call('/api/input', { line: 'stop' }).catch(fail);
+$('exportRun').onclick = async () => {
+  fail();
+  const r = runs.find(x => x.id === $('runs').value);
+  if (!r) return fail('There is no run to export.');
+  try {
+    const out = await call('/api/export', { ids: partsOf(r).filter(p => p.file !== '').map(p => p.id) });
+    el('a', { href: 'data:application/zip;base64,' + out.zip, download: out.file }).click();
+    $('exportNotes').replaceChildren(el('div', { textContent: 'Downloaded ' + out.file + '. In the framework control panel, use Import and choose it.' }),
+      ...out.notes.map(n => el('div', { textContent: '⚠ ' + n })));
+  } catch (e) { $('exportNotes').textContent = ''; fail(e); }
+};
+$('auditRun').onclick = async () => {
+  fail();
+  const r = runs.find(x => x.id === $('runs').value);
+  if (!r) return fail('There is no run to report.');
+  try {
+    const out = await call('/api/report', { ids: partsOf(r).filter(p => p.file !== '').map(p => p.id) });
+    const url = URL.createObjectURL(new Blob([out.html], { type: 'text/html' }));
+    el('a', { href: url, download: out.file }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    $('exportNotes').textContent = 'Downloaded ' + out.file + '. Open it in a browser; print it to get a PDF. It holds business data and screenshots, so share it with care.';
+  } catch (e) { $('exportNotes').textContent = ''; fail(e); }
+};
+let importable = false, uploaded = null;
+async function loadFeatures() {
+  try {
+    const { features } = await call('/api/features'), was = $('featurePick').value;
+    $('featurePick').replaceChildren(el('option', { value: '', textContent: 'Choose a feature' }), ...features.map(f => el('option', { value: f, textContent: f })));
+    $('featurePick').value = features.includes(was) ? was : '';
+  } catch (e) { fail(e); }
+}
+const chosenFeature = () => uploaded ? { text: uploaded } : { file: $('featurePick').value };
+async function previewImport(keepScenario) {
+  importable = false;
+  $('importRun').disabled = true;
+  $('importSteps').replaceChildren();
+  $('importSkipped').classList.add('hidden');
+  $('importFacts').textContent = '';
+  if (!uploaded && !$('featurePick').value) return $('scenarioPick').replaceChildren();
+  fail();
+  try {
+    const scenario = keepScenario ? $('scenarioPick').value : '';
+    const out = await call('/api/import', { ...chosenFeature(), scenario });
+    $('scenarioPick').replaceChildren(...out.scenarios.map(n => el('option', { value: n, textContent: n })));
+    if (scenario) $('scenarioPick').value = scenario;
+    $('importSteps').replaceChildren(...out.steps.map(t => el('li', { textContent: t })));
+    $('importFacts').textContent = [out.steps.length + ' steps', out.responsibility && 'responsibility ' + out.responsibility, out.menu && 'menu ' + out.menu].filter(Boolean).join(' · ');
+    $('importSkipped').classList.toggle('hidden', !out.skipped.length);
+    $('importSkipped').replaceChildren(el('b', { textContent: out.skipped.length + ' lines cannot be run here, so this can only be checked or filled:' }),
+      ...out.skipped.map(t => el('div', { textContent: t })));
+    for (const o of $('importMode').options) o.disabled = out.skipped.length > 0 && (o.value === 'save' || o.value === 'approve');
+    if ($('importMode').selectedOptions[0].disabled) $('importMode').value = 'fill';
+    importable = out.steps.length > 0;
+    $('importRun').disabled = running || !importable;
+  } catch (e) { fail(e); }
+}
+$('featurePick').onchange = () => { uploaded = null; $('featureFile').value = ''; return previewImport(); };
+$('featureFile').onchange = async () => {
+  const file = $('featureFile').files[0];
+  uploaded = file ? await file.text() : null;
+  if (file) $('featurePick').value = '';
+  return previewImport();
+};
+$('scenarioPick').onchange = () => previewImport(true);
+$('importRun').onclick = async () => {
+  const mode = $('importMode').value;
+  fail();
+  if ((mode === 'save' || mode === 'approve') && !confirm('This creates a real record in EBS. Run it?')) return;
+  try {
+    await call('/api/import-run', { ...chosenFeature(), scenario: $('scenarioPick').value, mode, session: session(), ...own() });
+    lines = [];
+    view('run');
+    tab(true);
+  } catch (e) { fail(e); }
+};
+
 /* The page opens empty. Earlier runs, and a workflow that did not complete, are shown when chosen here. */
 let stoppedFlow = null;
 async function listEarlier() {
@@ -1893,8 +2299,29 @@ function runFeedback() {
   feedbackFor = key;
   $('runFeedback').replaceChildren(...ended ? [feedbackBox({ parts: ids.map(id => ({ id })), seen: lines.slice(-200) }, true)] : []);
 }
-$('wantFeedback').checked = localStorage.getItem('wantFeedback') === 'true';
-$('wantFeedback').onchange = () => { localStorage.setItem('wantFeedback', $('wantFeedback').checked); runFeedback(); };
+$('wantFeedback').onchange = () => runFeedback();
+/* "Run as" and the run options are remembered. The boxes on Saved plans are a second view of those on the Run page. */
+const RUN_OPTIONS = ['unattended', 'discard', 'video', 'wantFeedback', 'exitAfter'];
+const planBoxes = [...document.querySelectorAll('#planOptions [data-for]')];
+function showPlanOptions() {
+  for (const box of planBoxes) box.checked = $(box.dataset.for).checked;
+  const exit = planBoxes.find(b => b.dataset.for === 'exitAfter');
+  exit.disabled = $('planMode').value === 'fill';
+}
+for (const id of RUN_OPTIONS) {
+  const kept = localStorage.getItem(id);
+  if (kept !== null) $(id).checked = kept === 'true';
+  $(id).addEventListener('change', () => localStorage.setItem(id, $(id).checked));
+}
+for (const box of planBoxes) box.onchange = () => {
+  const own = $(box.dataset.for);
+  own.checked = box.checked;
+  own.dispatchEvent(new Event('change'));
+};
+$('planMode').value = localStorage.getItem('planMode') || 'fill';
+$('planMode').onchange = () => { localStorage.setItem('planMode', $('planMode').value); showPlanOptions(); };
+showPlanOptions();
+
 /* "Fill, do not save" leaves the form for the person to look at, so there is nothing to exit from. */
 function exitChoice() {
   const off = !isWeb() && mode() === 'fill';
@@ -1960,7 +2387,7 @@ let samples = [];
 const chosen = () => samples.find(s => s.name === $('samples').value);
 function showSamples(list, select) {
   samples = list;
-  $('samples').replaceChildren(...(list.length ? list.map(s => el('option', { value: s.name, textContent: s.name }))
+  $('samples').replaceChildren(...(list.length ? list.map(s => el('option', { value: s.name, textContent: (s.verified ? '✓ ' : '') + s.name }))
     : [el('option', { value: '', textContent: 'No samples yet' })]));
   if (select) $('samples').value = list.find(s => s.name.toLowerCase() === select.toLowerCase())?.name ?? $('samples').value;
   $('removeSample').disabled = !list.length;
@@ -1997,6 +2424,10 @@ $('useSample').onclick = () => {
   document.querySelector('[value=fill]').checked = true;
   clearCards();
   setLoaded(s.name);
+  if (s.verified) return loadVerified({ name: s.name }).then(found => { if (!found) { useValues(s); note('The skill has changed since "' + s.name + '" was verified: run it and check it again.'); } }).catch(fail);
+  useValues(s);
+};
+function useValues(s) {
   if (s.values) {
     formId = s.form;
     values = structuredClone(s.values);
@@ -2007,6 +2438,29 @@ $('useSample').onclick = () => {
   } else {
     note('Sample "' + s.name + '" filled in. Press Read my request.');
   }
+}
+/* A request made from the skill, put on the Run tab: the sentence to read with AI, and its values to use without. */
+$('exampleUse').onclick = async () => {
+  const id = $('skillPick').value;
+  if (!id || running) return;
+  fail();
+  try {
+    note('Making a sample request for "' + id + '"' + ($('useAi').checked ? ', worded by the model…' : ' without AI…'));
+    const r = await call('/api/example', { form: id });
+    view('run');
+    clearCards(); setOwn(); $('earlier').value = '';
+    document.querySelector('[value=fill]').checked = true;
+    $('text').value = r.text;
+    formId = id;
+    values = r.values;
+    showValues();
+    go(1);
+    tab(true);
+    const lacking = r.missing.length ? ' No saved sample gives ' + r.missing.join(', ') + ': fill it in on Check values.' : '';
+    $('readTime').textContent = 'Sample request' + (r.ai ? ' worded by the model' : '') + '; its values are filled in. Press Next to use them'
+      + ($('useAi').checked ? ', or Read my request to have the model read the text.' : '.') + lacking;
+    note('Sample request for "' + id + '" is ready. ' + (r.note || '') + lacking);
+  } catch (e) { fail(e); }
 };
 $('saveSample').onclick = async () => {
   fail();
@@ -2041,6 +2495,7 @@ $('removeSample').onclick = async () => {
 call('/api/samples').then(r => showSamples(r.samples)).catch(fail);
 function clearCards() {
   setLoaded(null);
+  verifiedNote(); $('verdict').classList.add('hidden');
   values = undefined; steps = []; problems = []; lines = []; planned = 0; stale = false;
   for (const id of ['valuesCard', 'runCard']) $(id).classList.add('hidden');
   other();
@@ -2506,8 +2961,29 @@ $('demoStart').onclick = async () => {
     $('demoStart').disabled = true; $('demoStop').disabled = false;
     $('demoHint').textContent = 'Recording ' + r.listening + '. Do the task now, then press Stop and draft.';
     note('Recording ' + r.listening + '.');
+    demoWatch();
   } catch (e) { fail(e); if (/already running/.test(e.message)) $('demoStop').disabled = false; } // the page was reloaded
 };
+/* While recording: the steps so far, and drafting when Stop was pressed on the recorder bar. */
+let demoTimer = null;
+function demoWatch() {
+  clearInterval(demoTimer);
+  $('demoSteps').replaceChildren();
+  demoTimer = setInterval(async () => {
+    try {
+      const s = await call('/api/demo-status');
+      if (!demoTimer) return;
+      $('demoSteps').replaceChildren(...s.steps.map(t => el('li', { textContent: t })));
+      $('demoSteps').scrollTop = $('demoSteps').scrollHeight;
+      if (!s.recording) $('demoStop').click();
+    } catch (e) { clearInterval(demoTimer); demoTimer = null; fail(e); }
+  }, 1000);
+}
+call('/api/demo-status').then(s => {
+  if (!s.recording) return;
+  $('demoStart').disabled = true; $('demoStop').disabled = false;
+  demoWatch();
+}).catch(fail);
 async function demoDraft(join) {
   const r = await call('/api/demo-stop', { join });
   demo = { ...r, join, names: [] };
@@ -2517,6 +2993,9 @@ async function demoDraft(join) {
   note('Drafted ' + demo.parts.length + (demo.parts.length > 1 ? ' skills from your recording.' : ' skill from your recording.'));
 }
 $('demoStop').onclick = async () => {
+  if ($('demoStop').disabled) return;
+  clearInterval(demoTimer); demoTimer = null;
+  $('demoStop').disabled = true;
   fail();
   try { await demoDraft([]); } catch (e) { fail(e); }
   $('demoStart').disabled = false; $('demoStop').disabled = true;
@@ -2632,6 +3111,7 @@ async function openSkill() {
   const id = $('skillPick').value;
   $('skillEdit').classList.toggle('hidden', !id);
   $('editSkill').classList.toggle('hidden', kind !== 'skills' || !id || !!forms[id]?.parts);
+  $('exampleUse').classList.toggle('hidden', kind === 'shared' || !id);
   if (!id) return;
   try {
     const s = await call('/api/skill-read', { form: id });
@@ -2858,6 +3338,7 @@ function sideView(r, totals, key) {
     stepLines.append(el('div', { style: 'margin:6px 0' }, el('button', { textContent: name(p, i), onclick: () => open(times) }),
       ` ${p.result} · ${secs(p.total)}` + (p.numbers.length ? ' · ' + p.numbers.join('; ') : '')));
   });
+  if (r.verdict) add('Your verdict', false, el('div', { textContent: r.verdict.ok ? 'Worked. Saved as "' + r.verdict.name + '".' : 'Did not work. ' + r.verdict.wrong }));
   if (r.parts || r.file) add('AI feedback', false, feedbackBox(r)); // an entry made from a saved page alone has no log to read
   open(0);
   return el('div', { className: 'sideView' }, nav, body);

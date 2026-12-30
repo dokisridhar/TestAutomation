@@ -18,16 +18,16 @@ import java.util.List;
 /**
  * Forms agent first, vision second. The model plans once; the Java Forms agent finds, fills and checks every field;
  * the model looks at the screen only when a step fails, and then either corrects it or tells the person what to do.
- * No OCR. Screen, mouse, keyboard, model and progress window come from VisionAgent.java, which is unchanged.
+ * No OCR. Screen, mouse, keyboard, model and progress window come from Assistant.java, which is unchanged.
  *
  * <p>Run from the project root after "mvn compile":
- * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/HybridAgent.java --pid N [--no-save] [--no-approve] [--yes-save] [--dry-run] [--discard] task.txt
+ * java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/HybridAgent.java --pid N [--no-save] [--no-approve] [--yes-save] [--dry-run] [--discard] task.txt
  * With --plan the file is the JSON that AgentGui.java writes, and the model does no planning.
  */
 public class HybridAgent {
     static final FormsAgentClient agent = FormsAgentClient.getInstance();
     static final int MAX_STEPS = 60, MAX_FIXES = 2;
-    static VisionAgent.Progress ui;
+    static Assistant.Progress ui;
     static Rectangle forms; // the Forms window on screen, from the agent
     static boolean noSave, noApprove, yesSave, approved, quick, stay, opened, ready; // ready: the task file already holds the steps (--plan)
     static int modelReviews;
@@ -87,18 +87,19 @@ public class HybridAgent {
     }
 
     public static void main(String[] args) throws Exception {
-        Path home = Path.of("tools/vision-agent"), task = null;
+        Store.migrate();
+        Path home = Path.of("tools/assistant"), task = null;
         boolean dry = false, leaving = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--pid" -> VisionAgent.pid = args[++i];
-                case "--model" -> VisionAgent.model = args[++i];
-                case "--no-ai" -> VisionAgent.useAi = false;
+                case "--pid" -> Assistant.pid = args[++i];
+                case "--model" -> Assistant.model = args[++i];
+                case "--no-ai" -> Assistant.useAi = false;
                 case "--no-save" -> noSave = true;
                 case "--no-approve" -> noApprove = true;
                 case "--yes-save" -> yesSave = true; // the person has already agreed to the save
                 case "--dry-run" -> dry = true;
-                case "--unattended" -> VisionAgent.unattended = true; // never ask; fail instead
+                case "--unattended" -> Assistant.unattended = true; // never ask; fail instead
                 case "--video" -> Video.on = true;
                 case "--discard" -> discardUnsaved = true; // chosen on the page: answer No to a save question
                 case "--leave" -> leaving = true; // no task: exit Oracle Forms and log out
@@ -108,19 +109,19 @@ public class HybridAgent {
                 default -> task = Path.of(args[i]);
             }
         }
-        if (leaving && VisionAgent.pid == null) leave(); // no Forms client is open: only the web session is left
-        if (VisionAgent.pid == null || task == null && !leaving) throw new IllegalArgumentException("usage: --pid <forms pid> [--no-save] [--no-approve] [--yes-save] [--dry-run] [--unattended] <task file>");
+        if (leaving && Assistant.pid == null) leave(); // no Forms client is open: only the web session is left
+        if (Assistant.pid == null || task == null && !leaving) throw new IllegalArgumentException("usage: --pid <forms pid> [--no-save] [--no-approve] [--yes-save] [--dry-run] [--unattended] <task file>");
         // The program that started this one shows each line as it happens, so nothing may sit in a buffer.
         if (ready) System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
-        System.setProperty("forms.agent.pid", VisionAgent.pid); // the agent must use this Forms client, not another open one
+        System.setProperty("forms.agent.pid", Assistant.pid); // the agent must use this Forms client, not another open one
         long begun = System.currentTimeMillis();
         int[] b = agent.windowBounds().orElseThrow(() -> new IllegalStateException("the Forms agent did not report the Forms window"));
         forms = new Rectangle(b[0], b[1], b[2], b[3]);
-        VisionAgent.win = new Rectangle(forms);
-        if (leaving) Files.createDirectories(VisionAgent.out = Path.of("target/vision-agent/sign-out")); // not a run of its own
+        Assistant.win = new Rectangle(forms);
+        if (leaving) Files.createDirectories(Assistant.out = Path.of("target/assistant/sign-out")); // not a run of its own
         else newRunFolder();
-        VisionAgent.robot = new Robot();
-        ui = VisionAgent.progress = new VisionAgent.Progress();
+        Assistant.robot = new Robot();
+        ui = Assistant.progress = new Assistant.Progress();
         // Beside Forms when there is room, else minimized: it never covers Forms, so screenshots show the whole window.
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
         int x = forms.x + forms.width + 6;
@@ -134,22 +135,22 @@ public class HybridAgent {
         while (true) {
             try {
                 ui.log("Bringing the Forms window to the front");
-                VisionAgent.front(); // the Forms window comes forward before anything is read or typed, check-only runs too
+                Assistant.front(); // the Forms window comes forward before anything is read or typed, check-only runs too
                 String text = Files.readString(task);
                 if (stay) ui.begin(str(JsonParser.parseString(text).getAsJsonObject(), "heading"));
-                Video.start(VisionAgent.out);
+                Video.start(Assistant.out);
                 run(text, home, dry);
-                ended(VisionAgent.stop ? 2 : unconfirmed ? 3 : failures > 0 ? 1 : 0);
+                ended(Assistant.stop ? 2 : unconfirmed ? 3 : failures > 0 ? 1 : 0);
             } catch (Exception e) {
                 ui.log("STOPPED: " + e.getMessage());
-                ended(VisionAgent.stop ? 2 : 1);
+                ended(Assistant.stop ? 2 : 1);
             }
-            Video.stop(VisionAgent.out);
+            Video.stop(Assistant.out);
             Shots.summary();
             long total = System.currentTimeMillis() - begun;
             ui.log("Time: %.0f s in total, %d model reviews".formatted(total / 1000.0, modelReviews)
                     + (reviewed.isEmpty() ? "" : ": " + String.join(", ", reviewed)));
-            VisionAgent.spent.forEach((what, ms) -> ui.log("   %s: %.0f s".formatted(what, ms / 1000.0)));
+            Assistant.spent.forEach((what, ms) -> ui.log("   %s: %.0f s".formatted(what, ms / 1000.0)));
             if (!stay) break;
             System.out.println("STEP END");
             ui.status("Step finished. Waiting for the next one");
@@ -163,8 +164,8 @@ public class HybridAgent {
             begun = System.currentTimeMillis();
             newRunFolder();
         }
-        ui.status("Finished. Log: " + VisionAgent.out);
-        if (!dry && !quick && !VisionAgent.unattended) Thread.sleep(8_000);
+        ui.status("Finished. Log: " + Assistant.out);
+        if (!dry && !quick && !Assistant.unattended) Thread.sleep(8_000);
         System.exit(exit);
     }
 
@@ -175,7 +176,7 @@ public class HybridAgent {
     static void leave() {
         int code = 0;
         try {
-            if (VisionAgent.pid != null) exitForms();
+            if (Assistant.pid != null) exitForms();
             OpenForms.logOut(HybridAgent::say);
         } catch (Exception e) {
             say("NOT SIGNED OUT: " + e.getMessage());
@@ -199,19 +200,19 @@ public class HybridAgent {
     /** Closes the open forms, presses F4 on the Navigator and answers OK to the exit question only. */
     static void exitForms() throws Exception {
         say("Exiting Oracle Forms");
-        VisionAgent.front();
+        Assistant.front();
         closeForms();
-        String question = ConfigManager.getInstance().get("vision.exit.question", "Exit Oracle Applications?");
+        String question = ConfigManager.getInstance().get("assistant.exit.question", "Exit Oracle Applications?");
         FormsSnapshot s = snapshot();
         if (!asksToExit(s, question)) {
             if (!front(s).startsWith("Navigator")) throw new Problem("the Navigator is not in front");
-            VisionAgent.press("F4");
+            Assistant.press("F4");
             for (long end = System.currentTimeMillis() + 10_000; !asksToExit(s = await(), question); )
                 if (System.currentTimeMillis() > end) throw new Problem("F4 on the Navigator did not ask \"" + question + "\"");
         }
         var answered = agent.click("Forms main frame", "OK", 0);
         if (!answered.ok()) throw new Problem("OK on the exit question: " + answered.why());
-        long pid = Long.parseLong(VisionAgent.pid);
+        long pid = Long.parseLong(Assistant.pid);
         for (long end = System.currentTimeMillis() + 30_000; ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)
                 && agent.snapshot().map(open -> !open.windows().isEmpty()).orElse(false); Thread.sleep(500))
             if (System.currentTimeMillis() > end) throw new Problem("Forms is still open after OK");
@@ -224,8 +225,8 @@ public class HybridAgent {
     }
 
     static void newRunFolder() throws java.io.IOException {
-        VisionAgent.out = Path.of(".ta-profile/vision-runs", "hybrid-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
-        Files.createDirectories(VisionAgent.out);
+        Assistant.out = Path.of(".ta-profile/assistant-runs", "hybrid-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
+        Files.createDirectories(Assistant.out);
     }
 
     /** The same choices the command line makes, for a step that arrives while this program is running. */
@@ -256,8 +257,8 @@ public class HybridAgent {
         Review.forget();
         Fixes.forget();
         corrections.clear();
-        VisionAgent.spent.clear();
-        VisionAgent.result = VisionAgent.number = "";
+        Assistant.spent.clear();
+        Assistant.result = Assistant.number = "";
     }
 
     /** Lines from the program that started this one (AgentGui) answer questions; "stop" stops the run. */
@@ -268,7 +269,7 @@ public class HybridAgent {
                     next.offer(line.substring(5));
                     return;
                 }
-                if (line.equals("stop")) VisionAgent.stop = true;
+                if (line.equals("stop")) Assistant.stop = true;
                 ui.answers.offer(line);
             });
             next.offer(""); // the program that started this one has no more steps
@@ -306,7 +307,7 @@ public class HybridAgent {
                 if (definition.has("record")) record = str(definition, "record");
                 if (definition.has("number")) numberField = str(definition, "number");
             }
-            ui.status("Planning with " + VisionAgent.model);
+            ui.status("Planning with " + Assistant.model);
         }
         // The general Forms skill, then the one for this transaction if there is one.
         String skills = Files.readString(Store.notes("forms"));
@@ -316,15 +317,33 @@ public class HybridAgent {
         Shots.automatic = given != null && given.has("pictures")
                 ? given.getAsJsonArray("pictures").asList().stream().map(JsonElement::getAsString).toList() : Shots.KINDS;
         ui.log("Task: " + skill + " | " + (dry ? "check only" : noSave ? "fill, do not save" : noApprove ? "fill and save" : "fill, save and approve"));
-        ui.log("RUN_ID " + VisionAgent.out.getFileName().toString().substring(7)); // the page links the step to this run in History
+        ui.log("RUN_ID " + Assistant.out.getFileName().toString().substring(7)); // the page links the step to this run in History
+        String computer = "";
+        try {
+            computer = java.net.InetAddress.getLocalHost().getHostName();
+        } catch (java.net.UnknownHostException e) {
+            // the report says it was not recorded
+        }
+        ConfigManager config = ConfigManager.getInstance();
+        ui.log(Report.runBy(System.getProperty("user.name"), computer, Verified.host(config.get("app.base.url", "")),
+                config.get("app.username", ""))); // for the audit report
         ui.log("Request: " + goal);
-        JsonObject planned = ready ? given : VisionAgent.json(VisionAgent.chat(
+        JsonObject planned = ready ? given : Assistant.json(Assistant.chat(
                 "You turn a user's instruction into the steps a program carries out in an Oracle Forms window.\n\n" + OPS + "\n\nForms knowledge:\n" + skills,
                 "Instruction:\n" + goal + "\nWhat is open now:\n" + view(snapshot(), false)
                         + "\nUse these field labels where they apply. Reply with ONLY JSON {\"steps\":[...]}.", null, planSchema()));
+        webMenu = str(planned, "menu");
         if (planned.has("vars")) planned.getAsJsonObject("vars").asMap().forEach((k, v) -> captured.put(k, v.getAsString()));
+        String read = SignedIn.ofWindow(Assistant.pid), who = read.isEmpty() ? SignedIn.configured() : read;
+        if (!who.isEmpty()) captured.put(SignedIn.NAME, who);
+        if (planned.toString().contains(SignedIn.TOKEN)) ui.log(SignedIn.TOKEN + " is " + (who.isEmpty() ? "not known" : who
+                + (read.isEmpty() ? " (the sign-in user name: this Forms window was not opened by the assistant)" : " (as the web page showed it)")));
+        // The next document of a data file: what the last one left in Forms is closed first.
+        if (!dry && str(planned, "fresh").equals("true")) closeForms();
         Deque<JsonObject> todo = new ArrayDeque<>();
         planned.getAsJsonArray("steps").forEach(s -> todo.add(s.getAsJsonObject()));
+        // The plan's own steps and those that succeeded, so that a verified plan can keep what was needed besides.
+        List<JsonObject> own = todo.stream().filter(s -> !str(s, "kept").equals("true")).toList(), done = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         todo.forEach(s -> labels.add(describe(s)));
         ui.plan(labels);
@@ -363,7 +382,7 @@ public class HybridAgent {
         int limit = Math.max(MAX_STEPS, 2 * todo.size()); // long forms plan more steps; the rest is room for corrections
         int planStep = 0, fixes = 0, fixQueue = 0;
         JsonObject lastSet = null; // Forms can raise its error after the step that caused it has been reported ok
-        for (int n = 1; !VisionAgent.stop; n++) {
+        for (int n = 1; !Assistant.stop; n++) {
             if (todo.isEmpty()) {
                 if (failures > 0 || lastSet == null) break;
                 Thread.sleep(1500); // the last value's error can take a moment to appear
@@ -388,8 +407,9 @@ public class HybridAgent {
             ui.status(describe(step));
             long since = System.currentTimeMillis();
             how.clear();
+            acts.clear();
             vision = false;
-            long waited = VisionAgent.spent.getOrDefault("waiting for Forms", 0L);
+            long waited = Assistant.spent.getOrDefault("waiting for Forms", 0L);
             ui.log("Step " + n + ": " + describe(step));
             reviewAt = "step " + n;
             typed = false;
@@ -409,8 +429,10 @@ public class HybridAgent {
                     check(snapshot());
                     checkStatus();
                 }
+                keepActions();
+                done.add(step);
                 mark(n + ". " + describe(step) + "   ok, %.1f s, %.1f s waiting for Forms".formatted((System.currentTimeMillis() - since) / 1000.0,
-                        (VisionAgent.spent.getOrDefault("waiting for Forms", 0L) - waited) / 1000.0), fixQueue > 0 || fixes > 0);
+                        (Assistant.spent.getOrDefault("waiting for Forms", 0L) - waited) / 1000.0), fixQueue > 0 || fixes > 0);
             } catch (Refused r) {
                 int pushed = objected(task, blame(r.getMessage(), lastSet, step), step, "Forms reported: " + r.getMessage(), todo, ++fixes > MAX_FIXES);
                 if (pushed < 0) break;
@@ -454,7 +476,8 @@ public class HybridAgent {
                 fixQueue += pushed;
             }
         }
-        ui.log(VisionAgent.stop ? "Stopped by the user." : failures > 0 ? "Run failed." : todo.isEmpty() ? "All steps done." : "Run ended early.");
+        Files.writeString(Assistant.out.resolve(Verified.CORRECTED), Verified.beyond(own, done).toString());
+        ui.log(Assistant.stop ? "Stopped by the user." : failures > 0 ? "Run failed." : todo.isEmpty() ? "All steps done." : "Run ended early.");
         ui.log("Who did each step (planning was the model):");
         report.forEach(ui::log);
         if (!informed.isEmpty()) {
@@ -467,7 +490,7 @@ public class HybridAgent {
 
     /** Offers to write the names this run really used into the skill and its notes, where they differ. */
     static void correctSkill() {
-        if (VisionAgent.stop || skill.isEmpty() || skill.equals("new")) return;
+        if (Assistant.stop || skill.isEmpty() || skill.equals("new")) return;
         for (Names.Correction c : corrections) {
             Path file = Store.definition(skill), own = Store.notes(skill);
             try {
@@ -481,7 +504,7 @@ public class HybridAgent {
                     continue;
                 }
                 if (inNotes) changes.add("Notes: the same name is replaced in " + own);
-                if (VisionAgent.unattended || quick) {
+                if (Assistant.unattended || quick) {
                     ui.log(differs + " To correct skill " + skill + ":\n" + String.join("\n", changes));
                     continue;
                 }
@@ -500,7 +523,7 @@ public class HybridAgent {
 
     /** Offers to keep the corrections that worked, so that the next run does them without the model. */
     static void remember() {
-        if (VisionAgent.stop || skill.isEmpty() || skill.equals("new")) return;
+        if (Assistant.stop || skill.isEmpty() || skill.equals("new")) return;
         for (Fixes.Candidate c : Fixes.worked) {
             String entry = Fixes.entry(c);
             if (entry == null) continue;
@@ -510,7 +533,7 @@ public class HybridAgent {
                 String after = Fixes.add(before, entry);
                 if (after.equals(before)) continue;
                 // Nobody to ask, or a workflow that goes straight on: the log says what could be added.
-                if (VisionAgent.unattended || quick) {
+                if (Assistant.unattended || quick) {
                     ui.log("A correction worked. To keep it, add under \"" + Fixes.HEADING + "\" in " + file + ":\n" + entry);
                     continue;
                 }
@@ -533,7 +556,35 @@ public class HybridAgent {
         report.add(entry);
     }
 
+    // ---- what a step did, kept so that a run can be exported to the test framework ----
+
+    static final List<JsonObject> acts = new ArrayList<>(); // of this step; kept only when it succeeds
+
+    static void did(String op, String... pairs) {
+        JsonObject a = new JsonObject();
+        a.addProperty("op", op);
+        for (int i = 0; i < pairs.length; i += 2) a.addProperty(pairs[i], pairs[i + 1]);
+        acts.add(a);
+    }
+
+    static void keepActions() {
+        if (acts.isEmpty() || Assistant.out == null) return;
+        StringBuilder lines = new StringBuilder();
+        acts.forEach(a -> lines.append(a).append('\n'));
+        acts.clear();
+        try {
+            Files.writeString(Assistant.out.resolve(FrameworkLink.ACTIONS), lines,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (java.io.IOException e) {
+            ui.log("The step was not kept for export: " + e.getMessage());
+        }
+    }
+
     // ---- steps, done through the Forms agent ----
+
+    static String webMenu = ""; // the request's web menu path to the form, kept for export
+
+    static String raw = ""; // the value being set as the plan wrote it, with any {name} in it
 
     /** False ends the run. */
     static boolean perform(JsonObject given) throws Exception {
@@ -579,6 +630,7 @@ public class HybridAgent {
                 verifyImportant();
                 try { // never tried again by itself: the page may hold choices already made
                     WebHandoff.run(step);
+                    did("other", "about", describe(step));
                 } catch (Exception e) {
                     failed(step, e.getMessage());
                     return false;
@@ -589,13 +641,18 @@ public class HybridAgent {
                 ui.log("COMMIT " + str(step, "button"));
                 try { // never pressed a second time: it may have worked
                     pressOnce(str(step, "button"), str(step, "done"));
+                    did("click", "label", str(step, "button"));
                 } catch (Exception e) {
                     failed(step, e.getMessage());
                     return false;
                 }
             }
-            case "open" -> open(str(step, "name"), str(step, "window").isEmpty() ? str(step, "name") : str(step, "window"), str(step, "path"));
+            case "open" -> {
+                open(str(step, "name"), str(step, "window").isEmpty() ? str(step, "name") : str(step, "window"), str(step, "path"));
+                did("open", "name", str(step, "name"), "path", str(step, "path"), "menu", webMenu, "responsibility", currentResponsibility(snapshot()));
+            }
             case "set" -> {
+                raw = str(given, "value");
                 Shots.last = null;
                 showTab(str(step, "tab"), str(step, "field"), line(step));
                 set(str(step, "field"), line(step), str(step, "value"));
@@ -606,39 +663,56 @@ public class HybridAgent {
                 }
             }
             case "clear" -> {
-                VisionAgent.front();
+                Assistant.front();
                 clear(snapshot(), str(step, "field"), line(step));
                 how.add("cleared");
+                did("other", "about", describe(step));
             }
-            case "wait" -> Thread.sleep(1000L * Integer.parseInt(str(step, "seconds")));
+            case "wait" -> {
+                Thread.sleep(1000L * Integer.parseInt(str(step, "seconds")));
+                did("wait", "value", str(step, "seconds"));
+            }
             case "picture" -> {
-                VisionAgent.front();
+                Assistant.front();
                 await();
                 String name = str(step, "name");
                 Shots.screen(null, !name.isEmpty() ? name : last.isEmpty() ? "picture" : "after " + last);
             }
             case "selectall" -> {
                 SelectLines.all(str(step, "window"));
+                did("selectall", "window", str(step, "window"));
                 how.add("all lines ticked by agent");
                 await();
             }
             case "click" -> {
+                Element shown = button(snapshot(), target);
                 if (commit) create(target);
+                else if (str(step, "opens").startsWith("page")) WebHandoff.view(target, str(step, "opens").equals("page-closed"));
                 else click(target);
+                if (shown != null) did("click", "window", shown.window(), "label", target);
+                else did("other", "about", "click " + target + " (found by sight)");
             }
             case "functions" -> functions();
             case "responsibilities" -> responsibilities();
-            case "responsibility" -> responsibility(str(step, "name"));
+            case "responsibility" -> {
+                responsibility(str(step, "name"));
+                did("responsibility", "name", str(step, "name"));
+            }
             case "function" -> function(str(step, "name"));
-            case "pick" -> pick(str(step, "value"));
+            case "pick" -> {
+                pick(str(step, "value"));
+                did("other", "about", describe(step));
+            }
             case "key" -> {
-                VisionAgent.press(key);
+                Assistant.press(key);
                 await();
+                did("key", "value", key);
             }
             case "menu" -> {
                 var r = agent.menu(str(step, "path").replace(">", " > "));
                 if (!r.ok()) throw new Problem("menu: " + r.why());
                 await();
+                did("menu", "value", str(step, "path").replaceAll("\\s*>\\s*", " > "));
             }
             case "read" -> {
                 String as = str(step, "as");
@@ -662,6 +736,7 @@ public class HybridAgent {
                     if (e.text().isBlank()) throw new Problem(str(step, "field") + " is empty");
                     captured.put(as, e.text().trim());
                     outcome(as, str(step, "title").isEmpty() ? str(step, "field") : str(step, "title"), e.text().trim());
+                    did("capture", "window", e.window(), "label", e.label(), "as", as);
                 }
                 ui.log("   " + str(step, "field") + " = \"" + e.text() + "\"");
             }
@@ -681,6 +756,7 @@ public class HybridAgent {
                         : e == null ? "no field " + shown + " to check"
                         : e.text().trim().equalsIgnoreCase(wanted) ? "" : shown + " shows \"" + e.text().trim() + "\" instead of \"" + wanted + "\"";
                 outcome("check " + shown, shown + " check", wrong.isEmpty() ? e.text().trim() + " (as expected)" : "FAILED: " + wrong);
+                did("other", "about", describe(step) + " (the framework has no step that checks a field's value)");
                 if (!wrong.isEmpty()) { // the record exists: nothing is entered or tried again
                     Shots.screen(null, "check failed");
                     failed(step, wrong);
@@ -692,7 +768,7 @@ public class HybridAgent {
                 String answer = ui.ask(str(step, "question") + " (type stop to end the run)").trim();
                 if (answer.equalsIgnoreCase("stop")) throw new IllegalStateException("stopped at: " + str(step, "question"));
                 if (!str(step, "as").isEmpty()) captured.put(str(step, "as"), answer);
-                VisionAgent.front();
+                Assistant.front();
                 await();
             }
             case "save" -> {
@@ -723,6 +799,10 @@ public class HybridAgent {
     /** "{requisition_number}" becomes the number an earlier step read. */
     static String filled(String value) throws Problem {
         for (var c : captured.entrySet()) value = value.replace("{" + c.getKey() + "}", c.getValue());
+        // Once more: a value taken from another may itself have named who is signed in.
+        value = value.replace(SignedIn.TOKEN, captured.getOrDefault(SignedIn.NAME, SignedIn.TOKEN));
+        if (value.contains(SignedIn.TOKEN))
+            throw new Problem("who is signed in is not known: give the user name under Sign-in and menu");
         if (value.matches(".*\\{\\w+\\}.*")) throw new Problem("no number was read for " + value);
         return value;
     }
@@ -742,7 +822,7 @@ public class HybridAgent {
     }
 
     static void responsibility(String name) throws Exception {
-        VisionAgent.front();
+        Assistant.front();
         FormsSnapshot s = settled(snapshot());
         String now = currentResponsibility(s);
         JsonObject saved = Names.saved();
@@ -767,12 +847,12 @@ public class HybridAgent {
 
     /** The model's reading of a name the typo rule cannot settle, out of the real ones only; the person confirms it. */
     static Optional<String> suggestion(String wanted, List<String> offered, String what) {
-        if (!VisionAgent.useAi || VisionAgent.unattended) return Optional.empty();
+        if (!Assistant.useAi || Assistant.unattended) return Optional.empty();
         try {
             List<String> real = Names.closest(wanted, offered, 150);
             List<String> answers = new ArrayList<>(real);
             answers.add("none");
-            String reply = VisionAgent.str(VisionAgent.json(VisionAgent.chat(
+            String reply = Assistant.str(Assistant.json(Assistant.chat(
                     "You match a name a person typed to one Oracle EBS " + what + " from a list. Allow for abbreviations and "
                             + "spelling mistakes. Answer none unless one is clearly meant; never swap one organization or number for another.",
                     "Typed: " + wanted + "\nList:\n" + String.join("\n", real) + "\nReply with ONLY JSON {\"name\":\"...\"}.", null,
@@ -810,7 +890,7 @@ public class HybridAgent {
                 s = bringForward(form);
             }
             ui.log("   closing " + form);
-            if (!agent.menu("File > Close Form").ok()) VisionAgent.press("F4");
+            if (!agent.menu("File > Close Form").ok()) Assistant.press("F4");
             s = await();
         }
     }
@@ -830,8 +910,11 @@ public class HybridAgent {
      */
     static FormsSnapshot settled(FormsSnapshot s) throws Exception {
         for (int answered = 0; asksToSave(s); answered++) {
-            Element no = s.elements().stream().filter(e -> e.window().equals("Forms main frame") && e.kind().equals("BUTTON")
-                    && e.enabled() && norm(e.label()).equals("no")).findFirst().orElse(null);
+            // The question is a box inside the main window, or a window of its own named by the question, whose
+            // buttons carry their shortcut ("No ALT N").
+            Element no = s.elements().stream().filter(e -> (e.window().equals("Forms main frame") || e.window().contains("save the changes"))
+                    && e.kind().equals("BUTTON") && e.enabled() && norm(FormsSnapshot.baseLabel(e.label())).equals("no"))
+                    .findFirst().orElse(null);
             if (!discardUnsaved || no == null || answered == 5) throw new IllegalStateException(SAVE_QUESTION);
             ui.log("   discarding the unsaved changes (No to the save question)");
             clickAt(no);
@@ -850,7 +933,7 @@ public class HybridAgent {
         if (!opened.ok()) throw new Problem(failed + ": " + opened.why());
         String entry = windowEntry(await().elements().stream().filter(e -> e.kind().equals("MENUITEM")).map(Element::label).toList(), window);
         if (entry == null) {
-            VisionAgent.press("ESC"); // the menu is not left open
+            Assistant.press("ESC"); // the menu is not left open
             throw new Problem(failed + ": the Window menu does not list it");
         }
         var picked = agent.menu(entry);
@@ -989,7 +1072,7 @@ public class HybridAgent {
                     + guess.map(g -> " The model suggests the first: " + g + ".").orElse(""), near);
             if (n < 0) throw new IllegalStateException("no " + what + " called " + wanted + ". The closest: " + String.join("; ", near));
             found = Optional.of(near.get(n));
-            VisionAgent.front();
+            Assistant.front();
         }
         if (!found.get().equalsIgnoreCase(wanted)) {
             ui.log("   corrected " + what + " \"" + wanted + "\" to \"" + found.get() + "\"");
@@ -1039,7 +1122,7 @@ public class HybridAgent {
             if (!shown.ok()) throw new Problem("the Navigator could not be shown: " + shown.why());
             s = await();
         }
-        if (field(s, "Find", 0) == null) VisionAgent.press("Ctrl+L");
+        if (field(s, "Find", 0) == null) Assistant.press("Ctrl+L");
         for (long end = System.currentTimeMillis() + 8000; field(s = await(), "Find", 0) == null; )
             if (System.currentTimeMillis() > end) throw new Problem("Ctrl+L did not open a window with a Find box");
         Element finder = field(s, "Find", 0);
@@ -1076,7 +1159,7 @@ public class HybridAgent {
                 value = n < 0 ? "stop" : rows.get(n);
             }
             if (value.isEmpty() || value.equalsIgnoreCase("stop")) throw new IllegalStateException("stopped at a list Forms opened");
-            VisionAgent.front();
+            Assistant.front();
             s = await();
         }
         choose(s, value, "entry");
@@ -1113,7 +1196,7 @@ public class HybridAgent {
             }
             byName(name);
         }
-        if (field(s, "Find", 0) == null) VisionAgent.press("Ctrl+L");
+        if (field(s, "Find", 0) == null) Assistant.press("Ctrl+L");
         for (long end = System.currentTimeMillis() + 8000; field(s = await(), "Find", 0) == null; )
             if (System.currentTimeMillis() > end) throw new Problem("Ctrl+L did not open a window with a Find box");
         String header = Names.column(names(listRows(snapshot())));
@@ -1166,7 +1249,7 @@ public class HybridAgent {
             if (!row.enabled()) throw new Problem(names.get(i) + " is scrolled out of the Navigator list");
             clickAt(row);
             await();
-            VisionAgent.press("Enter");
+            Assistant.press("Enter");
             s = await();
         }
         how.add("followed " + String.join(" > ", names) + " in the Navigator");
@@ -1181,7 +1264,7 @@ public class HybridAgent {
                 String answer = ui.ask("Forms asks whether to save the changes on the form that was open. Answer it in Forms "
                         + "(Yes saves that record, No discards it), then type done. Type stop to end the run.").trim();
                 if (!answer.equalsIgnoreCase("done")) throw new IllegalStateException("stopped at the save question; answer it in Forms");
-                VisionAgent.front();
+                Assistant.front();
                 await();
                 end = System.currentTimeMillis() + 6000;
             }
@@ -1228,11 +1311,11 @@ public class HybridAgent {
         }
         if (e == null || !e.focused()) throw new Problem("the cursor did not get into " + name);
         if (e.text().isEmpty()) return e;
-        VisionAgent.press("F5");
+        Assistant.press("F5");
         e = field(await(), name, line);
         if (e != null && !e.text().isEmpty()) {
-            VisionAgent.press("End");
-            for (int i = e.text().length(); i > 0; i--) VisionAgent.press("Back_Space");
+            Assistant.press("End");
+            for (int i = e.text().length(); i > 0; i--) Assistant.press("Back_Space");
             e = field(await(), name, line);
         }
         if (e == null || !e.text().isEmpty()) throw new Problem("could not empty " + name);
@@ -1246,15 +1329,20 @@ public class HybridAgent {
      */
     static void showTab(String tab, String name, int line) throws Exception {
         if (tab.isEmpty()) return;
-        VisionAgent.front();
+        Assistant.front();
         check(snapshot());
         for (String each : tab.split(">")) {
             String one = each.trim(), front = front(snapshot());
             List<String[]> listed = agent.tabs().stream().map(l -> l.split("\t"))
                     .filter(p -> p.length > 4 && p[1].equals(front) && p[2].equalsIgnoreCase(one)).toList();
             if (listed.stream().anyMatch(p -> p[3].equals("true"))) continue;
-            if (!listed.isEmpty() && agent.tab(front, one).ok()) how.add("tab " + one + " clicked by the agent");
-            else if (field(snapshot(), name, line) == null) click(one);
+            if (!listed.isEmpty() && agent.tab(front, one).ok()) {
+                how.add("tab " + one + " clicked by the agent");
+                did("tab", "window", front, "label", one);
+            } else if (field(snapshot(), name, line) == null) {
+                click(one);
+                did("tab", "window", front, "label", one);
+            }
             await();
         }
         // Forms redraws a tab page after the click has been answered, so the field is waited for.
@@ -1291,8 +1379,13 @@ public class HybridAgent {
         o.addProperty("label", label);
     }
 
+    static String written(String value) {
+        // The framework knows nothing of who is signed in, so it is given the name.
+        return raw.contains("{") && !raw.contains(SignedIn.TOKEN) ? raw : value;
+    }
+
     static void set(String name, int line, String value) throws Exception {
-        VisionAgent.front(); // the agent reports no cursor while another program is in front
+        Assistant.front(); // the agent reports no cursor while another program is in front
         FormsSnapshot s = snapshot();
         check(s);
         Element e = field(s, name, line);
@@ -1300,6 +1393,9 @@ public class HybridAgent {
         // Forms keeps the cursor in a value it refused, so a field with the cursor is typed again.
         if (!e.focused() && (same(e.text(), value) || chosen(e.text(), value))) {
             how.add("already had the value");
+            // Kept for export all the same: a later replay starts from a form that may not hold it.
+            did(e.kind().equals("LIST") ? "choose" : "enter", "window", e.window(), "label", e.label(), "value", written(value));
+            did("key", "value", "Tab");
             if (visible(s, e)) Shots.field(e, name + " = " + value + " (already there)");
             return;
         }
@@ -1310,8 +1406,10 @@ public class HybridAgent {
             how.add("chosen from the list by agent");
             Thread.sleep(250);
             Shots.field(e, name + " = " + value);
-            VisionAgent.press("Tab");
+            Assistant.press("Tab");
             check(defaulted());
+            did("choose", "window", e.window(), "label", e.label(), "value", written(value));
+            did("key", "value", "Tab");
             return;
         }
         moveTo(s, e, name, line);
@@ -1322,11 +1420,13 @@ public class HybridAgent {
         if (!r.ok()) throw new Problem("the agent could not type: " + r.why());
         typed = true;
         how.add("typed by agent");
+        did("enter", "window", e.window(), "label", e.label(), "value", written(value));
         boolean listBefore = !listRows(s).isEmpty() || field(s, "Find", 0) != null;
         Thread.sleep(250);
         Shots.field(e, name + (line > 0 ? " on line " + line : "") + " = " + value);
         if (Shots.aiOn() && Shots.truncated(e, value)) wholeValue(e, name + (line > 0 ? " on line " + line : ""));
-        VisionAgent.press("Tab"); // Forms validates on leaving the field
+        Assistant.press("Tab"); // Forms validates on leaving the field
+        did("key", "value", "Tab");
         s = defaulted();
         // Forms opens a list when more than one value fits what was typed: the exact one is taken from it.
         if (!listBefore && !norm(name).equals("find") && (!listRows(s).isEmpty() || field(s, "Find", 0) != null)) {
@@ -1357,7 +1457,7 @@ public class HybridAgent {
     static void wholeValue(Element field, String about) throws Exception {
         Set<String> before = new HashSet<>();
         snapshot().elements().forEach(e -> before.add(place(e)));
-        VisionAgent.press("CTRL+E");
+        Assistant.press("CTRL+E");
         List<Element> opened = await().elements().stream().filter(e -> !before.contains(place(e))).toList();
         Element text = opened.stream().filter(e -> e.window().equals("Editor") && e.type().endsWith("TextArea")).findFirst().orElse(null);
         if (opened.stream().noneMatch(e -> e.window().equals("Editor"))) {
@@ -1368,7 +1468,7 @@ public class HybridAgent {
             Shots.field(text, about + " (whole value, in the editor)");
             if (Shots.last != null) Shots.whole.add(Shots.last);
         }
-        VisionAgent.press("ESC"); // cancels the editor
+        Assistant.press("ESC"); // cancels the editor
         if (await().elements().stream().anyMatch(e -> e.window().equals("Editor"))) throw new Problem("the editor of " + about + " did not close");
     }
 
@@ -1420,15 +1520,16 @@ public class HybridAgent {
         }
         // A column scrolled off to the left reports a smaller x than the row's first field, yet Tab still leads to it.
         String key = entered || e.x() > at.x() ? "Tab" : "Shift+Tab";
-        for (int i = 0; i < 14 && !VisionAgent.stop; i++) {
+        for (int i = 0; i < 14 && !Assistant.stop; i++) {
             FormsSnapshot here = snapshot();
             check(here); // no more keys once Forms has raised a window
             Element now = field(here, name, line);
             if (now != null && now.focused()) {
                 how.add(key + " x" + i + " to reach the column, cursor checked by agent");
+                if (!entered) for (int k = 0; k < i; k++) did("key", "value", key);
                 return;
             }
-            VisionAgent.press(key);
+            Assistant.press(key);
             await();
         }
         throw new Problem("could not reach " + name + " with " + key);
@@ -1442,7 +1543,7 @@ public class HybridAgent {
             how.add(target + " clicked where the agent reports it");
         } else {
             vision = true;
-            if (!Shots.aiOn() || !VisionAgent.click(target, 1, ui)) throw new Problem("neither the agent nor vision found " + target);
+            if (!Shots.aiOn() || !Assistant.click(target, 1, ui)) throw new Problem("neither the agent nor vision found " + target);
             how.add(target + " located by vision");
         }
         await();
@@ -1516,7 +1617,7 @@ public class HybridAgent {
             if (!shown.ok()) throw new Problem("the Navigator could not be shown: " + shown.why());
             s = await();
         }
-        if (field(s, "Find", 0) == null) VisionAgent.press("Ctrl+L");
+        if (field(s, "Find", 0) == null) Assistant.press("Ctrl+L");
         for (long end = System.currentTimeMillis() + 8000; field(s = await(), "Find", 0) == null; )
             if (System.currentTimeMillis() > end) throw new Problem("Ctrl+L did not open the function list");
         JsonObject found = new JsonObject();
@@ -1556,7 +1657,8 @@ public class HybridAgent {
         if (!answer.trim().equalsIgnoreCase("yes")) throw new IllegalStateException("not saved: " + answer);
         if (yesSave) ui.log("   saving without asking (--yes-save), values:" + values);
         lookOver();
-        VisionAgent.press("Ctrl+S");
+        Assistant.press("Ctrl+S");
+        did("key", "value", "Commit");
         Element number = null;
         await();
         showNumber();
@@ -1581,7 +1683,7 @@ public class HybridAgent {
         for (JsonObject step : entered)
             if (str(step, "field").matches(IMPORTANT)) latest.put(Shots.name(step), step);
         if (latest.isEmpty()) return;
-        VisionAgent.front();
+        Assistant.front();
         FormsSnapshot s = await();
         List<String> wrong = new ArrayList<>(), unread = new ArrayList<>();
         latest.forEach((name, step) -> {
@@ -1673,6 +1775,13 @@ public class HybridAgent {
                 + ". Check the record in Forms; do not press it twice");
     }
 
+    static void approval(String name) throws Exception {
+        Element shown = button(snapshot(), name);
+        click(name);
+        if (shown != null) did("click", "window", shown.window(), "label", shown.label());
+        else did("other", "about", "click " + name + " (found by sight)");
+    }
+
     static void approve() throws Exception {
         typed = true;
         if (approved) throw new Problem("Approve was already clicked once");
@@ -1681,9 +1790,9 @@ public class HybridAgent {
         Element number = field(s, numberField, 0);
         String req = number == null ? "" : number.text();
         Shots.screen("approve", "before approval");
-        click("Approve");
+        approval("Approve");
         approved = true;
-        click("OK");
+        approval("OK");
         for (long end = System.currentTimeMillis() + 20_000; System.currentTimeMillis() < end; ) {
             FormsSnapshot now = await();
             Element left = field(now, numberField, 0), status = field(now, "Status", 0);
@@ -1863,8 +1972,8 @@ public class HybridAgent {
      * read by the model, only when something is written on it and only once for the same pixels.
      */
     static String statusError() throws Exception {
-        VisionAgent.front();
-        var line = VisionAgent.robot.createScreenCapture(new Rectangle(forms.x + 8, forms.y + forms.height - 40, VisionAgent.win.width - 30, 16));
+        Assistant.front();
+        var line = Assistant.robot.createScreenCapture(new Rectangle(forms.x + 8, forms.y + forms.height - 40, Assistant.win.width - 30, 16));
         return statusError(line);
     }
 
@@ -1881,11 +1990,11 @@ public class HybridAgent {
             g.drawImage(line, 0, 0, large.getWidth(), large.getHeight(), null);
             g.dispose();
             modelReviews++;
-            JsonObject r = VisionAgent.json(VisionAgent.chat("You read the message line of an Oracle Forms status bar.",
+            JsonObject r = Assistant.json(Assistant.chat("You read the message line of an Oracle Forms status bar.",
                     "Copy the text in the image exactly. Reply with ONLY JSON {\"message\":\"the text\",\"error\":true if it reports "
                             + "that something is wrong or was refused, false for a hint or a success message}.", large,
                     Schema.object("message", Schema.text(), "error", Schema.bool())));
-            VisionAgent.took("reading the status bar", since);
+            Assistant.took("reading the status bar", since);
             String message = str(r, "message").strip();
             var coded = StatusBarMessage.parse(message); // FRM-, APP- and ORA- codes decide by rule, not by the model
             boolean error = coded.map(m -> m.severity(INFORMATION) != StatusBarMessage.Severity.INFO).orElse(str(r, "error").equals("true"));
@@ -1947,7 +2056,7 @@ public class HybridAgent {
             ui.log("   windows now: " + snapshot().elements().stream().filter(e -> e.kind().equals("WINDOW"))
                     .map(e -> "\"%s\" at %d,%d %dx%d".formatted(e.label(), e.x(), e.y(), e.width(), e.height()))
                     .collect(java.util.stream.Collectors.joining("; ")) + " | known: " + known);
-        if (!VisionAgent.stop && !Stuck.guarded(blamed)) { // what creates, saves or approves is never tried again
+        if (!Assistant.stop && !Stuck.guarded(blamed)) { // what creates, saves or approves is never tried again
             ui.log("   " + problem);
             fix = review(goal, blamed, problem, todo, giveUp);
         }
@@ -1973,7 +2082,7 @@ public class HybridAgent {
         long since = System.currentTimeMillis();
         Review.Answer r;
         try {
-            r = Review.ask(goal, step, problem, rest.toString(), view(snapshot(), true), notes, entered, VisionAgent.shot(900 + modelReviews));
+            r = Review.ask(goal, step, problem, rest.toString(), view(snapshot(), true), notes, entered, Assistant.shot(900 + modelReviews));
         } catch (Exception e) { // the person is offered the choices instead
             ui.log("[VISION REVIEW] could not run: " + e.getMessage());
             reviewed("warn", "Failed step review", since, "could not run: " + e.getMessage());
@@ -2020,7 +2129,7 @@ public class HybridAgent {
             if (now.elements().equals(last.elements())) break;
             last = now;
         }
-        VisionAgent.took("waiting for Forms", since);
+        Assistant.took("waiting for Forms", since);
         return last;
     }
 
@@ -2030,7 +2139,7 @@ public class HybridAgent {
      */
     static FormsSnapshot defaulted() throws Exception {
         long since = System.currentTimeMillis(), quiet = since;
-        long needed = com.centroid.testautomation.core.config.ConfigManager.getInstance().getInt("vision.defaulting.quiet.millis", 1500);
+        long needed = com.centroid.testautomation.core.config.ConfigManager.getInstance().getInt("assistant.defaulting.quiet.millis", 1500);
         FormsSnapshot last = snapshot();
         while (System.currentTimeMillis() - quiet < needed && System.currentTimeMillis() - since < 30_000) {
             Thread.sleep(250);
@@ -2040,7 +2149,7 @@ public class HybridAgent {
             if (busy || !now.elements().equals(last.elements())) quiet = System.currentTimeMillis();
             last = now;
         }
-        VisionAgent.took("waiting for Forms", since);
+        Assistant.took("waiting for Forms", since);
         return last;
     }
 
@@ -2099,8 +2208,8 @@ public class HybridAgent {
     }
 
     static void clickAt(Element e) throws Exception {
-        VisionAgent.front();
-        Robot robot = VisionAgent.robot;
+        Assistant.front();
+        Robot robot = Assistant.robot;
         robot.mouseMove(forms.x + e.x() + e.width() / 2, forms.y + e.y() + e.height() / 2);
         robot.delay(100);
         robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
@@ -2151,7 +2260,7 @@ public class HybridAgent {
     }
 
     static String str(JsonObject o, String name) {
-        return VisionAgent.str(o, name);
+        return Assistant.str(o, name);
     }
 
     static String describe(JsonObject s) {

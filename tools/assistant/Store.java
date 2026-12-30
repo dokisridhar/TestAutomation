@@ -1,3 +1,4 @@
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
 
@@ -7,8 +8,40 @@ import java.util.List;
  * skills and workflows.
  */
 final class Store {
-    static final Path HOME = Path.of("tools/vision-agent");
+    static final Path HOME = Path.of("tools/assistant");
     static final List<String> FOLDERS = List.of("skills", "workflows");
+
+    /**
+     * Moves what an earlier version saved under its old names, so that History, settings and saved pages are still
+     * there. What is already under a new name is never overwritten.
+     */
+    static void migrate() {
+        try { // logs and plans; History reads the runs kept here too
+            move(Path.of("target/vision-agent"), Path.of("target/assistant"));
+        } catch (IOException e) {
+            System.out.println("Not moved to its new name: target/vision-agent (" + e.getMessage() + ")");
+        }
+        for (String name : new String[] {"runs", "pages", "settings.json"})
+            try {
+                move(Path.of(".ta-profile/vision-" + name), Path.of(".ta-profile/assistant-" + name));
+            } catch (IOException e) {
+                System.out.println("Not moved to its new name: .ta-profile/vision-" + name + " (" + e.getMessage() + ")");
+            }
+    }
+
+    private static void move(Path from, Path to) throws IOException {
+        if (!Files.exists(from)) return;
+        if (!Files.exists(to)) {
+            Files.move(from, to);
+        } else if (Files.isDirectory(from)) {
+            try (var all = Files.list(from)) {
+                for (Path one : all.toList()) if (!Files.exists(to.resolve(one.getFileName()))) Files.move(one, to.resolve(one.getFileName()));
+            }
+            try (var left = Files.list(from)) {
+                if (left.findAny().isEmpty()) Files.delete(from);
+            }
+        }
+    }
 
     static boolean isShared(String id) {
         return id.equals("forms") || id.equals("web");

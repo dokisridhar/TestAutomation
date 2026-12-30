@@ -71,7 +71,7 @@
             {
               "item": "AS54888",
               "quantity": "1",
-              "needBy": "30-DEC-2026",
+              "needBy": "today+1",
               "supplier": "Advanced Network Devices",
               "site": "SANTA CLARA-ERS"
             }
@@ -85,6 +85,18 @@
             {}
           ]
         }
+      ]
+    },
+    "verified": {
+      "mode": "approve",
+      "at": "2026-12-30 16:42",
+      "by": "sdoki",
+      "host": "ebsdemo.cloudteamlab.com",
+      "skill": "bf3508577e909937",
+      "fresh": [],
+      "runs": [
+        "20261230-164043",
+        "20261230-164146"
       ]
     }
   },
@@ -121,5 +133,21 @@
   {
     "name": "create a booked sales order",
     "text": "create a sales order for customer Business World, item AS54888, quantity 1, warehouse M1, schedule ship date with next week date and book the order"
+  },
+  {
+    "name": "Submit Request",
+    "text": "Submit Request Active Users concurrent program",
+    "form": "skill:submit-request",
+    "values": {
+      "header": {
+        "runThisRequestName": "",
+        "name": "",
+        "requestor": "",
+        "selectTheNumberOfDaysToView": ""
+      },
+      "lines": [
+        {}
+      ]
+    }
   }
 ]

@@ -28,7 +28,7 @@ public class Stuck {
      */
     static int options(JsonObject blamed, JsonObject current, String problem, Deque<JsonObject> todo) throws Exception {
         try {
-            if (!VisionAgent.unattended && !guarded(blamed) && !VisionAgent.stop && offered.merge(HybridAgent.describe(blamed), 1, Integer::sum) <= MAX_OFFERS) {
+            if (!Assistant.unattended && !guarded(blamed) && !Assistant.stop && offered.merge(HybridAgent.describe(blamed), 1, Integer::sum) <= MAX_OFFERS) {
                 int pushed = ask(blamed, current, problem, todo);
                 if (pushed >= 0) return pushed;
             }
@@ -107,13 +107,13 @@ public class Stuck {
             }
             case "click" -> {
                 HybridAgent.dismiss();
-                VisionAgent.front();
+                Assistant.front();
                 HybridAgent.click(click);
                 Fixes.tried(blamed, List.of(Procedures.step("op", "click", "target", click)));
             }
             default -> HybridAgent.dismiss();
         }
-        VisionAgent.front();
+        Assistant.front();
         HybridAgent.await();
         int pushed = 0;
         if (current != null && current != blamed) {
@@ -147,7 +147,7 @@ public class Stuck {
             HybridAgent.modelReviews++;
             StringBuilder list = new StringBuilder();
             rows.stream().limit(MAX_CHOICES).forEach(r -> list.append('\n').append(r.label()));
-            JsonObject advice = VisionAgent.json(VisionAgent.chat(
+            JsonObject advice = Assistant.json(Assistant.chat(
                     "You help a person whose program stopped while filling an Oracle Forms window. Use plain words.",
                     "Failed step: " + HybridAgent.describe(blamed) + "\nProblem: " + problem
                             + (list.isEmpty() ? "" : "\nRows of the list on screen:" + list)
@@ -156,9 +156,9 @@ public class Stuck {
                             + "\"click\":\"the exact label of a tab or button to click before trying again, only when the field is "
                             + "on another tab or hidden, else empty\","
                             + "\"recommend\":\"one of: " + (rows.isEmpty() ? "" : "pick, ") + "value, click, retry, skip, stop\"}.",
-                    VisionAgent.shot(950 + ++shots), Schema.object("explain", Schema.text(), "click", Schema.text(),
+                    Assistant.shot(950 + ++shots), Schema.object("explain", Schema.text(), "click", Schema.text(),
                             "recommend", Schema.oneOf("pick", "value", "click", "retry", "skip", "stop"))));
-            HybridAgent.reviewed("warn", "Advice on your choices", since, VisionAgent.str(advice, "explain"));
+            HybridAgent.reviewed("warn", "Advice on your choices", since, Assistant.str(advice, "explain"));
             return advice;
         } catch (Exception e) {
             HybridAgent.ui.log("   the model could not be asked: " + e.getMessage());
@@ -198,8 +198,8 @@ public class Stuck {
         if (n < 0) return false;
         Element wanted = offer.get(n);
         try {
-            VisionAgent.front();
-            for (int i = 0; i <= rows.size() && !VisionAgent.stop; i++) {
+            Assistant.front();
+            for (int i = 0; i <= rows.size() && !Assistant.stop; i++) {
                 Element at = HybridAgent.snapshot().selectedRow(wanted.window()).orElse(null);
                 if (at != null && at.label().equals(wanted.label())) {
                     // The list's own OK: a box open behind the list has an OK too.
@@ -211,7 +211,7 @@ public class Stuck {
                     if (HybridAgent.snapshot().rows(wanted.window()).isEmpty()) return true;
                     break;
                 }
-                VisionAgent.press(at == null || at.y() < wanted.y() ? "Down" : "Up");
+                Assistant.press(at == null || at.y() < wanted.y() ? "Down" : "Up");
                 HybridAgent.await();
             }
         } catch (Exception e) {

@@ -18,9 +18,10 @@ import javax.swing.*;
  * Drives an Oracle Forms applet from a plain-language task with a local Ollama vision model only:
  * no Forms agent, no OCR. The model plans, picks each action, finds targets and checks the result.
  */
-public class VisionAgent {
+public class Assistant {
     static final int MAX_ACTIONS = 70;
-    static String model = "gemma4:31b-mlx", ollama = "http://localhost:11434/api/chat", pid;
+    // The -mlx build runs on Apple silicon only.
+    static String model = System.getProperty("os.name", "").startsWith("Mac") ? "gemma4:31b-mlx" : "gemma4", ollama = "http://localhost:11434/api/chat", pid;
     static Rectangle win = new Rectangle(0, 28, 1025, 876);
     static Robot robot;
     static Path out;
@@ -32,7 +33,7 @@ public class VisionAgent {
     static final HttpClient http = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
-        Path home = Path.of("tools/vision-agent"), task = null;
+        Path home = Path.of("tools/assistant"), task = null;
         boolean dry = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -47,7 +48,7 @@ public class VisionAgent {
         String goal = Files.readString(task), skills = Files.readString(Store.notes("forms"));
         String named = Store.named(goal);
         if (!named.isEmpty() && Files.exists(Store.notes(named))) skills += "\n" + Files.readString(Store.notes(named));
-        out = Path.of("target/vision-agent", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
+        out = Path.of("target/assistant", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
         Files.createDirectories(out);
         robot = new Robot();
         Progress ui = progress = new Progress();
@@ -489,12 +490,11 @@ public class VisionAgent {
 
     /** Brings Forms to the front; if that fails, waits for the person, so the run and its entries are not lost. */
     static void front() throws Exception {
-        String ask = "tell application \"System Events\" to unix id of first process whose frontmost is true";
-        if (sh("osascript", "-e", ask).equals(pid)) return;
+        if (WindowFront.isFront(pid)) return;
         for (int tries = 1; ; tries++) {
-            sh("osascript", "-e", "tell application \"System Events\" to set frontmost of (first process whose unix id is " + pid + ") to true");
+            WindowFront.bring(pid);
             Thread.sleep(900);
-            if (sh("osascript", "-e", ask).equals(pid)) return;
+            if (WindowFront.isFront(pid)) return;
             if (unattended && tries < 3) continue; // focus can be lost for a moment
             String answer = progress.ask("The Forms window is not in front. Make it visible, then type ok to continue, or stop.");
             if (stop || answer.trim().equalsIgnoreCase("stop")) throw new IllegalStateException("stopped by the user");
@@ -745,8 +745,7 @@ public class VisionAgent {
                 frame.toFront();
             });
             // Bring this program in front of the applet, so the person can type at once.
-            new ProcessBuilder("osascript", "-e", "tell application \"System Events\" to set frontmost of (first process whose unix id is "
-                    + ProcessHandle.current().pid() + ") to true").inheritIO().start().waitFor();
+            WindowFront.bring(String.valueOf(ProcessHandle.current().pid()));
             SwingUtilities.invokeLater(input::requestFocusInWindow);
             long since = System.currentTimeMillis();
             String answer = answers.poll(10, TimeUnit.MINUTES);

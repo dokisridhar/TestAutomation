@@ -8,6 +8,9 @@ import com.centroid.testautomation.core.web.OafRecorder;
 import com.centroid.testautomation.core.web.PageMessage;
 import com.google.gson.*;
 import com.microsoft.playwright.*;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +41,11 @@ final class Demo {
     private static RecordedEvent opener; // the field a list of values was opened from
     private static String before = "";
 
+    /** Markers put among the events: the responsibility in effect, and a page that a Forms click opened. */
+    static final String AT = "at:", SWITCHED = "switched:", PAGE = "page:", CLOSED = "closed:", LIST = "list:";
+    private static final Set<String> LISTS = new HashSet<>(); // windows that were lists of values
+    private static String responsibility = "";
+
     static boolean recording() {
         return recording;
     }
@@ -52,6 +60,8 @@ final class Demo {
         SHOWING.clear();
         opener = null;
         listening = "";
+        responsibility = "";
+        LISTS.clear();
         recording = true;
         CountDownLatch ready = new CountDownLatch(1);
         thread = new Thread(() -> record(port, ready), "demo-recorder");
@@ -78,6 +88,9 @@ final class Demo {
         Playwright playwright = null;
         BrowserContext context = null;
         Map<Page, OafRecorder> pages = new HashMap<>();
+        Map<Page, String> addresses = new HashMap<>();
+        Set<Page> shownByForms = new HashSet<>();
+        RecorderBar bar = null;
         try {
             try {
                 playwright = Playwright.create();
@@ -86,6 +99,7 @@ final class Demo {
                     OafRecorder web = new OafRecorder(() -> page);
                     web.poll();
                     pages.put(page, web);
+                    addresses.put(page, page.url());
                     quietly(page, "() => { document.getElementById('__ebsHide')?.remove(); sessionStorage.removeItem('__ebsstop'); }");
                 }
             } catch (PlaywrightException e) {
@@ -95,6 +109,7 @@ final class Demo {
             if (formsOn) forms.drain();
             listening = formsOn && context != null ? "Forms and the browser" : formsOn ? "Forms only" : context != null ? "the browser only" : "";
             ready.countDown();
+            if (!listening.isEmpty()) bar = RecorderBar.show(() -> recording = false);
             boolean last = false;
             while (!listening.isEmpty() && !last) {
                 last = !recording; // one more pass after Stop, for what was done just before it
@@ -103,19 +118,32 @@ final class Demo {
                     try {
                         for (Page page : context.pages()) {
                             OafRecorder web = pages.computeIfAbsent(page, p -> new OafRecorder(() -> p));
+                            String url = page.url();
+                            if (!url.equals("about:blank") && !url.equals(addresses.put(page, url)) && opened()) shownByForms.add(page);
                             EVENTS.addAll(web.poll());
                             readPage(page);
                             if (web.stopRequested()) recording = false;
                         }
+                        for (var it = shownByForms.iterator(); it.hasNext(); )
+                            if (it.next().isClosed()) {
+                                EVENTS.add(marker(CLOSED));
+                                it.remove();
+                            }
                     } catch (PlaywrightException e) {
                         // a page is closing; the next pass reads the others
                     }
                 }
+                List<RecordedEvent> so;
+                synchronized (EVENTS) {
+                    so = new ArrayList<>(EVENTS);
+                }
+                bar.steps(lines(so));
                 if (!last) Thread.sleep(400);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            if (bar != null) bar.close();
             forms.stop();
             if (context != null)
                 for (Page page : context.pages())
@@ -125,6 +153,58 @@ final class Demo {
             recording = false;
             ready.countDown();
         }
+    }
+
+    private static RecordedEvent marker(String value) {
+        return new RecordedEvent(System.currentTimeMillis(), RecordedEvent.FORMS, "LOGIC", "", "", "", value, "");
+    }
+
+    /** A page that appeared or moved on right after a click in Forms was opened by that click. */
+    private static boolean opened() {
+        synchronized (EVENTS) {
+            if (EVENTS.isEmpty()) return false;
+            RecordedEvent last = EVENTS.getLast();
+            if (!last.source().equals(RecordedEvent.FORMS) || !last.type().equals("CLICK")) return false;
+            EVENTS.add(marker(PAGE));
+            return true;
+        }
+    }
+
+    /** The steps so far, in words, for the recorder bar and the screen. */
+    static List<String> lines(List<RecordedEvent> raw) {
+        List<String> out = new ArrayList<>();
+        for (Action a : RecordingAnalyzer.analyze(corrected(raw))) {
+            String name = label(a.label()), value = a.value();
+            switch (a.type()) {
+                case ENTER -> out.add(a.secret() ? "Enter a password" : "Enter \"" + value + "\" in " + name);
+                case CHOOSE -> out.add("Choose \"" + value + "\" in " + name);
+                case SELECT, UNMATCHED -> {
+                    if (!name.isEmpty()) out.add("Click " + name);
+                }
+                case PRESS -> out.add("Press " + value);
+                case LOGIC -> {
+                    if (value.startsWith(SWITCHED)) out.add("Switch responsibility to " + value.substring(SWITCHED.length()));
+                    else if (value.startsWith(PAGE)) out.add("A web page opened");
+                    else if (value.startsWith(CLOSED)) out.add("The web page was closed");
+                }
+                case POINTER -> out.add((value.isEmpty() ? name : "Drag") + " in " + window(a.window()));
+                case GRID, CAPTURE -> out.add((a.type() == Action.Type.CAPTURE ? "Capture " : name + " ") + (a.type() == Action.Type.CAPTURE ? name : window(a.window())));
+                default -> { }
+            }
+        }
+        return out;
+    }
+
+    /** For the screen: whether a recording is on, and its steps. */
+    static JsonObject status() {
+        JsonObject out = new JsonObject();
+        out.addProperty("recording", recording);
+        List<RecordedEvent> so;
+        synchronized (EVENTS) {
+            so = new ArrayList<>(EVENTS);
+        }
+        out.add("steps", array(lines(so)));
+        return out;
     }
 
     private static void quietly(Page page, String script) {
@@ -177,7 +257,13 @@ final class Demo {
      * so that a run can type the value into that field.
      */
     private static void readList(FormsSnapshot s) {
-        boolean open = !HybridAgent.listRows(s).isEmpty() || HybridAgent.field(s, "Find", 0) != null;
+        var rows = HybridAgent.listRows(s);
+        FormsSnapshot.Element find = HybridAgent.field(s, "Find", 0);
+        boolean open = !rows.isEmpty() || find != null;
+        if (open) {
+            String in = window((find != null ? find : rows.getFirst()).window());
+            if (LISTS.add(in)) EVENTS.add(marker(LIST + in));
+        }
         if (open && opener == null) {
             RecordedEvent last = lastField();
             if (last == null) return;
@@ -206,6 +292,12 @@ final class Demo {
         // After a save the record shows what it was given, its number among it.
         for (RecordedEvent e : got) if (saves(e.type(), e.value())) SAVED.put(window(e.window()), new LinkedHashMap<>());
         client.snapshot().ifPresent(s -> {
+            // Read from the Navigator's title, so a switch is seen however it was made.
+            String now = HybridAgent.currentResponsibility(s);
+            if (!now.isEmpty() && !now.equals(responsibility)) {
+                EVENTS.add(marker((responsibility.isEmpty() ? AT : SWITCHED) + now));
+                responsibility = now;
+            }
             readList(s);
             String listed = HybridAgent.processMessages(s);
             // A list of values is drawn like a box, but says nothing went wrong.
@@ -226,8 +318,19 @@ final class Demo {
     /** The draft of what was recorded. "join" names the parts (from 2) to keep in one skill with the part before. */
     static JsonObject result(Set<Integer> join) {
         synchronized (EVENTS) {
+            keep(EVENTS);
             return draft(new ArrayList<>(EVENTS), new HashSet<>(TABS), new HashMap<>(SHOWN), new LinkedHashMap<>(SAVED), join,
                     new ArrayList<>(SAID));
+        }
+    }
+
+    /** The recording as it arrived, so that a step that is missing from a draft can be traced. Secrets are masked. */
+    private static void keep(List<RecordedEvent> events) {
+        try {
+            Path folder = Files.createDirectories(Path.of(".ta-profile/assistant-recordings"));
+            Files.writeString(folder.resolve("recording-" + System.currentTimeMillis() + ".json"), new Gson().toJson(events));
+        } catch (IOException e) {
+            System.out.println("The recording was not saved: " + e.getMessage());
         }
     }
 
@@ -276,6 +379,7 @@ final class Demo {
     }
 
     private static final class Field {
+        String window = "", key = ""; // the window it was entered in, and its name in the skill
         String title, tab = "", type = "", value = "", then = "";
         int row; // 0: a field of the record itself
     }
@@ -284,7 +388,8 @@ final class Demo {
         boolean web, saved, approve, touched;
         String function = "", menu = "", responsibility = "";
         final Map<String, Field> fields = new LinkedHashMap<>(); // "label" or "label#row"
-        final List<JsonObject> before = new ArrayList<>(), after = new ArrayList<>(), webSteps = new ArrayList<>();
+        final List<JsonObject> steps = new ArrayList<>(), webSteps = new ArrayList<>(); // Forms steps as done, web steps as done
+        int fillAt = -1; // where the lines of a table and the work on web pages belong among the steps
         final List<String[]> pass = new ArrayList<>(); // from "1.number", to "header.key"
         final List<String> said = new ArrayList<>(); // messages met on the way
         String number = "";
@@ -305,14 +410,43 @@ final class Demo {
         List<Part> parts = new ArrayList<>();
         Part part = new Part();
         List<String> path = new ArrayList<>(); // the links that led from the home page to here
-        String tab = "", button = null; // the last Forms button pressed: web events after it are its page
+        Map<String, String> openTab = new HashMap<>(); // the tab last chosen in each window
+        String button = null; // the last Forms button pressed: web events after it are its page
         Field page = null;
         boolean moved = false, forms = false; // moved: went elsewhere since the save
         int found = 1;
+        String current = ""; // the responsibility in effect
 
-        for (Action a : RecordingAnalyzer.analyze(corrected(raw))) {
+        List<Action> actions = RecordingAnalyzer.analyze(corrected(raw));
+        Set<String> lists = new HashSet<>(); // what was done inside a list of values is how the value was chosen
+        for (Action a : actions) if (a.type() == Action.Type.LOGIC && a.value().startsWith(LIST)) lists.add(a.value().substring(LIST.length()));
+        for (Action a : actions) {
             String name = label(a.label());
             if (a.type() == Action.Type.LOGIN) continue;
+            if (a.type() == Action.Type.LOGIC) {
+                if (a.value().startsWith(LIST)) {
+                    continue;
+                } else if (a.value().startsWith(PAGE) || a.value().startsWith(CLOSED)) {
+                    for (int i = part.steps.size() - 1; i >= 0; i--) {
+                        JsonObject s = part.steps.get(i);
+                        if (!Assistant.str(s, "op").equals("click")) continue;
+                        if (a.value().startsWith(PAGE)) s.addProperty("opens", "page");
+                        else if (s.has("opens")) s.addProperty("opens", "page-closed");
+                        break;
+                    }
+                } else {
+                    current = a.value().substring(a.value().indexOf(':') + 1);
+                    if (a.value().startsWith(SWITCHED)) {
+                        // the clicks that made the switch are one step: the run switches by name
+                        part.steps.removeIf(s -> (Assistant.str(s, "target") + Assistant.str(s, "path")).matches("(?i).*switch responsibility.*"));
+                        if (part.function.isEmpty() && part.webSteps.isEmpty()) part.steps.clear();
+                        else if (part.saved) moved = true;
+                        else part.steps.add(step("op", "responsibility", "name", current));
+                        path = List.of();
+                    }
+                }
+                continue;
+            }
             if (!a.isForms()) {
                 if (a.type() == Action.Type.SELECT && name.contains(" \u203A ")) {
                     path = List.of(name.split(" \u203A "));
@@ -332,8 +466,11 @@ final class Demo {
                         page.title = button;
                         page.type = "page";
                         String at = button;
-                        part.before.removeIf(s -> at.equals(VisionAgent.str(s, "target")));
-                        part.after.removeIf(s -> at.equals(VisionAgent.str(s, "target")));
+                        for (int i = part.steps.size() - 1; i >= 0; i--)
+                            if (at.equals(Assistant.str(part.steps.get(i), "target"))) {
+                                part.steps.remove(i);
+                                if (part.fillAt < 0) part.fillAt = i;
+                            }
                     }
                     if (a.type() == Action.Type.SELECT && !name.isEmpty()) {
                         if (!page.then.isEmpty()) page.value = add(page.value, "click " + page.then);
@@ -370,10 +507,14 @@ final class Demo {
             forms = true;
             page = null;
             String at = window(a.window());
+            if (lists.contains(at)) continue;
             switch (a.type()) {
                 case ENTER, CHOOSE -> {
                     if (at.equalsIgnoreCase("Navigator") || name.isEmpty() || a.secret()) continue;
-                    if (name.matches("(?i)ok|yes|no|cancel|continue|close")) continue; // a key pressed on a box
+                    if (name.matches("(?i)ok|yes|no|cancel|continue|close")) { // a key pressed on a box answers it
+                        if (!part.saved) part.steps.add(step("op", "click", "target", name));
+                        continue;
+                    }
                     if (name.matches("(?i).*\\bfind") && (name.length() > 30 || a.value().endsWith("%")) || name.equalsIgnoreCase("Find")) {
                         dropped.add("A search in a list of values (\"" + a.value() + "\")");
                         continue;
@@ -399,74 +540,118 @@ final class Demo {
                             part.menu = String.join(">", path.subList(1, path.size()));
                             path = List.of(); // the path led to this form only
                         }
+                        if (!current.isEmpty()) part.responsibility = current;
                     }
-                    String raw0 = a.label(), on = raw0.matches("(?i).*\\S tab page .*") ? raw0.replaceFirst("(?i)\\s+tab page .*", "") : tab;
+                    String raw0 = a.label(), on = raw0.matches("(?i).*\\S tab page .*") ? raw0.replaceFirst("(?i)\\s+tab page .*", "") : openTab.getOrDefault(at, "");
                     int row = row(a.locator());
                     String id = row == 0 ? name : name + "#" + row, value = a.value();
                     String seen = shown.getOrDefault(at + "|" + name, "");
                     if (seen.toLowerCase().startsWith(value.toLowerCase()) && row == 0) value = seen; // completed from a list
-                    Field f = part.fields.computeIfAbsent(id, k -> new Field());
+                    Field same = part.fields.get(id);
+                    boolean elsewhere = same != null && !same.window.equalsIgnoreCase(at); // the same label in another window
+                    Field f = part.fields.computeIfAbsent(elsewhere ? id + "@" + at : id, k -> new Field());
+                    String title = elsewhere ? name + " (" + at + ")" : name;
+                    f.window = at;
+                    f.key = camel(title);
                     // picking from a list finishes what was typed; it is not a correction
                     if (!f.value.isEmpty() && !f.value.equals(value) && !a.locator().startsWith("list")) {
                         dropped.add(name + (row > 0 ? " on line " + row : "") + ": \"" + f.value + "\" was changed to \"" + value + "\"");
                         questions.add(name + " was entered twice. Only the last value is kept; check that the first one was not needed.");
                     }
-                    f.title = name;
+                    f.title = title;
                     f.row = row;
                     f.value = value;
                     if (!on.isEmpty()) f.tab = on;
                     part.touched = true;
+                    if (row > 0) {
+                        if (part.fillAt < 0) part.fillAt = part.steps.size();
+                    } else if (!part.saved) {
+                        String slot = "{" + f.key + "}";
+                        if (part.steps.stream().noneMatch(s -> slot.equals(Assistant.str(s, "value"))))
+                            part.steps.add(step("op", "set", "field", name, "value", slot));
+                    }
                 }
                 case SELECT, UNMATCHED -> {
-                    if (name.isEmpty()) continue;
+                    boolean menu = a.locator().contains("via:hover");
+                    if (name.isEmpty()) {
+                        if (!part.saved) part.steps.add(byHand("click the unnamed control in " + at));
+                        continue;
+                    }
                     if (tabs.contains(name)) {
-                        tab = name;
+                        openTab.put(at, name);
                         continue;
                     }
                     if (at.equalsIgnoreCase("Navigator") || name.matches("(?i)navigator|find")) {
                         moved = true;
                         continue;
                     }
-                    if (name.equalsIgnoreCase("Save")) {
+                    if (name.equalsIgnoreCase("Save") || menu && name.matches("(?i).*>\\s*save")) {
                         part.saved = true;
                         continue;
                     }
-                    if (name.matches("(?i)ok|yes|no|cancel|x|continue|close")) {
-                        if (part.touched) questions.add("A box was answered with \"" + name + "\". If it was an error you then corrected, nothing needs doing.");
-                        continue;
-                    }
-                    boolean isButton = a.type() == Action.Type.SELECT || a.label().matches("(?i).*\\salt \\w$");
-                    if (!isButton) continue; // a click that only moved the cursor
                     String title = name.replaceFirst("\\.\\.\\.$", "");
                     if (title.equalsIgnoreCase("Approve")) {
                         part.approve = true; // never a step: a run approves only when asked
-                    } else if (part.saved) {
+                        continue;
+                    }
+                    boolean answer = name.matches("(?i)ok|yes|no|cancel|x|continue|close");
+                    if (part.saved) {
+                        if (answer) {
+                            questions.add("After saving, a box was answered with \"" + name + "\". It is not a step.");
+                            continue;
+                        }
                         Field f = part.fields.computeIfAbsent(name, k -> new Field());
                         f.title = title;
                         f.type = "button";
                         f.value = "yes";
                         button = name;
+                    } else if (menu) { // a submenu is reported with each menu above it: only the whole path is chosen
+                        if (!part.steps.isEmpty() && name.startsWith(Assistant.str(part.steps.getLast(), "path") + " >")) part.steps.removeLast();
+                        part.steps.add(step("op", "menu", "path", name));
                     } else {
-                        (part.touched ? part.after : part.before).add(step("op", "click", "target", name));
-                        button = name;
+                        part.steps.add(step("op", "click", "target", name));
+                        if (!answer) button = name;
                     }
                 }
+                case POINTER -> {
+                    if (!part.saved) part.steps.add(byHand((a.value().isEmpty() ? name : "drag") + " in " + at));
+                }
+                case GRID -> {
+                    if (part.saved) continue;
+                    part.steps.add(a.label().equals("all")
+                            ? step("op", "selectall", "window", at) : byHand(a.label() + " line " + a.value() + " in " + at));
+                }
+                case CAPTURE -> {
+                    if (!part.saved) part.steps.add(step("op", "read", "field", name));
+                }
+                case SCROLL -> dropped.add("Scrolling in " + at);
                 case PRESS -> {
                     String pressed = a.value();
                     if (saves("KEY", pressed)) part.saved = true;
-                    else if (pressed.equals("F4")) moved = true;
+                    else if (pressed.equals("F4")) {
+                        moved = true;
+                        if (!part.saved && !part.function.isEmpty()) part.steps.add(step("op", "key", "key", "F4"));
+                    }
                     else if (pressed.matches("F6|F7|F8")) {
                         // Clear record, block or form: what was entered there was given up.
                         int last = part.fields.values().stream().mapToInt(f -> f.row).reduce(0, (x, y) -> y);
+                        List<JsonObject> done = part.steps;
                         part.fields.entrySet().removeIf(e -> {
                             boolean gone = pressed.equals("F8") || (pressed.equals("F7") ? e.getValue().row > 0 : e.getValue().row == last);
-                            if (gone) dropped.add(e.getValue().title + ": \"" + e.getValue().value + "\" was cleared (" + pressed + ")");
+                            if (gone) {
+                                dropped.add(e.getValue().title + ": \"" + e.getValue().value + "\" was cleared (" + pressed + ")");
+                                done.removeIf(s -> ("{" + e.getValue().key + "}").equals(Assistant.str(s, "value")));
+                            }
                             return gone;
                         });
                     } else if (pressed.equals("F5") && !part.fields.isEmpty()) {
                         String id = new ArrayList<>(part.fields.keySet()).getLast();
                         Field f = part.fields.remove(id);
                         dropped.add(f.title + ": \"" + f.value + "\" was cleared");
+                        part.steps.removeIf(s -> ("{" + f.key + "}").equals(Assistant.str(s, "value")));
+                    } else if (!part.saved && !part.function.isEmpty()
+                            && !pressed.matches("(?i)(shift\\+)?(tab|left|right|up|down|home|end)|ctrl\\+(a|l)|backspace|delete|enter|f5|f6|f7|f8|f9")) {
+                        part.steps.add(step("op", "key", "key", pressed));
                     }
                 }
                 default -> { }
@@ -505,7 +690,7 @@ final class Demo {
                     if (f.value.length() < 3 || !shown.getValue().equals(f.value)
                             || earlier.fields.values().stream().anyMatch(e -> e.value.equals(f.value))) continue;
                     earlier.number = shown.getKey();
-                    later.pass.add(new String[] {(n + 1) + ".number", (f.row > 0 ? "line." : "header.") + camel(f.title)});
+                    later.pass.add(new String[] {(n + 1) + ".number", (f.row > 0 ? "line." : "header.") + (f.key.isEmpty() ? camel(f.title) : f.key)});
                     f.value = "";
                     break;
                 }
@@ -520,8 +705,10 @@ final class Demo {
             String which = parts.size() > 1 ? "Skill " + (i + 1) + ": " : "";
             if (!p.web && !p.function.isEmpty() && p.menu.isEmpty())
                 questions.add(which + "no menu path was seen. Check that \"" + p.function + "\" is the function's name, and add the menu path.");
-            for (List<JsonObject> list : List.of(p.before, p.after)) for (JsonObject s : list)
-                questions.add(which + "every run will click \"" + VisionAgent.str(s, "target") + "\". Delete that step if it is not always needed.");
+            if (p.steps.stream().anyMatch(s -> Assistant.str(s, "op").equals("click")))
+                questions.add(which + "every click is a step. Delete any that are not needed on every run.");
+            for (JsonObject s : p.steps) if (Assistant.str(s, "op").equals("ask"))
+                questions.add(which + "a step cannot be replayed and will ask you: " + Assistant.str(s, "question"));
         }
     }
 
@@ -539,10 +726,12 @@ final class Demo {
         JsonObject form = new JsonObject(), header = new JsonObject(), line = new JsonObject(), headerValues = new JsonObject();
         Map<Integer, JsonObject> rows = new TreeMap<>();
         for (Field f : p.fields.values()) {
-            String key = camel(f.title);
+            String key = f.key.isEmpty() ? camel(f.title) : f.key;
             JsonObject entry = new JsonObject();
             entry.addProperty("title", f.title);
-            if (!web) entry.addProperty("label", f.title);
+            // a title told apart by its window is still looked for by its label
+            if (!web) entry.addProperty("label", f.window.isEmpty() ? f.title : f.title.replace(" (" + f.window + ")", ""));
+            if (!f.window.isEmpty() && !f.window.equalsIgnoreCase(p.function)) entry.addProperty("window", f.window);
             if (!f.type.isEmpty()) entry.addProperty("type", f.type);
             if (f.value.matches("\\d+([.,]\\d+)?") && f.type.isEmpty()) entry.addProperty("type", "number");
             if (!f.tab.isEmpty()) entry.addProperty("tab", f.tab);
@@ -568,11 +757,20 @@ final class Demo {
             steps.add(step("op", "report"));
             form.add("steps", steps);
         } else {
-            for (var list : Map.of("before", p.before, "after", p.after).entrySet()) if (!list.getValue().isEmpty()) {
-                JsonArray steps = new JsonArray();
-                list.getValue().forEach(steps::add);
-                form.add(list.getKey(), steps);
+            // A record that was never saved is finished by its own steps: a run adds no save of its own.
+            if (!p.saved && !p.approve) form.addProperty("asRecorded", "yes");
+            for (JsonObject s : p.steps) { // a value a step names is asked for, unless an earlier record passes it on
+                String slot = Assistant.str(s, "value").replaceAll("[{}]", "");
+                if (Assistant.str(s, "op").equals("set") && header.has(slot) && !Assistant.str(headerValues, slot).isEmpty())
+                    header.getAsJsonObject(slot).addProperty("required", true);
             }
+            int at = p.fillAt < 0 ? p.steps.size() : Math.min(p.fillAt, p.steps.size());
+            for (var list : Map.of("before", p.steps.subList(0, at), "after", p.steps.subList(at, p.steps.size())).entrySet())
+                if (!list.getValue().isEmpty()) {
+                    JsonArray steps = new JsonArray();
+                    list.getValue().forEach(steps::add);
+                    form.add(list.getKey(), steps);
+                }
         }
         JsonObject values = new JsonObject(), out = new JsonObject();
         values.add("header", headerValues);
@@ -589,6 +787,10 @@ final class Demo {
         out.add("pass", pass);
         out.add("messages", array(p.said));
         return out;
+    }
+
+    private static JsonObject byHand(String what) {
+        return step("op", "ask", "question", "Do this by hand, then answer: " + what.replace('"', '\''));
     }
 
     private static JsonObject step(String... pairs) {

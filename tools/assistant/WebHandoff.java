@@ -415,7 +415,7 @@ final class WebHandoff {
         List<String> ticked = new ArrayList<>();
         Deque<Action> todo = new ArrayDeque<>(wanted);
         boolean done = false;
-        for (int round = 1; !VisionAgent.stop; round++) {
+        for (int round = 1; !Assistant.stop; round++) {
             while (!todo.isEmpty() && !page.isClosed()) {
                 Action next = todo.poll();
                 done = attempt(page, next, expand, answer, todo.isEmpty(), person, ticked);
@@ -458,7 +458,7 @@ final class WebHandoff {
     static boolean press(Page page, String name, String expand, String answer, boolean last, Person person,
             List<String> ticked) throws Exception {
         boolean yes = answer.equalsIgnoreCase("yes");
-        for (int round = 1; !VisionAgent.stop; round++) {
+        for (int round = 1; !Assistant.stop; round++) {
             Frame frame = frame(page, name);
             if (frame == null) throw new IllegalStateException("the page has no button or link " + name);
             Optional<PageMessage> before = said(page);
@@ -559,6 +559,30 @@ final class WebHandoff {
         return null;
     }
 
+    /** Clicks a Forms button that only shows a web page, waits for the page and takes its picture. */
+    static void view(String button, boolean close) throws Exception {
+        try (Playwright playwright = Playwright.create()) {
+            BrowserContext context = playwright.chromium().connectOverCDP("http://localhost:" + OpenForms.BROWSER_PORT).contexts().get(0);
+            Map<Page, String> before = new HashMap<>();
+            context.pages().forEach(p -> before.put(p, p.url()));
+            HybridAgent.click(button);
+            HybridAgent.ui.log("   " + button + " clicked; waiting for its web page");
+            Page web = null;
+            for (long end = System.currentTimeMillis() + 120_000; web == null; ) {
+                if (Assistant.stop) throw new IllegalStateException("stopped by the user");
+                if (System.currentTimeMillis() > end) throw new IllegalStateException(
+                        "no web page opened in the assistant's browser. It may have opened in another browser.");
+                Thread.sleep(1000);
+                if (!context.pages().isEmpty()) context.pages().get(0).waitForTimeout(200);
+                web = opened(context, before);
+            }
+            web.waitForLoadState();
+            picture(web);
+            HybridAgent.how.add("web page opened");
+            if (close) web.close();
+        }
+    }
+
     /**
      * Runs the step: "button" opens the page, "expand" unfolds it, "value" says what to do there, and "then" what the
      * skill always does after that (for example "click Finish").
@@ -568,7 +592,7 @@ final class WebHandoff {
     static void run(JsonObject step) throws Exception {
         String field = HybridAgent.str(step, "field"), at = HybridAgent.str(step, "at"), button = HybridAgent.str(step, "button");
         List<Action> wanted = plan(HybridAgent.str(step, "value"), HybridAgent.str(step, "then"));
-        VisionAgent.front();
+        Assistant.front();
         Element cursor = null;
         String about = "";
         if (!field.isEmpty()) {
@@ -600,7 +624,7 @@ final class WebHandoff {
             HybridAgent.click(button);
             HybridAgent.ui.log("   " + button + " clicked; waiting for its web page");
             for (long end = System.currentTimeMillis() + 120_000; web == null; ) {
-                if (VisionAgent.stop) throw new IllegalStateException("stopped by the user");
+                if (Assistant.stop) throw new IllegalStateException("stopped by the user");
                 if (System.currentTimeMillis() > end) throw new IllegalStateException("no web page opened in the browser on "
                         + port + ". It may have opened in another browser.");
                 Thread.sleep(1000);
@@ -639,7 +663,7 @@ final class WebHandoff {
     /** Waits for Forms to take the page's result in, then looks for each ticked name down the cursor's column. */
     static void back(String field, List<String> ticked) throws Exception {
         HybridAgent.ui.log("   back to Forms");
-        VisionAgent.front();
+        Assistant.front();
         for (long end = System.currentTimeMillis() + 120_000; processing(HybridAgent.popup(HybridAgent.snapshot())); Thread.sleep(1000))
             if (System.currentTimeMillis() > end) throw new IllegalStateException("Forms is still processing what the page sent");
         List<String> missing = new ArrayList<>(ticked);

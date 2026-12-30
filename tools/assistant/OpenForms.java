@@ -29,7 +29,7 @@ import java.util.List;
  * window is ready.
  *
  * <p>Run from the project root after "mvn compile":
- * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/OpenForms.java [--responsibility name] [--menu "A > B"]
+ * java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/OpenForms.java [--responsibility name] [--menu "A > B" | --function name]
  * The address and sign-in come from the usual configuration (APP_EBS_BASE_URL, APP_EBS_USERNAME, APP_EBS_PASSWORD,
  * or config.local.properties).
  */
@@ -40,27 +40,29 @@ public class OpenForms {
     static final String PROMPT_SYSTEM = "You find Java security prompts in a screenshot of a computer screen.";
 
     public static void main(String[] args) {
+        Store.migrate();
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
-        String responsibility = "", menu = "";
+        String responsibility = "", menu = "", function = "";
         try { // what was last chosen on the web page, when the command does not say
-            var saved = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(java.nio.file.Path.of(".ta-profile/vision-settings.json"))).getAsJsonObject();
-            responsibility = VisionAgent.str(saved, "responsibility");
-            menu = VisionAgent.str(saved, "menu");
+            var saved = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(java.nio.file.Path.of(".ta-profile/assistant-settings.json"))).getAsJsonObject();
+            responsibility = Assistant.str(saved, "responsibility");
+            menu = Assistant.str(saved, "menu");
         } catch (java.io.IOException none) { // nothing was saved: the command has to say
         }
         for (int i = 0; i + 1 < args.length; i += 2) {
             if (args[i].equals("--responsibility")) responsibility = args[i + 1];
             else if (args[i].equals("--menu")) menu = args[i + 1];
-            else if (args[i].equals("--model")) VisionAgent.model = args[i + 1];
+            else if (args[i].equals("--function")) function = args[i + 1];
+            else if (args[i].equals("--model")) Assistant.model = args[i + 1];
         }
-        if (responsibility.isBlank() || menu.isBlank()) {
-            System.out.println("STOPPED: could not open Forms: give --responsibility and --menu");
+        if (responsibility.isBlank() || menu.isBlank() && function.isBlank()) {
+            System.out.println("STOPPED: could not open Forms: give --responsibility, and --menu or --function");
             System.exit(1);
         }
         configure();
         stopOnRequest();
         try {
-            open(responsibility, menu);
+            open(responsibility, menu, function);
             System.exit(0);
         } catch (Exception e) {
             System.out.println("STOPPED: could not open Forms: " + e.getMessage());
@@ -83,8 +85,10 @@ public class OpenForms {
         reader.start();
     }
 
-    static void open(String responsibility, String menu) throws Exception {
+    /** A menu path says what to click; without one, a link is found for the function that is to be opened. */
+    static void open(String responsibility, String menu, String function) throws Exception {
         signIn(responsibility);
+        if (menu.isBlank()) menu = menuFor(responsibility, function);
         Set<String> before = clients();
         Instant since = Instant.now();
         System.out.println("Menu: " + menu);
@@ -92,6 +96,40 @@ public class OpenForms {
         DriverManager.purgeJnlpDownloads();
         clickMenu(responsibility, menu);
         waitForForms(before, since);
+    }
+
+    /** The menu paths of the responsibility's Forms links, those in closed folders too: the page holds them all. */
+    static final String FORMS_LINKS = """
+            item => [...item.querySelectorAll('a[href^="javascript:launchForm"]')].map(link => {
+                const path = [link.textContent.trim()];
+                for (let at = link.closest('li').parentElement.closest('li'); at && at !== item;
+                        at = at.parentElement.closest('li')) path.unshift(at.querySelector(':scope > a').textContent.trim());
+                return path.join(' > ');
+            })""";
+
+    /**
+     * The Forms link to start Forms with when only the function is known: the one of the function's name, else the
+     * first. A function need not be on the web menu, and the run finds it by name in the Navigator once Forms is open.
+     */
+    static String menuFor(String responsibility, String function) {
+        responsibility = linkName(DriverManager.getPage().locator("a"), responsibility, "responsibility");
+        Locator name = DriverManager.getPage().locator("xpath=//li/a[normalize-space(.)=" + OafLoginPage.xpathLiteral(responsibility) + "]");
+        name.first().waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.ATTACHED));
+        List<?> found = (List<?>) name.first().locator("xpath=..").evaluate(FORMS_LINKS);
+        List<String> paths = found.stream().map(String::valueOf).toList();
+        if (paths.isEmpty()) throw new IllegalStateException("no Forms link was found under " + responsibility
+                + " on the Home Page: give the menu path");
+        String[] levels = function.split(Names.LEVELS);
+        String wanted = levels[levels.length - 1].trim();
+        var same = Names.match(wanted, paths.stream().map(OpenForms::last).toList());
+        if (same.isPresent()) return paths.stream().filter(p -> last(p).equals(same.get())).findFirst().orElseThrow();
+        System.out.println("No menu link is called \"" + wanted + "\": Forms is started from " + paths.get(0)
+                + ", and the function is then found in the Navigator");
+        return paths.get(0);
+    }
+
+    static String last(String path) {
+        return path.substring(path.lastIndexOf('>') + 1).trim();
     }
 
     /**
@@ -171,6 +209,7 @@ public class OpenForms {
         web.login(user, password);
         if (!web.isHomePageDisplayed())
             throw new IllegalStateException("the Home Page did not appear" + web.loginErrorMessage().map(m -> ": " + m).orElse(""));
+        SignedIn.read(DriverManager.getPage());
         responsibility = linkName(DriverManager.getPage().locator("a"), responsibility, "responsibility");
         System.out.println("Signed in. Responsibility: " + responsibility);
         web.selectResponsibility(responsibility);
@@ -212,7 +251,7 @@ public class OpenForms {
         }
         FormsAgentClient agent = FormsAgentClient.getInstance();
         boolean launched = false;
-        long look = System.currentTimeMillis() + 1000L * ConfigManager.getInstance().getInt("vision.prompt.after.seconds", 20);
+        long look = System.currentTimeMillis() + 1000L * ConfigManager.getInstance().getInt("assistant.prompt.after.seconds", 20);
         int looks = 0;
         long end = System.currentTimeMillis() + Duration.ofSeconds(ConfigManager.getInstance().getInt("forms.timeout.seconds", 120)).toMillis();
         System.out.println("Waiting for the Forms window");
@@ -233,6 +272,7 @@ public class OpenForms {
                 var windows = agent.snapshot().map(s -> s.windows()).orElse(List.of());
                 if (windows.stream().anyMatch(w -> !w.equals("Forms main frame")) && windows.contains("Forms main frame")) {
                     System.out.println("Forms is open: " + String.join(", ", windows));
+                    SignedIn.remember(pid);
                     System.out.println("FORMS_PID " + pid);
                     return;
                 }
@@ -259,17 +299,17 @@ public class OpenForms {
 
     /** The model's reading of the screen; null when it sees no Java prompt with a Continue or Run button. */
     static Prompt prompt(BufferedImage screen) throws Exception {
-        var r = VisionAgent.json(VisionAgent.chat(PROMPT_SYSTEM,
+        var r = Assistant.json(Assistant.chat(PROMPT_SYSTEM,
                 "Is a Java or Java Web Start security prompt open (a warning about a certificate, a connection or running an application)? "
                         + "Reply with ONLY JSON {\"prompt\":true or false,\"says\":\"its title and first sentence\","
                         + "\"button\":\"the label of the button that lets it go on\",\"box\":[ymin,xmin,ymax,xmax] of that button,"
                         + "\"checkbox\":[ymin,xmin,ymax,xmax] of an unticked box that must be ticked first, else []}. "
                         + "Coordinates are 0-1000.", screen, true));
-        String button = VisionAgent.str(r, "button").strip();
+        String button = Assistant.str(r, "button").strip();
         Point press = centre(r.get("box"));
         // Nothing else is ever clicked: not an update, an install, a password box or another program's dialog.
-        if (!VisionAgent.str(r, "prompt").equals("true") || !button.matches("(?i)continue|run") || press == null) return null;
-        return new Prompt(VisionAgent.str(r, "says"), button, centre(r.get("checkbox")), press);
+        if (!Assistant.str(r, "prompt").equals("true") || !button.matches("(?i)continue|run") || press == null) return null;
+        return new Prompt(Assistant.str(r, "says"), button, centre(r.get("checkbox")), press);
     }
 
     static Point centre(com.google.gson.JsonElement box) {
@@ -324,11 +364,22 @@ public class OpenForms {
         }
     }
 
+    /** Where the browser is installed: the usual macOS place, or the first of the usual Windows ones that has it. */
+    static Path browserProgram(String app) {
+        if (!WindowFront.WINDOWS) return Path.of("/Applications/" + app + ".app/Contents/MacOS/" + app);
+        String below = app.equals("Microsoft Edge") ? "Microsoft\\Edge\\Application\\msedge.exe" : "Google\\Chrome\\Application\\chrome.exe";
+        for (String root : new String[] {"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"}) {
+            String folder = System.getenv(root);
+            if (folder != null && Files.isExecutable(Path.of(folder, below))) return Path.of(folder, below);
+        }
+        return Path.of(below); // not found: reported as not installed
+    }
+
     /** A browser of its own that outlives this program, which keeps the EBS sign-in for the next time. */
     static void startBrowser(ConfigManager config) throws Exception {
         if (browserRunning()) return;
         String app = config.get("browser", "chrome").equalsIgnoreCase("edge") ? "Microsoft Edge" : "Google Chrome";
-        Path binary = Path.of("/Applications/" + app + ".app/Contents/MacOS/" + app);
+        Path binary = browserProgram(app);
         if (!Files.isExecutable(binary)) throw new IllegalStateException(app + " is not installed");
         Path preferences = PROFILE.resolve("Default/Preferences");
         if (!Files.exists(preferences)) { // lets the launcher file and the jnlps link through without a prompt

@@ -14,7 +14,7 @@ import java.util.List;
  * page was meant.
  *
  * <p>Run from the project root after "mvn compile":
- * java -cp "target/classes:src/test/resources:target/lib/*" tools/vision-agent/WebTask.java plan.json
+ * java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/WebTask.java plan.json
  * The plan is {"responsibility", "menu", "steps": [{"op": "select|enter|choose|expect|open-result|report", ...}]}.
  */
 public class WebTask {
@@ -97,8 +97,8 @@ public class WebTask {
     }
 
     public static void main(String[] args) {
-        for (int i = 0; i + 1 < args.length; i++) if (args[i].equals("--model")) VisionAgent.model = args[i + 1];
-        VisionAgent.useAi = !java.util.Arrays.asList(args).contains("--no-ai");
+        for (int i = 0; i + 1 < args.length; i++) if (args[i].equals("--model")) Assistant.model = args[i + 1];
+        Assistant.useAi = !java.util.Arrays.asList(args).contains("--no-ai");
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         OpenForms.configure();
         OpenForms.stopOnRequest();
@@ -108,6 +108,11 @@ public class WebTask {
             JsonArray steps = plan.getAsJsonArray("steps");
             steps.forEach(s -> System.out.println("PLAN " + describe(s.getAsJsonObject())));
             web = OpenForms.signIn(text(plan, "responsibility"));
+            String user = SignedIn.web.isEmpty() ? SignedIn.configured() : SignedIn.web;
+            if (!user.isEmpty()) for (JsonElement e : steps)
+                for (var part : e.getAsJsonObject().entrySet())
+                    if (part.getValue().isJsonPrimitive() && part.getValue().getAsJsonPrimitive().isString())
+                        part.setValue(new com.google.gson.JsonPrimitive(part.getValue().getAsString().replace(SignedIn.TOKEN, user)));
             page = new GenericWebPage();
             web.openOafFunction(text(plan, "menu"));
             readNotes(text(plan, "skill"));
@@ -281,11 +286,11 @@ public class WebTask {
 
     /** One of the names, chosen by the model; null when none fits or the choice could change data. */
     static String suggest(java.awt.image.BufferedImage page, String step, List<String> names) throws Exception {
-        JsonObject r = VisionAgent.json(VisionAgent.chat("You help a program that only looks things up on an Oracle web page.\n\nNotes about these pages:\n" + notes,
+        JsonObject r = Assistant.json(Assistant.chat("You help a program that only looks things up on an Oracle web page.\n\nNotes about these pages:\n" + notes,
                 "This step failed because the page has no such name: " + step + "\nNames on the page: " + new Gson().toJson(names)
                         + "\nWhich one of these names means the same thing? Reply with ONLY JSON {\"name\":\"exactly one of the names, or empty when none does\"}.",
                 page, Schema.object("name", Schema.oneOf(java.util.stream.Stream.concat(names.stream(), java.util.stream.Stream.of("")).distinct().toList()))));
-        String name = VisionAgent.str(r, "name");
+        String name = Assistant.str(r, "name");
         return names.contains(name) && !name.matches(RISKY) ? name : null;
     }
 
