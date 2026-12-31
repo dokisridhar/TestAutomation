@@ -102,6 +102,7 @@ public class SelfTest {
         webPages();
         signOut();
         demo();
+        recordedControls();
         System.out.println(failed == 0 ? "All " + checks + " checks passed." : failed + " of " + checks + " checks failed.");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -182,6 +183,46 @@ public class SelfTest {
                 && kept.getAsJsonObject("nameFind").get("window").getAsString().equals("Find") && !kept.toString().contains("Functions"));
         check("parts can be joined", Demo.draft(e, Set.of(), Map.of(), saved, Set.of(2)).getAsJsonArray("parts").size() == 1);
         check("the draft is a sheet that reads back", Sheet.read(one.get("sheet").getAsString()).getAsJsonObject("header").has("customer"));
+    }
+
+    /** Drop-downs, tick boxes, table lines, positions and scrolling, from recorded events to sheet and back. */
+    static void recordedControls() {
+        var events = new ArrayList<com.centroid.testautomation.core.record.RecordedEvent>();
+        long[] at = {0};
+        java.util.function.Consumer<String[]> did = x -> events.add(new com.centroid.testautomation.core.record.RecordedEvent(
+                at[0] += 5000, "FORMS", x[0], x[1], "Orders", x[2], x[3], x[4]));
+        var shown = FormsSnapshot.parse(List.of("LIST\tOrders\tOrder Type\tStandard\t10\t10\t80\t20\ttrue\tfalse\tx"));
+        Map<String, String> values = new HashMap<>();
+        Demo.picks(shown, events, values);
+        did.accept(new String[] {"CLICK", "LIST", "Order Type", "", "class:x;x:10;y:10"});
+        Demo.picks(shown, events, values);
+        check("an open drop-down is not yet a choice", events.size() == 1);
+        did.accept(new String[] {"CLICK", "", "", "", "class:x;x:10;y:40"});
+        Demo.picks(FormsSnapshot.parse(List.of("LIST\tOrders\tOrder Type\tMixed\t10\t10\t80\t20\ttrue\tfalse\tx")), events, values);
+        check("a choice in a drop-down is its value, not the clicks", events.size() == 1 && events.getFirst().value().equals("Mixed"));
+        did.accept(new String[] {"CLICK", "CHECK", "Urgent", "", "class:x;x:10;y:60;row:1;state:false;ticked:0;lines:1;rows:1"});
+        did.accept(new String[] {"CHAR", "FIELD", "Item", "A1", "row:1"});
+        did.accept(new String[] {"KEY", "FIELD", "Item", "Down", "class:x"});
+        did.accept(new String[] {"CHAR", "FIELD", "Item", "B2", "row:2"});
+        did.accept(new String[] {"KEY", "FIELD", "Item", "Down", "class:x"});
+        did.accept(new String[] {"CHAR", "FIELD", "Item", "C3", "row:2"}); // the table scrolled
+        did.accept(new String[] {"CLICK", "CHECK", "Chosen", "", "class:x;x:5;y:90;row:2;state:false;ticked:0;lines:3;rows:4"});
+        did.accept(new String[] {"SCROLL", "", "", "down:3", "class:x;x:200;y:150"});
+        did.accept(new String[] {"CLICK", "", "", "right", "class:x;x:30;y:40"});
+        did.accept(new String[] {"DRAG", "", "", "90,95", "class:x;x:50;y:55"});
+        did.accept(new String[] {"CLICK", "", "", "", "class:x;x:7;y:8"});
+        JsonObject part = Demo.draft(events, Set.of(), Map.of(), Map.of(), Set.of()).getAsJsonArray("parts").get(0).getAsJsonObject();
+        String sheet = part.get("sheet").getAsString();
+        check("no step is left to do by hand", !sheet.contains("by hand"));
+        check("a lone tick box is a value", part.getAsJsonObject("values").getAsJsonObject("header").get("urgent").getAsString().equals("yes")
+                && part.getAsJsonObject("values").getAsJsonObject("header").get("orderType").getAsString().equals("Mixed"));
+        check("lines stay counted when the table scrolls", part.getAsJsonObject("values").getAsJsonArray("lines").size() == 3);
+        check("a box on a line is set on that line, and positions are kept", sheet.contains("set \"Chosen\" on line 2 to \"yes\"")
+                && sheet.contains("scroll down 3 at 200,150") && sheet.contains("right click at 30,40")
+                && sheet.contains("drag from 50,55 to 90,95") && sheet.contains("click at 7,8"));
+        JsonObject again = Sheet.read(sheet);
+        check("the new steps read back as they were written", Sheet.write(again).contains("set \"Chosen\" on line 2 to \"yes\"")
+                && again.toString().contains("\"op\":\"scroll\"") && again.toString().contains("\"gesture\":\"drag\""));
     }
 
     static void signedIn() {

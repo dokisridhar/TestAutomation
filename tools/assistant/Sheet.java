@@ -126,7 +126,11 @@ final class Sheet {
         String v = value.matches("\\{\\w+\\}") ? value : "\"" + value + "\"";
         String line = switch (text(s, "op")) {
             case "click", "select" -> "click \"" + target + "\"";
-            case "set", "enter" -> "set \"" + field + "\" to " + v;
+            case "set", "enter" -> "set \"" + field + "\"" + (text(s, "line").matches("[1-9]\\d*") ? " on line " + text(s, "line") : "") + " to " + v;
+            case "pointer" -> text(s, "gesture").equals("drag")
+                    ? "drag from " + text(s, "x") + "," + text(s, "y") + " to " + text(s, "toX") + "," + text(s, "toY")
+                    : (text(s, "gesture").equals("click") ? "" : text(s, "gesture") + " ") + "click at " + text(s, "x") + "," + text(s, "y");
+            case "scroll" -> "scroll " + text(s, "direction") + " " + text(s, "notches") + " at " + text(s, "x") + "," + text(s, "y");
             case "clear" -> "clear \"" + field + "\"";
             case "choose" -> "choose " + v + " in \"" + field + "\"";
             case "expect" -> "wait for \"" + target + "\"";

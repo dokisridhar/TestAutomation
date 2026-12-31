@@ -429,7 +429,7 @@ public class HybridAgent {
                 if (sets) lastSet = step;
                 else learn(snapshot()); // what a click or a menu opened on purpose belongs to the run
                 // A click or a key may open a box on purpose; everything else must leave no error behind.
-                if (!str(step, "op").matches("click|key|menu|read|expect|wait|selectall|ask|function|responsibility|picture") && how.stream().noneMatch(h -> h.startsWith("already"))
+                if (!str(step, "op").matches("click|key|menu|read|expect|wait|selectall|ask|function|responsibility|picture|pointer|scroll") && how.stream().noneMatch(h -> h.startsWith("already"))
                         && !(sets && WebHandoff.awaited(snapshot()))) { // the next step answers that question
                     check(snapshot());
                     checkStatus();
@@ -618,6 +618,11 @@ public class HybridAgent {
             ui.log("Stopping before the file is uploaded (--no-save).");
             return false;
         }
+        if (noSave && op.equals("pointer") && str(step, "gesture").matches("click|double")) { // what is there has no name
+            lookOver();
+            ui.log("Stopping before a click by position (--no-save): what it presses has no name. Check the form.");
+            return false;
+        }
         if (noSave && op.equals("button")) {
             lookOver();
             ui.log("Stopping before " + str(step, "button") + " (--no-save). Check the form.");
@@ -697,6 +702,18 @@ public class HybridAgent {
                 await();
                 String name = str(step, "name");
                 Shots.screen(null, !name.isEmpty() ? name : last.isEmpty() ? "picture" : "after " + last);
+            }
+            case "pointer" -> {
+                pointer(str(step, "gesture"), step);
+                did("other", "about", describe(step));
+            }
+            case "scroll" -> {
+                Assistant.front();
+                var r = agent.wheel(Integer.parseInt(str(step, "x")), Integer.parseInt(str(step, "y")), str(step, "direction"),
+                        Integer.parseInt(str(step, "notches")));
+                if (!r.ok()) throw new Problem("the agent could not scroll: " + r.why());
+                await();
+                did("other", "about", describe(step));
             }
             case "selectall" -> {
                 SelectLines.all(str(step, "window"));
@@ -1447,7 +1464,9 @@ public class HybridAgent {
         if (!e.enabled()) throw new Problem("field " + e.label() + " is disabled");
         if (e.kind().equals("LIST")) { // a drop-down takes no End or Backspace: its items are cycled through
             try {
-                PopListChooser.choose(e.window(), e.label(), value);
+                int at = ordinal(s, e);
+                if (at == 0) PopListChooser.choose(e.window(), e.label(), value);
+                else cycle(e, at, value); // the chooser only reaches the first list of a name
             } catch (RuntimeException refused) { // a protected list just keeps its value: the status bar says why
                 throw new Problem(withReason(refused.getMessage(), statusError()));
             }
@@ -1495,6 +1514,56 @@ public class HybridAgent {
             throw new Problem(name + " shows \"" + after.text() + "\" instead of \"" + value + "\""
                     + (after.role().endsWith("read-only") ? " (Forms does not let this field be edited)" : ""));
         how.add("value read back by agent");
+    }
+
+    /** Picks an item of a drop-down on a further line: its first letter steps through the items until it shows. */
+    static void cycle(Element list, int at, String value) throws Exception {
+        if (value.isBlank() || !agent.focus(list.window(), list.label(), at))
+            throw new Problem("the list " + list.label() + " could not be reached");
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i <= 15; i++) {
+            String shown = snapshot().elements().stream().filter(o -> o.kind().equals("LIST") && o.window().equals(list.window())
+                    && o.label().equals(list.label()) && o.y() == list.y() && o.x() == list.x()).map(o -> o.text().trim()).findFirst().orElse("");
+            if (shown.equalsIgnoreCase(value.trim())) return;
+            if (!seen.add(shown.toLowerCase()) && i > 1) break;
+            var r = agent.type(list.window(), list.label(), at, value.trim().substring(0, 1));
+            if (!r.ok()) throw new Problem("the agent could not type: " + r.why());
+            Thread.sleep(300);
+        }
+        throw new Problem("could not choose \"" + value + "\" in " + list.label());
+    }
+
+    /** A gesture at a place in the Forms window, for what has no name. */
+    static void pointer(String gesture, JsonObject step) throws Exception {
+        Assistant.front();
+        int[] window = agent.windowBounds().orElseThrow(() -> new Problem("the Forms agent did not report the Forms window"));
+        int x = inside(step, "x", window[2]), y = inside(step, "y", window[3]);
+        Robot robot = Assistant.robot;
+        int button = gesture.equals("right") ? InputEvent.BUTTON3_DOWN_MASK : InputEvent.BUTTON1_DOWN_MASK;
+        robot.mouseMove(window[0] + x, window[1] + y);
+        robot.delay(100);
+        if (gesture.equals("drag")) {
+            int toX = inside(step, "toX", window[2]), toY = inside(step, "toY", window[3]);
+            robot.mousePress(button);
+            for (int i = 1; i <= 10; i++) {
+                robot.mouseMove(window[0] + x + (toX - x) * i / 10, window[1] + y + (toY - y) * i / 10);
+                robot.delay(30);
+            }
+            robot.mouseRelease(button);
+        } else for (int i = gesture.equals("double") ? 2 : 1; i > 0; i--) {
+            robot.mousePress(button);
+            robot.delay(60);
+            robot.mouseRelease(button);
+            robot.delay(60);
+        }
+        how.add(gesture + " by position");
+        await();
+    }
+
+    static int inside(JsonObject step, String name, int size) throws Problem {
+        int at = Integer.parseInt(str(step, name));
+        if (at < 0 || at >= size) throw new Problem("the position " + at + " is outside the Forms window: record the step again");
+        return at;
     }
 
     /** A tick box is clicked only when it is not already as wanted, then read back: a second click would undo it. */
@@ -2422,6 +2491,9 @@ public class HybridAgent {
             case "open" -> "open " + str(s, "name");
             case "expect" -> "check " + str(s, "field") + (line(s) > 0 ? " (line " + line(s) + ")" : "") + " shows \"" + str(s, "value") + "\"";
             case "button" -> "Click " + str(s, "button");
+            case "pointer" -> str(s, "gesture") + " at " + str(s, "x") + "," + str(s, "y")
+                    + (str(s, "toX").isEmpty() ? "" : " to " + str(s, "toX") + "," + str(s, "toY"));
+            case "scroll" -> "scroll " + str(s, "direction") + " " + str(s, "notches") + " at " + str(s, "x") + "," + str(s, "y");
             case "upload" -> "upload " + str(s, "value");
             case "webpage" -> str(s, "button") + " page" + (!str(s, "at").isEmpty() ? " for line " + str(s, "at") : line(s) > 0 ? " for row " + line(s) : "")
                     + ": " + (str(s, "value").isEmpty() ? "defaults" : str(s, "value"));

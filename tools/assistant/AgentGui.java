@@ -2266,7 +2266,7 @@ public class AgentGui {
                 if (!now.has(key)) found.add("Field \"" + key + "\" was removed or renamed. Saved samples that give it will no longer enter it.");
         }
         boolean web = app(after).equals("web");
-        String ops = web ? "select|enter|choose|expect|open-result|report" : "open|set|clear|click|key|menu|read|wait|selectall|ask|save|approve|function|pick|responsibility|picture|upload";
+        String ops = web ? "select|enter|choose|expect|open-result|report" : "open|set|clear|click|key|menu|read|wait|selectall|ask|save|approve|function|pick|responsibility|picture|upload|pointer|scroll";
         for (String list : new String[] {"steps", "before", "after"})
             if (after.has(list)) for (JsonElement s : after.getAsJsonArray(list))
                 if (!s.isJsonObject() || !Assistant.str(s.getAsJsonObject(), "op").matches(ops))

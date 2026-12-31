@@ -42,8 +42,11 @@ final class Procedures {
             return step("op", "responsibility", "name", m.group(1));
         if ((m = match("(?i)click \"([^\"]+)\"", line)) != null)
             return web ? step("op", "select", "target", m.group(1)) : step("op", "click", "target", m.group(1));
-        if ((m = match("(?i)set \"([^\"]+)\" to " + VALUE, line)) != null)
-            return step("op", web ? "enter" : "set", "field", m.group(1), "value", bare(m.group(2)));
+        if ((m = match("(?i)set \"([^\"]+)\"(?: on line (\\d{1,3}))? to " + VALUE, line)) != null) {
+            JsonObject s = step("op", web ? "enter" : "set", "field", m.group(1), "value", bare(m.group(3)));
+            if (m.group(2) != null && !web) s.addProperty("line", Integer.parseInt(m.group(2)));
+            return s;
+        }
         if (web) {
             if ((m = match("(?i)choose " + VALUE + " in \"([^\"]+)\"", line)) != null)
                 return step("op", "choose", "field", m.group(2), "value", bare(m.group(1)));
@@ -66,6 +69,12 @@ final class Procedures {
         if ((m = match("(?i)pick " + VALUE + " if a list opens", line)) != null) return step("op", "pick", "value", bare(m.group(1)));
         if ((m = match("(?i)select all lines of \"([^\"]+)\"", line)) != null) return step("op", "selectall", "window", m.group(1));
         if ((m = match("(?i)read \"([^\"]+)\"", line)) != null) return step("op", "read", "field", m.group(1));
+        if ((m = match("(?i)(click|double click|right click) at (\\d{1,5}),(\\d{1,5})", line)) != null)
+            return step("op", "pointer", "gesture", m.group(1).split(" ")[0].toLowerCase(), "x", m.group(2), "y", m.group(3));
+        if ((m = match("(?i)drag from (\\d{1,5}),(\\d{1,5}) to (\\d{1,5}),(\\d{1,5})", line)) != null)
+            return step("op", "pointer", "gesture", "drag", "x", m.group(1), "y", m.group(2), "toX", m.group(3), "toY", m.group(4));
+        if ((m = match("(?i)scroll (up|down|left|right) (\\d{1,3}) at (\\d{1,5}),(\\d{1,5})", line)) != null)
+            return step("op", "scroll", "direction", m.group(1).toLowerCase(), "notches", m.group(2), "x", m.group(3), "y", m.group(4));
         if ((m = match("(?i)ask \"([^\"]+)\"", line)) != null) return step("op", "ask", "question", m.group(1));
         return line.matches("(?i)save|approve") ? step("op", line.toLowerCase()) : null;
     }

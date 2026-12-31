@@ -40,6 +40,8 @@ final class Demo {
     private static final Map<String, String> SHOWING = new HashMap<>(); // where a message is up now, so it counts once
     private static RecordedEvent opener; // the field a list of values was opened from
     private static String before = "";
+    /** What each drop-down showed at the last look: a choice in one is seen only as a change of its value. */
+    private static final Map<String, String> CHOSEN = new HashMap<>();
 
     /** Markers put among the events: the responsibility in effect, and a page that a Forms click opened. */
     static final String AT = "at:", SWITCHED = "switched:", PAGE = "page:", CLOSED = "closed:", LIST = "list:";
@@ -58,6 +60,7 @@ final class Demo {
         SAVED.clear();
         SAID.clear();
         SHOWING.clear();
+        CHOSEN.clear();
         opener = null;
         listening = "";
         responsibility = "";
@@ -173,13 +176,14 @@ final class Demo {
     /** The steps so far, in words, for the recorder bar and the screen. */
     static List<String> lines(List<RecordedEvent> raw) {
         List<String> out = new ArrayList<>();
-        for (Action a : RecordingAnalyzer.analyze(corrected(raw))) {
+        for (Action a : actions(raw)) {
             String name = label(a.label()), value = a.value();
             switch (a.type()) {
                 case ENTER -> out.add(a.secret() ? "Enter a password" : "Enter \"" + value + "\" in " + name);
                 case CHOOSE -> out.add("Choose \"" + value + "\" in " + name);
                 case SELECT, UNMATCHED, TOOL, ENTRY -> {
                     if (!name.isEmpty()) out.add("Click " + name);
+                    else if (a.isForms()) out.add("Click in " + window(a.window()));
                 }
                 case TREE, CELL -> out.add(Character.toUpperCase(a.value().charAt(0)) + itemClick(a).substring(1));
                 case PRESS -> out.add("Press " + value);
@@ -189,7 +193,12 @@ final class Demo {
                     else if (value.startsWith(CLOSED)) out.add("The web page was closed");
                 }
                 case POINTER -> out.add((value.isEmpty() ? name : "Drag") + " in " + window(a.window()));
-                case GRID, CAPTURE -> out.add((a.type() == Action.Type.CAPTURE ? "Capture " : name + " ") + (a.type() == Action.Type.CAPTURE ? name : window(a.window())));
+                case SCROLL -> out.add("Scroll " + name + " in " + window(a.window()));
+                case CAPTURE -> out.add("Capture " + name);
+                case GRID -> { // a new or last line shows as its values are entered
+                    if (a.label().equals("all")) out.add("Tick all lines in " + window(a.window()));
+                    else if (a.label().matches("tick|untick")) out.add((a.label().equals("tick") ? "Tick" : "Untick") + " line " + value);
+                }
                 default -> { }
             }
         }
@@ -300,12 +309,98 @@ final class Demo {
                 responsibility = now;
             }
             readList(s);
+            synchronized (EVENTS) {
+                picks(s, EVENTS, CHOSEN);
+            }
             String listed = HybridAgent.processMessages(s);
             // A list of values is drawn like a box, but says nothing went wrong.
             boolean list = !HybridAgent.listRows(s).isEmpty() || HybridAgent.field(s, "Find", 0) != null;
             said("forms", listed != null ? listed : list ? null : HybridAgent.popup(s), "Forms");
             if (!SAVED.isEmpty()) readSaved(s);
         });
+    }
+
+    /**
+     * A drop-down's open items cannot be seen, only its value. After a click or a letter on one, a new value, or a
+     * second click on an unnamed item, is the choice: it replaces the events that made it.
+     */
+    static void picks(FormsSnapshot s, List<RecordedEvent> events, Map<String, String> values) {
+        Map<String, List<FormsSnapshot.Element>> lists = new LinkedHashMap<>();
+        for (FormsSnapshot.Element e : s.elements())
+            if (e.kind().equals("LIST") && !label(e.label()).isEmpty())
+                lists.computeIfAbsent(key(e.window(), e.label()), k -> new ArrayList<>()).add(e);
+        lists.forEach((name, rows) -> {
+            rows.sort(Comparator.comparingInt(FormsSnapshot.Element::y));
+            for (int row = 0; row < rows.size(); row++) {
+                String now = rows.get(row).text() == null ? "" : rows.get(row).text().trim();
+                String was = values.put(name + "#" + row, now);
+                int touch = -1;
+                for (int i = events.size() - 1; i >= 0; i--) {
+                    RecordedEvent e = events.get(i);
+                    if (!e.source().equals(RecordedEvent.FORMS) || !key(e.window(), e.label()).equals(name)) continue;
+                    if (e.type().equals("CHANGE")) break;
+                    if (e.type().equals("CLICK") || e.type().equals("CHAR")) {
+                        touch = i;
+                        break;
+                    }
+                }
+                if (touch < 0 || now.isEmpty()) continue;
+                RecordedEvent on = events.get(touch), item = null;
+                for (int i = touch + 1; i < events.size() && item == null; i++)
+                    if (events.get(i).source().equals(RecordedEvent.FORMS) && events.get(i).type().equals("CLICK")) item = events.get(i);
+                boolean reselected = rows.size() == 1 && item != null && item == events.get(touch + 1) && item.label().isBlank();
+                if (!reselected && (was == null || was.equals(now))) continue;
+                if (item != null && (item.label().isBlank() || item.label().equalsIgnoreCase(now))) events.remove(item);
+                // the clicks and letters that opened and picked, back to the choice before this one
+                for (int i = events.size() - 1; i >= 0; i--) {
+                    RecordedEvent e = events.get(i);
+                    if (!key(e.window(), e.label()).equals(name)) continue;
+                    if (e.type().equals("CHANGE")) break;
+                    if (e.type().equals("CLICK") || e.type().equals("CHAR")) events.remove(i);
+                }
+                events.add(new RecordedEvent((item == null ? on : item).ts() + 1, RecordedEvent.FORMS, "CHANGE", "SELECT",
+                        on.window(), on.label(), now, rows.size() > 1 ? "list;row:" + (row + 1) : "list"));
+            }
+        });
+    }
+
+    /** A detail the recorder put in a locator, such as x, y, row or state; empty when it is not there. */
+    private static String hint(String locator, String name) {
+        var m = java.util.regex.Pattern.compile("(?:^|;)" + name + ":([^;]*)").matcher(locator == null ? "" : locator);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /**
+     * The actions of a recording. A tick box that stands alone is a value, yes or no, and not a click: a click played
+     * on a box that is already as wanted would undo it. The boxes of a table stay clicks, with their line.
+     */
+    private static List<Action> actions(List<RecordedEvent> raw) {
+        return RecordingAnalyzer.analyze(corrected(raw)).stream().map(a ->
+                a.type() == Action.Type.SELECT && a.isForms() && !hint(a.locator(), "state").isEmpty() && hint(a.locator(), "rows").equals("1")
+                        ? new Action(Action.Type.ENTER, a.source(), a.window(), a.label(), ticked(a), "list", false) : a).toList();
+    }
+
+    /** What a click on a tick box leaves it as: the recorder saw it just before. */
+    private static String ticked(Action a) {
+        return hint(a.locator(), "state").equals("true") ? "no" : "yes";
+    }
+
+    /** The step for a box on one line of a table: the recording says which line and, for one click, the new state. */
+    private static JsonObject tick(String name, int line, String value) {
+        JsonObject s = step("op", "set", "field", name, "value", value);
+        s.addProperty("line", line);
+        return s;
+    }
+
+    /** A click, double click, right click or drag where no name is known, at its place in the Forms window. */
+    private static JsonObject pointer(String gesture, Action a) {
+        JsonObject s = step("op", "pointer", "gesture", gesture, "x", hint(a.locator(), "x"), "y", hint(a.locator(), "y"));
+        String[] to = a.value().split(",");
+        if (gesture.equals("drag") && to.length == 2) {
+            s.addProperty("toX", to[0]);
+            s.addProperty("toY", to[1]);
+        }
+        return s;
     }
 
     private static void readSaved(FormsSnapshot s) {
@@ -369,6 +464,11 @@ final class Demo {
     static List<RecordedEvent> corrected(List<RecordedEvent> events) {
         List<RecordedEvent> out = new ArrayList<>();
         for (RecordedEvent e : events) {
+            // one click on a tick box can be reported twice, the second time with its new state
+            RecordedEvent previous = out.isEmpty() ? null : out.getLast();
+            if (previous != null && e.type().equals("CLICK") && e.kind().equals("CHECK") && previous.type().equals("CLICK")
+                    && previous.kind().equals("CHECK") && e.ts() - previous.ts() < 800 && key(e.window(), e.label()).equals(key(previous.window(), previous.label()))
+                    && hint(e.locator(), "row").equals(hint(previous.locator(), "row"))) continue;
             if (e.type().equals("KEY") && e.value().equals("Backspace")) {
                 RecordedEvent before = out.isEmpty() ? null : out.getLast();
                 if (before != null && before.type().equals("CHAR") && key(before.window(), before.label()).equals(key(e.window(), e.label()))) {
@@ -423,7 +523,11 @@ final class Demo {
         int found = 1;
         String current = ""; // the responsibility in effect
 
-        List<Action> actions = RecordingAnalyzer.analyze(corrected(raw));
+        List<Action> actions = actions(raw);
+        // Lines are numbered by where they are on screen, which stops counting up once a table scrolls.
+        String lineWindow = "";
+        int lastLine = 0, offset = 0;
+        boolean newLine = false;
         Set<String> lists = new HashSet<>(); // what was done inside a list of values is how the value was chosen
         for (Action a : actions) if (a.type() == Action.Type.LOGIC && a.value().startsWith(LIST)) lists.add(a.value().substring(LIST.length()));
         for (Action a : actions) {
@@ -540,6 +644,8 @@ final class Demo {
                         moved = false;
                     }
                     if (part.function.isEmpty()) {
+                        lineWindow = "";
+                        lastLine = offset = 0;
                         part.function = at;
                         if (!path.isEmpty()) {
                             part.responsibility = path.getFirst();
@@ -550,6 +656,16 @@ final class Demo {
                     }
                     String raw0 = a.label(), on = raw0.matches("(?i).*\\S tab page .*") ? raw0.replaceFirst("(?i)\\s+tab page .*", "") : openTab.getOrDefault(at, "");
                     int row = row(a.locator());
+                    if (row > 0) {
+                        if (!at.equals(lineWindow)) {
+                            lineWindow = at;
+                            lastLine = offset = 0;
+                        }
+                        if (newLine && row + offset <= lastLine) offset = lastLine + 1 - row;
+                        row += offset;
+                        lastLine = Math.max(lastLine, row);
+                        newLine = false;
+                    }
                     String id = row == 0 ? name : name + "#" + row, value = a.value();
                     String seen = shown.getOrDefault(at + "|" + name, "");
                     if (seen.toLowerCase().startsWith(value.toLowerCase()) && row == 0) value = seen; // completed from a list
@@ -579,8 +695,13 @@ final class Demo {
                 }
                 case SELECT, UNMATCHED, TOOL, ENTRY -> { // a toolbar button or list entry is a click by name
                     boolean menu = a.locator().contains("via:hover");
+                    if (!hint(a.locator(), "state").isEmpty()) { // a box on one line of a table
+                        if (!part.saved) part.steps.add(tick(name, row(a.locator()), ticked(a)));
+                        continue;
+                    }
                     if (name.isEmpty()) {
-                        if (!part.saved) part.steps.add(byHand("click the unnamed control in " + at));
+                        if (!part.saved && !hint(a.locator(), "x").isEmpty()) part.steps.add(pointer("click", a));
+                        else if (!part.saved) dropped.add("A click with no name or position in " + at);
                         continue;
                     }
                     if (tabs.contains(name)) {
@@ -623,17 +744,33 @@ final class Demo {
                     if (!part.saved) part.steps.add(step("op", "click", "target", itemClick(a)));
                 }
                 case POINTER -> {
-                    if (!part.saved) part.steps.add(byHand((a.value().isEmpty() ? name : "drag") + " in " + at));
+                    if (part.saved) continue;
+                    if (hint(a.locator(), "x").isEmpty()) dropped.add("A " + a.label() + " with no position in " + at);
+                    else part.steps.add(pointer(a.label(), a));
                 }
                 case GRID -> {
                     if (part.saved) continue;
-                    part.steps.add(a.label().equals("all")
-                            ? step("op", "selectall", "window", at) : byHand(a.label() + " line " + a.value() + " in " + at));
+                    if (a.label().equals("all")) part.steps.add(step("op", "selectall", "window", at));
+                    else if (a.label().equals("new")) newLine = true;
+                    else if (a.label().equals("last")) {
+                        lineWindow = "";
+                        lastLine = offset = 0;
+                    } else { // the box's name is on the events that ticked it
+                        String box = raw.stream().filter(e -> e.kind().equals("CHECK") && window(e.window()).equals(at)
+                                && hint(e.locator(), "row").equals(a.value())).map(e -> label(e.label())).findFirst().orElse("");
+                        part.steps.add(tick(box, Integer.parseInt(a.value()),
+                                a.label().equals("tick") ? "yes" : "no"));
+                    }
                 }
                 case CAPTURE -> {
                     if (!part.saved) part.steps.add(step("op", "read", "field", name));
                 }
-                case SCROLL -> dropped.add("Scrolling in " + at);
+                case SCROLL -> {
+                    if (part.saved || at.equalsIgnoreCase("Navigator")) continue;
+                    if (hint(a.locator(), "x").isEmpty()) dropped.add("Scrolling with no position in " + at);
+                    else part.steps.add(step("op", "scroll", "direction", a.label(), "notches", a.value(),
+                            "x", hint(a.locator(), "x"), "y", hint(a.locator(), "y")));
+                }
                 case PRESS -> {
                     String pressed = a.value();
                     if (saves("KEY", pressed)) part.saved = true;
@@ -696,7 +833,7 @@ final class Demo {
             for (var f : later.fields.values()) for (int n = 0; n < i; n++) {
                 Part earlier = parts.get(n);
                 for (var shown : saved.getOrDefault(earlier.function, Map.of()).entrySet()) {
-                    if (f.value.length() < 3 || !shown.getValue().equals(f.value)
+                    if (f.value.length() < 3 || f.value.matches("yes|no") || !shown.getValue().equals(f.value)
                             || earlier.fields.values().stream().anyMatch(e -> e.value.equals(f.value))) continue;
                     earlier.number = shown.getKey();
                     later.pass.add(new String[] {(n + 1) + ".number", (f.row > 0 ? "line." : "header.") + (f.key.isEmpty() ? camel(f.title) : f.key)});
@@ -716,8 +853,8 @@ final class Demo {
                 questions.add(which + "no menu path was seen. Check that \"" + p.function + "\" is the function's name, and add the menu path.");
             if (p.steps.stream().anyMatch(s -> Assistant.str(s, "op").equals("click")))
                 questions.add(which + "every click is a step. Delete any that are not needed on every run.");
-            for (JsonObject s : p.steps) if (Assistant.str(s, "op").equals("ask"))
-                questions.add(which + "a step cannot be replayed and will ask you: " + Assistant.str(s, "question"));
+            if (p.steps.stream().anyMatch(s -> Assistant.str(s, "op").matches("pointer|scroll")))
+                questions.add(which + "some steps act at a place in the Forms window, not on a name. They need the window to be the same size.");
         }
     }
 
@@ -796,10 +933,6 @@ final class Demo {
         out.add("pass", pass);
         out.add("messages", array(p.said));
         return out;
-    }
-
-    private static JsonObject byHand(String what) {
-        return step("op", "ask", "question", "Do this by hand, then answer: " + what.replace('"', '\''));
     }
 
     private static JsonObject step(String... pairs) {

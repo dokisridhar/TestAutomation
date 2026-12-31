@@ -86,6 +86,7 @@ Not yet run on Windows:
 - The assistant's `upload` step: a page Forms opens in another browser is brought to the assistant's browser only on macOS.
 - The assistant's data file run (`Batch.java`, Saved plans > **With data file**).
 - The assistant setting and checking a Forms tick box (`set` with yes or no), which clicks it on screen.
+- The assistant recording drop-down choices, tick boxes and table lines, and recording and replaying position clicks, drags and scrolling.
 
 ## TO DO
 
