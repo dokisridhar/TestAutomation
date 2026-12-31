@@ -78,6 +78,7 @@ public class HybridAgent {
         Refused(String said) { super(said); }
     }
     static final Map<Integer, String> statusRead = new HashMap<>(); // the status line as read, by its pixels
+    static String statusShown = ""; // the last coded message the agent reported
     static final Set<String> INFORMATION = Messages.passing(); // status line codes that do not stop the run
     static final Set<String> informed = new LinkedHashSet<>(); // those messages, as Forms showed them
 
@@ -252,6 +253,7 @@ public class HybridAgent {
         Shots.forget();
         captured.clear();
         statusRead.clear();
+        statusShown = "";
         said = "";
         Stuck.offered.clear();
         Review.forget();
@@ -386,7 +388,7 @@ public class HybridAgent {
             if (todo.isEmpty()) {
                 if (failures > 0 || lastSet == null) break;
                 Thread.sleep(1500); // the last value's error can take a moment to appear
-                String late = strange(await());
+                String late = explained(strange(await()));
                 if (late == null) late = statusError();
                 if (late == null) break;
                 int pushed = objected(task, lastSet, null, "Forms reported: " + late, todo, ++fixes > MAX_FIXES);
@@ -415,6 +417,8 @@ public class HybridAgent {
             typed = false;
             boolean sets = str(step, "op").equals("set");
             try {
+                // Forms can open its upload page by itself as a value is set: what was open before is noted first.
+                if (sets && WebHandoff.answers(todo.peek())) WebHandoff.note(todo.peek());
                 if (!perform(step)) break;
                 if (str(step, "op").equals("open") && !opened) {
                     opened = true;
@@ -425,7 +429,8 @@ public class HybridAgent {
                 if (sets) lastSet = step;
                 else learn(snapshot()); // what a click or a menu opened on purpose belongs to the run
                 // A click or a key may open a box on purpose; everything else must leave no error behind.
-                if (!str(step, "op").matches("click|key|menu|read|expect|wait|selectall|ask|function|responsibility|picture") && how.stream().noneMatch(h -> h.startsWith("already"))) {
+                if (!str(step, "op").matches("click|key|menu|read|expect|wait|selectall|ask|function|responsibility|picture") && how.stream().noneMatch(h -> h.startsWith("already"))
+                        && !(sets && WebHandoff.awaited(snapshot()))) { // the next step answers that question
                     check(snapshot());
                     checkStatus();
                 }
@@ -438,7 +443,7 @@ public class HybridAgent {
                 if (pushed < 0) break;
                 fixQueue += pushed;
             } catch (Problem p) {
-                String unexpected = strange(snapshot());
+                String unexpected = explained(strange(snapshot()));
                 if (unexpected == null) unexpected = statusError();
                 if (unexpected != null) {
                     int pushed = objected(task, blame(unexpected, lastSet, step), step, "Forms reported: " + unexpected, todo, ++fixes > MAX_FIXES);
@@ -608,6 +613,11 @@ public class HybridAgent {
             ui.log("Stopping before " + str(step, "button") + " (--no-save): its web page writes to the record.");
             return false;
         }
+        if (noSave && op.equals("upload")) { // the file is sent to the server
+            lookOver();
+            ui.log("Stopping before the file is uploaded (--no-save).");
+            return false;
+        }
         if (noSave && op.equals("button")) {
             lookOver();
             ui.log("Stopping before " + str(step, "button") + " (--no-save). Check the form.");
@@ -630,6 +640,16 @@ public class HybridAgent {
                 verifyImportant();
                 try { // never tried again by itself: the page may hold choices already made
                     WebHandoff.run(step);
+                    did("other", "about", describe(step));
+                } catch (Exception e) {
+                    failed(step, e.getMessage());
+                    return false;
+                }
+            }
+            case "upload" -> {
+                verifyImportant();
+                try { // never sent a second time: it may have arrived
+                    WebHandoff.upload(step);
                     did("other", "about", describe(step));
                 } catch (Exception e) {
                     failed(step, e.getMessage());
@@ -1434,12 +1454,17 @@ public class HybridAgent {
             how.add("picked from the list that opened");
             s = defaulted();
         }
+        if (WebHandoff.awaited(s)) { // Forms opened its page as the cursor left: the upload step answers the question
+            how.add("Forms asks about the upload");
+            return;
+        }
         check(s);
         Element after = field(s, name, line);
         if (after == null) return; // Tab moved to another tab page; the value left the view
         if (completed(after.text(), value)) how.add("Forms completed it to " + after.text());
         else if (!same(after.text(), value))
-            throw new Problem(name + " shows \"" + after.text() + "\" instead of \"" + value + "\"");
+            throw new Problem(name + " shows \"" + after.text() + "\" instead of \"" + value + "\""
+                    + (after.role().endsWith("read-only") ? " (Forms does not let this field be edited)" : ""));
         how.add("value read back by agent");
     }
 
@@ -1535,12 +1560,24 @@ public class HybridAgent {
         throw new Problem("could not reach " + name + " with " + key);
     }
 
+    static final java.util.regex.Pattern ITEM_CLICK =
+            java.util.regex.Pattern.compile("(?i)(select|open|expand|collapse) (tree entry|grid cell) (.+)");
+
     /** Button from the agent's view; only when it has none by that name, vision finds it on the screen. */
     static void click(String target) throws Exception {
+        var item = ITEM_CLICK.matcher(target);
+        if (item.matches()) { // a tree entry or grid cell: the agent presses it, there is nothing to find by sight
+            agent.pressItem(item.group(2).equalsIgnoreCase("tree entry"), item.group(3).strip(), item.group(1).toLowerCase(java.util.Locale.ROOT));
+            how.add(target + " done by the agent");
+            await();
+            return;
+        }
         Element found = button(snapshot(), target);
         if (found != null) {
             clickAt(found);
             how.add(target + " clicked where the agent reports it");
+        } else if (agent.click("", target, 0).ok()) { // a toolbar button or a list entry, known only by name
+            how.add(target + " pressed by the agent on a toolbar or list");
         } else {
             vision = true;
             if (!Shots.aiOn() || !Assistant.click(target, 1, ui)) throw new Problem("neither the agent nor vision found " + target);
@@ -1957,8 +1994,19 @@ public class HybridAgent {
         ui.log("   saved in the skill's notes: \"" + name + "\" is a window of this form");
     }
 
-    static void check(FormsSnapshot s) throws Refused {
-        String said = strange(s);
+    /**
+     * A window that opens by itself, such as a flexfield on a refused value, does not say why: the status bar does.
+     */
+    static String explained(String unexpected) throws Exception {
+        return unexpected != null && unexpected.startsWith(NEW_WINDOW) ? withReason(unexpected, statusError()) : unexpected;
+    }
+
+    static String withReason(String unexpected, String reason) {
+        return reason == null ? unexpected : unexpected + " (" + reason + ")";
+    }
+
+    static void check(FormsSnapshot s) throws Exception {
+        String said = explained(strange(s));
         if (said != null) throw new Refused(said);
     }
 
@@ -1968,13 +2016,31 @@ public class HybridAgent {
     }
 
     /**
-     * The error on the status bar, or null. The agent does not report that line, so it is taken from the screen and
-     * read by the model, only when something is written on it and only once for the same pixels.
+     * The error on the status bar, or null. A line with a message code is read by the agent and judged by rule, with no
+     * model. Anything else (no code, or a Forms client still running an older agent) is taken from the screen and read
+     * by the model, only when something is written on it and only once for the same pixels.
      */
     static String statusError() throws Exception {
+        String reported = snapshot().elements().stream().filter(e -> e.kind().equals("STATUS")).map(Element::text)
+                .collect(java.util.stream.Collectors.joining("\n"));
+        var coded = StatusBarMessage.parse(reported);
+        if (coded.isPresent() && !coded.get().code().isEmpty()) return statusError(coded.get());
         Assistant.front();
         var line = Assistant.robot.createScreenCapture(new Rectangle(forms.x + 8, forms.y + forms.height - 40, Assistant.win.width - 30, 16));
         return statusError(line);
+    }
+
+    /** The same decision on a message the agent read; it is logged when it first shows. */
+    static String statusError(StatusBarMessage said) {
+        String message = said.code() + ": " + said.text();
+        boolean error = said.severity(INFORMATION) != StatusBarMessage.Severity.INFO;
+        if (!message.equals(statusShown)) {
+            statusShown = message;
+            ui.log("   status bar: " + message);
+            if (INFORMATION.contains(said.code()) && !StatusBarMessage.DEFAULT_INFO_CODES.contains(said.code()))
+                informed.add(message);
+        }
+        return error ? "status bar: " + message : null;
     }
 
     static String statusError(java.awt.image.BufferedImage line) throws Exception {
@@ -2176,9 +2242,16 @@ public class HybridAgent {
         if (hits.isEmpty() && !want.matches("(header|line) .*"))
             hits = all.stream().filter(e -> want.endsWith(" " + norm(e.label())) || norm(e.label()).endsWith(" " + want)).toList();
         if (hits.stream().map(e -> e.window() + "|" + norm(e.label())).distinct().count() != 1) return null;
-        List<Element> rows = hits.stream().sorted(Comparator.comparingInt(Element::y)).toList();
+        List<Element> rows = column(hits);
         int row = Math.max(line, 1) - 1;
         return row < rows.size() ? rows.get(row) : null;
+    }
+
+    /** Top to bottom. Two columns of one heading side by side are not two rows: the left one is taken. */
+    static List<Element> column(List<Element> hits) {
+        List<Element> sorted = hits.stream().sorted(Comparator.comparingInt(Element::y).thenComparingInt(Element::x)).toList();
+        boolean sideBySide = sorted.stream().anyMatch(a -> sorted.stream().anyMatch(b -> a.y() == b.y() && a.x() != b.x()));
+        return sideBySide ? sorted.stream().filter(e -> e.x() == sorted.getFirst().x()).toList() : sorted;
     }
 
     /** The agent's own count of same-named components, which its TYPE command takes. */
@@ -2269,6 +2342,7 @@ public class HybridAgent {
             case "open" -> "open " + str(s, "name");
             case "expect" -> "check " + str(s, "field") + (line(s) > 0 ? " (line " + line(s) + ")" : "") + " shows \"" + str(s, "value") + "\"";
             case "button" -> "Click " + str(s, "button");
+            case "upload" -> "upload " + str(s, "value");
             case "webpage" -> str(s, "button") + " page" + (!str(s, "at").isEmpty() ? " for line " + str(s, "at") : line(s) > 0 ? " for row " + line(s) : "")
                     + ": " + (str(s, "value").isEmpty() ? "defaults" : str(s, "value"));
             default -> (str(s, "op") + " " + str(s, "target") + str(s, "key") + str(s, "path") + str(s, "field")).trim();

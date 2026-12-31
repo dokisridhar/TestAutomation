@@ -42,7 +42,7 @@ public class Stuck {
 
     static boolean guarded(JsonObject step) {
         String op = HybridAgent.str(step, "op"), target = HybridAgent.norm(HybridAgent.str(step, "target"));
-        return op.matches("save|approve|webpage|button") || HybridAgent.str(step, "commit").equals("true") || target.equals("save") || target.startsWith("approve")
+        return op.matches("save|approve|webpage|button|upload") || HybridAgent.str(step, "commit").equals("true") || target.equals("save") || target.startsWith("approve")
                 || HybridAgent.str(step, "key").replace(" ", "").equalsIgnoreCase("Ctrl+S")
                 || HybridAgent.str(step, "path").toLowerCase().contains("save");
     }

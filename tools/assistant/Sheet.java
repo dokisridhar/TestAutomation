@@ -139,6 +139,9 @@ final class Sheet {
             case "function" -> "open \"" + name + "\"";
             case "pick" -> "pick " + v + " if a list opens";
             case "picture" -> name.isEmpty() ? "take a picture" : "take a picture \"" + name + "\"";
+            case "upload" -> "upload " + v + (text(s, "from").isEmpty() ? "" : " from \"" + text(s, "from") + "\"")
+                    + (text(s, "button").isEmpty() ? "" : " and click \"" + text(s, "button") + "\"")
+                    + (text(s, "answer").isEmpty() ? "" : " and answer \"" + text(s, "answer") + "\"");
             case "selectall" -> "select all lines of \"" + text(s, "window") + "\"";
             case "read" -> "read \"" + field + "\"";
             case "ask" -> "ask \"" + text(s, "question") + "\"";

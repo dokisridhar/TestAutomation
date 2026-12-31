@@ -108,8 +108,8 @@ public class OpenForms {
             })""";
 
     /**
-     * The Forms link to start Forms with when only the function is known: the one of the function's name, else the
-     * first. A function need not be on the web menu, and the run finds it by name in the Navigator once Forms is open.
+     * The Forms link of the function's name, for when no menu path is given. With none of that name this stops: no
+     * other form is opened in its place.
      */
     static String menuFor(String responsibility, String function) {
         responsibility = linkName(DriverManager.getPage().locator("a"), responsibility, "responsibility");
@@ -117,15 +117,12 @@ public class OpenForms {
         name.first().waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.ATTACHED));
         List<?> found = (List<?>) name.first().locator("xpath=..").evaluate(FORMS_LINKS);
         List<String> paths = found.stream().map(String::valueOf).toList();
-        if (paths.isEmpty()) throw new IllegalStateException("no Forms link was found under " + responsibility
-                + " on the Home Page: give the menu path");
         String[] levels = function.split(Names.LEVELS);
         String wanted = levels[levels.length - 1].trim();
         var same = Names.match(wanted, paths.stream().map(OpenForms::last).toList());
         if (same.isPresent()) return paths.stream().filter(p -> last(p).equals(same.get())).findFirst().orElseThrow();
-        System.out.println("No menu link is called \"" + wanted + "\": Forms is started from " + paths.get(0)
-                + ", and the function is then found in the Navigator");
-        return paths.get(0);
+        throw new IllegalStateException("no Forms link called \"" + wanted + "\" is under " + responsibility
+                + " on the Home Page. Give the menu path (Folder > Function), or open Forms yourself and run again");
     }
 
     static String last(String path) {

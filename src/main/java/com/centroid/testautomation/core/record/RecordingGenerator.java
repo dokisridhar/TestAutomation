@@ -296,6 +296,10 @@ public final class RecordingGenerator {
                     ? "in Forms the user chooses " + NameUtil.gherkin(a.value()) + " in the " + NameUtil.gherkin(a.label())
                             + " list of " + NameUtil.gherkin(a.window())
                     : "the user chooses " + NameUtil.gherkin(a.value()) + " in the " + NameUtil.gherkin(a.label()) + " field";
+            case TOOL -> "in Forms the user presses the toolbar button " + NameUtil.gherkin(a.label());
+            case ENTRY -> "in Forms the user opens the list entry " + NameUtil.gherkin(a.label());
+            case TREE -> "in Forms the user " + a.value() + "s the tree entry " + NameUtil.gherkin(a.label());
+            case CELL -> cellStep(a);
             case PRESS -> RecordingAnalyzer.CLEAR_FIELD_LABEL.equals(a.label())
                     ? "in Forms the user clears the field"
                     : "in Forms the user presses " + NameUtil.gherkin(keyWording(a.value()));
@@ -586,5 +590,18 @@ public final class RecordingGenerator {
                     }
                 }
                 """.formatted(slug, cls, cls);
+    }
+
+    /** A cell named {@code Column = value} is found by what it shows, one named {@code Column # row} by its place. */
+    private static String cellStep(Action a) {
+        String verb = "in Forms the user " + a.value() + "s ";
+        int equals = a.label().indexOf(" = ");
+        if (equals > 0) {
+            return verb + "the grid row where " + NameUtil.gherkin(a.label().substring(0, equals)) + " is "
+                    + NameUtil.gherkin(a.label().substring(equals + 3));
+        }
+        int hash = a.label().lastIndexOf(" # ");
+        return verb + "row " + a.label().substring(hash + 3) + " of the grid column "
+                + NameUtil.gherkin(a.label().substring(0, hash));
     }
 }

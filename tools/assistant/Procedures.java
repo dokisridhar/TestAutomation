@@ -53,6 +53,9 @@ final class Procedures {
         }
         if ((m = match("(?i)take a picture(?: \"([^\"]*)\")?", line)) != null)
             return step("op", "picture", "name", m.group(1) == null ? "" : m.group(1));
+        if ((m = match("(?i)upload " + VALUE + "(?: from \"([^\"]+)\")?(?: and click \"([^\"]+)\")?(?: and answer \"([^\"]+)\")?", line)) != null)
+            return step("op", "upload", "value", bare(m.group(1)), "from", m.group(2) == null ? "" : m.group(2),
+                    "button", m.group(3) == null ? "" : m.group(3), "answer", m.group(4) == null ? "" : m.group(4));
         if ((m = match("(?i)clear \"([^\"]+)\"", line)) != null) return step("op", "clear", "field", m.group(1));
         if ((m = match("(?i)wait (\\d{1,3}) seconds?", line)) != null) return step("op", "wait", "seconds", m.group(1));
         if ((m = match("(?i)open \"([^\"]+)\" showing \"([^\"]+)\"", line)) != null)

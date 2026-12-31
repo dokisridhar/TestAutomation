@@ -5,6 +5,8 @@ import com.centroid.testautomation.core.web.PageSettle;
 import com.google.gson.*;
 import com.microsoft.playwright.*;
 import com.microsoft.playwright.options.AriaRole;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,7 +24,7 @@ import java.util.regex.Pattern;
  * OAF page: by its Confirmation box, else by the tab or the last button clicked being gone.
  */
 final class WebHandoff {
-    /** kind: tick, untick, enter or press. */
+    /** kind: tick, untick, enter, press or upload. */
     record Action(String kind, String name, String value) {}
 
     /** What the program says and asks; the run's own progress window, or a test. */
@@ -43,6 +45,8 @@ final class WebHandoff {
             if (one.isEmpty() || one.matches("(?i)(the )?defaults?")) continue;
             if ((m = Pattern.compile("(?i)(?:click|press)\\s+(.+)").matcher(one)).matches())
                 out.add(new Action("press", m.group(1).strip(), ""));
+            else if ((m = Pattern.compile("(?i)(?:upload|attach)\\s+(?:file\\s+)?((?:[/~]|[a-z]:\\\\).*)").matcher(one)).matches())
+                out.add(new Action("upload", "", m.group(1).strip()));
             else if ((m = Pattern.compile("([^=]+)=(.*)").matcher(one)).matches())
                 out.add(new Action("enter", m.group(1).strip(), m.group(2).strip()));
             else if (one.matches("(?i)(-|without\\s+).*"))
@@ -233,6 +237,10 @@ final class WebHandoff {
     /** Fills in or ticks one thing and checks it took. Returns the row's name for a tick, which Forms may then show; else empty. */
     static String apply(Page page, Frame frame, Action action, String expand, Person person) {
         switch (action.kind()) {
+            case "upload" -> {
+                choose(page, file(action.value()), person);
+                return "";
+            }
             case "enter" -> {
                 int many = ((Number) frame.evaluate(FIELD, action.name())).intValue();
                 if (many != 1) throw new IllegalStateException((many == 0 ? "the page has no box" : "the page has " + many + " boxes")
@@ -534,6 +542,302 @@ final class WebHandoff {
             return said.isEmpty() ? "no message" : String.join(" ", said).replaceAll("\\s+", " ");
         } catch (PlaywrightException e) {
             return "no message";
+        }
+    }
+
+    // ---- a file ----
+
+    /** The file a path names; it has to be there before anything is opened or sent. */
+    static Path file(String path) {
+        Path file = Path.of(path.startsWith("~/") ? System.getProperty("user.home") + path.substring(1) : path);
+        if (!Files.isRegularFile(file)) throw new IllegalStateException("there is no file " + path);
+        return file;
+    }
+
+    /** The file boxes of every frame. A page may hide the box behind its own button, so hidden ones count too. */
+    static List<Locator> fileBoxes(Page page) {
+        List<Locator> boxes = new ArrayList<>();
+        for (Frame f : page.frames())
+            try {
+                boxes.addAll(f.locator("input[type=file]").all());
+            } catch (PlaywrightException e) { // a frame that is being replaced
+            }
+        return boxes;
+    }
+
+    static void choose(Page page, Path file, Person person) {
+        List<Locator> boxes = fileBoxes(page);
+        if (boxes.size() != 1) throw new IllegalStateException(boxes.isEmpty() ? "the page has no box for a file"
+                : "the page has " + boxes.size() + " boxes for a file");
+        boxes.get(0).setInputFiles(file);
+        person.log("   file chosen: " + file.getFileName());
+    }
+
+    /** Puts the file in the page's file box and presses the button that sends it, until the page is done with. */
+    static void send(Page page, Path file, String button, Person person) throws Exception {
+        settle(page, working(page));
+        choose(page, file, person);
+        if (!press(page, button, "", "", true, person, new ArrayList<>()))
+            throw new IllegalStateException("the page did not show that it took the file after " + button);
+    }
+
+    static Person person() {
+        return new Person() {
+            public void log(String line) { HybridAgent.ui.log(line); }
+            public String ask(String question) throws Exception { return HybridAgent.ui.ask(question); }
+        };
+    }
+
+    /**
+     * The step "upload": the Forms button named by "from" is clicked, or with none the cursor leaves the field, Forms
+     * opens its upload page, the file named by "value" is sent
+     * with the page's "button" (Submit unless the step names another), and Forms must then show the file's name. Only a
+     * page that opens now is used, never a tab left over from earlier.
+     */
+    static void upload(JsonObject step) throws Exception {
+        Set<String> earlier = noted; // what was open before the step that made Forms open its page, when one did
+        noted = null;
+        expected = "";
+        Path file = file(HybridAgent.str(step, "value"));
+        String button = HybridAgent.str(step, "button").isEmpty() ? "Submit" : HybridAgent.str(step, "button");
+        String port = "http://localhost:" + OpenForms.BROWSER_PORT, answer = HybridAgent.str(step, "answer");
+        try (Playwright playwright = Playwright.create()) {
+            BrowserContext context;
+            try {
+                context = playwright.chromium().connectOverCDP(port).contexts().get(0);
+            } catch (PlaywrightException e) {
+                throw new IllegalStateException("the browser that opened Forms is not listening on " + port + ". Open Forms from this page.");
+            }
+            Map<Page, String> before = new HashMap<>();
+            context.pages().forEach(p -> {
+                if (earlier == null || earlier.contains(p.url())) before.put(p, p.url());
+            });
+            String host = host();
+            // Pages already open in other browsers are not this one.
+            Set<String> seen = new HashSet<>(earlier != null ? earlier : elsewhere(host));
+            Assistant.front();
+            String from = HybridAgent.str(step, "from");
+            if (boxButton(HybridAgent.await(), answer) != null) HybridAgent.ui.log("   Forms has opened the page already");
+            else if (from.isEmpty()) Assistant.press("Tab"); // Forms opens its page as the cursor leaves the field
+            else {
+                // Forms can show the button only once the cursor has left the field that asks for it.
+                if (HybridAgent.button(HybridAgent.snapshot(), from) == null) {
+                    Assistant.press("Tab");
+                    HybridAgent.await();
+                }
+                HybridAgent.click(from);
+            }
+            HybridAgent.ui.log("   waiting for the upload page");
+            Page web = null;
+            for (long end = System.currentTimeMillis() + 120_000; web == null; ) {
+                if (Assistant.stop) throw new IllegalStateException("stopped by the user");
+                if (System.currentTimeMillis() > end) throw new IllegalStateException("no upload page opened in the browser on "
+                        + port + ". It may have opened in another browser: Forms has to be opened from this page.");
+                Thread.sleep(1000);
+                FormsSnapshot now = HybridAgent.agent.snapshot().orElse(null);
+                String said = now == null ? null : HybridAgent.popup(now);
+                // Forms can ask how the upload went as soon as it opens the page: that one is answered afterwards.
+                if (said != null && !processing(said) && boxButton(now, answer) == null)
+                    throw new IllegalStateException("Forms reported: " + said);
+                if (!context.pages().isEmpty()) context.pages().get(0).waitForTimeout(200);
+                Page opened = opened(context, before);
+                if (opened != null && !fileBoxes(opened).isEmpty()) web = opened;
+                // Forms hands its link to the computer's default browser, which can be the person's own.
+                if (web == null) for (String address : elsewhere(host)) {
+                    if (web != null || !seen.add(address)) continue;
+                    HybridAgent.ui.log("   the page opened in another browser; opening it in the assistant's");
+                    web = brought(context, address, host);
+                }
+            }
+            web.bringToFront();
+            HybridAgent.how.add("upload page opened");
+            try {
+                send(web, file, button, person());
+            } catch (Exception e) {
+                picture(web);
+                throw new IllegalStateException(e.getMessage() + " The upload page is left open: finish or cancel it before resuming.");
+            }
+            picture(web);
+            HybridAgent.how.add("file sent on the web page");
+        }
+        if (!answer.isEmpty()) { // only now: the page has taken the file
+            Assistant.front();
+            Element press = boxButton(HybridAgent.snapshot(), answer);
+            if (press != null) {
+                HybridAgent.ui.log("   answering " + answer + " in Forms");
+                HybridAgent.clickAt(press);
+                HybridAgent.await();
+            }
+        }
+        shown(file.getFileName().toString());
+    }
+
+    static Set<String> noted;
+    static String expected = ""; // the answer the upload step that comes next will give
+
+    static String host() {
+        return Verified.host(com.centroid.testautomation.core.config.ConfigManager.getInstance().get("app.base.url", ""));
+    }
+
+    /** The addresses open now, in the assistant's browser and in others. */
+    static void note(JsonObject next) {
+        Set<String> open = new HashSet<>(elsewhere(host()));
+        try (Playwright playwright = Playwright.create()) {
+            playwright.chromium().connectOverCDP("http://localhost:" + OpenForms.BROWSER_PORT).contexts().get(0).pages()
+                    .forEach(p -> open.add(p.url()));
+        } catch (PlaywrightException e) {
+            // the upload step says that the browser is not there
+        }
+        noted = open;
+        expected = HybridAgent.str(next, "answer");
+    }
+
+    /** Whether the step is an upload that answers a Forms question. */
+    static boolean answers(JsonObject step) {
+        return step != null && HybridAgent.str(step, "op").equals("upload") && !HybridAgent.str(step, "answer").isEmpty();
+    }
+
+    /** Whether Forms is asking the question that the upload step coming next answers. */
+    static boolean awaited(FormsSnapshot s) {
+        return boxButton(s, expected) != null;
+    }
+
+    /**
+     * Whether Forms shows the file's name. In a table only the cursor's row counts: an earlier record can hold a file of
+     * the same name.
+     */
+    static boolean showsName(FormsSnapshot s, String name) {
+        Element cursor = s.elements().stream().filter(e -> e.focused() && e.kind().equals("FIELD")).findFirst().orElse(null);
+        return s.elements().stream().filter(e -> e.text().contains(name)).anyMatch(e -> {
+            boolean table = e.kind().equals("FIELD") && s.elements().stream().filter(o -> o.kind().equals("FIELD")
+                    && o.window().equals(e.window()) && HybridAgent.norm(o.label()).equals(HybridAgent.norm(e.label()))).count() > 1;
+            return !table || cursor != null && cursor.window().equals(e.window()) && Math.abs(cursor.y() - e.y()) <= 4;
+        });
+    }
+
+    /** The button of this name on a question Forms shows, or null. */
+    static Element boxButton(FormsSnapshot s, String name) {
+        return name.isEmpty() ? null : s.elements().stream().filter(e -> e.window().equals("Forms main frame")
+                && e.kind().equals("BUTTON") && e.enabled() && HybridAgent.norm(e.label()).equals(HybridAgent.norm(name)))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * The addresses on this host that the front windows of other Chrome and Edge browsers show: only their address bar is
+     * read, never the page. macOS only; elsewhere none, and the page has to open in the assistant's browser.
+     */
+    static List<String> elsewhere(String host) {
+        if (host.isEmpty() || !System.getProperty("os.name").toLowerCase().contains("mac")) return List.of();
+        String script = """
+                function run(argv) {
+                    const found = [], events = Application('System Events');
+                    for (const name of ['Google Chrome', 'Microsoft Edge']) {
+                        for (const process of events.processes.whose({name: name})()) {
+                            const queue = [];
+                            try { queue.push([process.windows[0], 0]); } catch (e) { continue; }
+                            for (let seen = 0; queue.length && seen < 400; seen++) {
+                                const [element, depth] = queue.shift();
+                                let role = '';
+                                try { role = element.role(); } catch (e) { continue; }
+                                if (role === 'AXTextField') {
+                                    const value = String(element.value());
+                                    if (value.replace(/^https?:\\/\\//, '').startsWith(argv[0] + '/')) found.push(value);
+                                } else if (role !== 'AXWebArea' && depth < 9) {
+                                    try { element.uiElements().forEach(child => queue.push([child, depth + 1])); } catch (e) {}
+                                }
+                            }
+                        }
+                    }
+                    return found.join('\\n');
+                }
+                """;
+        try {
+            Process p = new ProcessBuilder("osascript", "-l", "JavaScript", "-e", script, host).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroy();
+                return List.of();
+            }
+            return new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().filter(l -> !l.isBlank()).toList();
+        } catch (java.io.IOException e) {
+            return List.of();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        }
+    }
+
+    /**
+     * The address to try in the assistant's browser, the one it names on the same host first: a sign-in page carries the
+     * page that was asked for. A browser shows an address without its "https://".
+     */
+    static List<String> addresses(String shown, String host) {
+        String full = shown.startsWith("http") ? shown : "https://" + shown;
+        List<String> out = new ArrayList<>();
+        int query = full.indexOf('?');
+        if (query > 0) for (String part : full.substring(query + 1).split("&")) {
+            String value = part.substring(part.indexOf('=') + 1);
+            try {
+                value = java.net.URLDecoder.decode(value, java.nio.charset.StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            if (value.startsWith("http") && Verified.host(value).equals(host)) out.add(value);
+        }
+        out.add(full);
+        return out;
+    }
+
+    /** That page in a tab of the assistant's browser, when it has a file box there; else null and the tab is closed. */
+    static Page brought(BrowserContext context, String shown, String host) {
+        for (String address : addresses(shown, host)) {
+            Page page = context.newPage();
+            try {
+                page.navigate(address);
+                for (int i = 0; i < 20; i++) {
+                    if (!fileBoxes(page).isEmpty()) return page;
+                    page.waitForTimeout(500);
+                }
+            } catch (PlaywrightException e) {
+                // not a page that can be opened: the next address, if any
+            }
+            page.close();
+        }
+        return null;
+    }
+
+    /** Back in Forms: a question it asks is left to the person, then some window has to show the file's name. */
+    static void shown(String name) throws Exception {
+        HybridAgent.ui.log("   back to Forms");
+        Assistant.front();
+        String answered = null;
+        boolean looked = false;
+        long since = System.currentTimeMillis();
+        for (long end = System.currentTimeMillis() + 60_000; ; Thread.sleep(1000)) {
+            FormsSnapshot s = HybridAgent.snapshot();
+            String said = HybridAgent.popup(s);
+            if (said != null && !processing(said)) {
+                if (said.equals(answered)) continue;
+                choose(person(), "Forms asks: " + said + "\nAnswer it in Forms, then carry on, or stop.", List.of(DONE, STOP), said);
+                answered = said;
+                end = System.currentTimeMillis() + 60_000;
+            } else if (showsName(s, name)) {
+                HybridAgent.how.add(name + " read back in Forms");
+                return;
+            } else if (!looked && System.currentTimeMillis() - since > 8_000) { // it can be on another tab of the window
+                looked = true;
+                String front = HybridAgent.front(s);
+                for (String line : HybridAgent.agent.tabs()) {
+                    String[] tab = line.split("\t");
+                    if (tab.length < 3 || !tab[1].equals(front) || !HybridAgent.agent.tab(front, tab[2]).ok()) continue;
+                    HybridAgent.await();
+                    if (showsName(HybridAgent.snapshot(), name)) {
+                        HybridAgent.how.add(name + " read back in Forms on the tab " + tab[2]);
+                        return;
+                    }
+                }
+            }
+            if (System.currentTimeMillis() > end) throw new IllegalStateException(
+                    "the page took the file, but no Forms window shows " + name + ". Check the attachment before going on.");
         }
     }
 

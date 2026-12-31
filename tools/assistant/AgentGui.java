@@ -27,7 +27,9 @@ import java.util.regex.Pattern;
  */
 public class AgentGui {
     static final Path HOME = Path.of("tools/assistant");
-    static final String TOKEN = new BigInteger(130, new SecureRandom()).toString(32);
+    static String TOKEN; // kept between starts, so that a tab left open works again after a restart
+    static final String STARTED = Long.toString(System.currentTimeMillis()); // tells a tab that this is a new start
+    static volatile boolean tabOpen; // a tab has asked whether the server is there
     static final List<String> NUMBERS = List.of("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
             "eleven", "twelve");
     static String fixedPid;
@@ -55,12 +57,31 @@ public class AgentGui {
             }
         }
         settings(new JsonObject()); // puts "Use AI" in force
+        TOKEN = token(Path.of("target", "assistant", "token-" + port));
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
         server.createContext("/", AgentGui::handle);
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
         System.out.println("Open http://127.0.0.1:" + port + "/?t=" + TOKEN);
-        if (open) java.awt.Desktop.getDesktop().browse(URI.create("http://127.0.0.1:" + port + "/?t=" + TOKEN));
+        if (!open) return;
+        // A tab left open from the last start asks again every second: it reloads itself, so no new one is opened.
+        for (int i = 0; i < 40 && !tabOpen; i++) Thread.sleep(100);
+        if (!tabOpen) java.awt.Desktop.getDesktop().browse(URI.create("http://127.0.0.1:" + port + "/?t=" + TOKEN));
+    }
+
+    /** The saved token, or a new one in a file that only this user can read. */
+    static String token(Path file) throws IOException {
+        if (Files.isRegularFile(file)) {
+            String saved = Files.readString(file).strip();
+            if (saved.matches("[0-9a-v]{20,}")) return saved;
+        }
+        String made = new BigInteger(130, new SecureRandom()).toString(32);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "");
+        file.toFile().setReadable(false, false);
+        file.toFile().setReadable(true, true);
+        Files.writeString(file, made);
+        return made;
     }
 
     static void handle(HttpExchange x) throws IOException {
@@ -73,6 +94,10 @@ public class AgentGui {
                 if (("t=" + TOKEN).equals(x.getRequestURI().getQuery()))
                     send(x, 200, "text/html; charset=utf-8", Files.readString(HOME.resolve("gui.html")));
                 else send(x, 403, "text/plain", "Open the address printed by AgentGui, with its ?t= part.");
+            } else if (path.equals("/api/live") && ("t=" + TOKEN).equals(x.getRequestURI().getQuery())) {
+                // An EventSource cannot send headers. Answered and closed: the browser asks again after "retry".
+                tabOpen = true;
+                send(x, 200, "text/event-stream", "retry: 1000\ndata: " + STARTED + "\n\n");
             } else if (!TOKEN.equals(x.getRequestHeaders().getFirst("X-Token"))) {
                 send(x, 403, "text/plain", "forbidden");
             } else {
@@ -2241,7 +2266,7 @@ public class AgentGui {
                 if (!now.has(key)) found.add("Field \"" + key + "\" was removed or renamed. Saved samples that give it will no longer enter it.");
         }
         boolean web = app(after).equals("web");
-        String ops = web ? "select|enter|choose|expect|open-result|report" : "open|set|clear|click|key|menu|read|wait|selectall|ask|save|approve|function|pick|responsibility|picture";
+        String ops = web ? "select|enter|choose|expect|open-result|report" : "open|set|clear|click|key|menu|read|wait|selectall|ask|save|approve|function|pick|responsibility|picture|upload";
         for (String list : new String[] {"steps", "before", "after"})
             if (after.has(list)) for (JsonElement s : after.getAsJsonArray(list))
                 if (!s.isJsonObject() || !Assistant.str(s.getAsJsonObject(), "op").matches(ops))

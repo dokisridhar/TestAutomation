@@ -2,6 +2,7 @@ package com.centroid.testautomation.agent;
 
 import java.awt.AWTEvent;
 import java.awt.Component;
+import javax.swing.SwingUtilities;
 import java.util.List;
 import java.awt.Container;
 import java.awt.EventQueue;
@@ -70,6 +71,13 @@ import javax.accessibility.AccessibleSelection;
  * {@code TYPE <window>\t<label>\t<index>\t<text>} focuses it and sends one key-typed event per character.
  * {@code TABS} lists the tab pages of the showing tab bars ({@code TABPAGE, window, name, selected, y});
  * {@code TAB <window>\t<name>} clicks one of them (an empty window matches any).
+ * {@code TOOLS} lists toolbar buttons and unlisted list entries; {@code CLICK} presses one when no component has the name.
+ *
+ * <p>{@code INSPECT} (read-only) lists everything on screen, whatever its class: one {@code NODE} line per showing
+ * component and one {@code PART} line per item a component paints itself (toolbar icon, tab, list row, status text).
+ * Columns: kind, depth, className, role, name, text, toolTip, x, y, width, height, visibleX, visibleY, visibleWidth,
+ * visibleHeight, enabled, editable, focused, background, foreground, states, actionCount. An empty value means the
+ * component does not say.
  *
  * <p>The whole agent is one class (instances play the server-thread and the collector role through
  * {@link Runnable}) so the framework can assemble the jar from a single class file.
@@ -77,7 +85,7 @@ import javax.accessibility.AccessibleSelection;
 public final class FormsAgent implements Runnable, AWTEventListener, java.awt.KeyEventDispatcher {
 
     /** Bumped whenever the protocol changes; reported by INFO. */
-    private static final int AGENT_VERSION = 12;
+    private static final int AGENT_VERSION = 25;
     private static final int REQUEST_TIMEOUT_MS = 15_000;
     /** Time a client has to send its request line; a silent connection must not hold the agent. */
     private static final int READ_TIMEOUT_MS = 3_000;
@@ -91,6 +99,9 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
     private static String lastKeyId = "";
     private static long lastKeyAt;
     private static final int MAX_ROWS = 300;
+    private static final int MAX_INSPECT_LINES = 8000;
+    private static final int FOCUS_WAIT_MS = 4000;
+    private static final int MAX_CELLS = 20000; // tree entries or grid cells of one component
     private static final Object LOCK = new Object();
     /** Serialises FOCUS, CLICK and TYPE so two clients can never interleave their keystrokes or clicks. */
     private static final Object ACT_LOCK = new Object();
@@ -173,12 +184,16 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         } else if (client != null) {
             serveClient();
         } else if (op != null) {
+            List<Window> sync = op.matches("ACT|TYPE|FOCUS|TAB|MENU|KEY|WHEEL") ? syncFocusOff() : null;
+            try {
             switch (op) {
                 case "BOUNDS": boundsOfMainWindow(); break;
                 case "ACT": act(); break;
+                case "TYPE": typeText(); break;
                 case "MENU": menu(); break;
                 case "WINDOWS": windows(); break;
                 case "TABS": tabs(null, null); break;
+                case "TOOLS": tools(); break;
                 case "TAB": tabs(args[0], args[1]); break;
                 case "FOCUS": focus(); break;
                 case "KEY": key(); break;
@@ -187,8 +202,89 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 case "KEYS-": keyDispatcher(false); break;
                 case "SNAPSHOT": collect(); break;
                 case "CURSOR": collectCursors(); break;
+                case "INSPECT": inspect(); break;
                 default: done.countDown(); break;
             }
+            } finally {
+                if (sync != null) {
+                    syncFocus(sync, true);
+                }
+            }
+        }
+    }
+
+    /**
+     * Forms runs with {@code java.awt.syncLWRequests}: a cursor move then leaves the old field at once, holding the AWT
+     * tree lock. If Forms opens a list or a message there, it needs that lock to show it, and the client freezes for
+     * good. While the agent acts, the cursor moves in AWT's ordinary way instead, which holds no lock.
+     */
+    private static List<Window> syncFocusOff() {
+        List<Window> on = new ArrayList<Window>();
+        for (Window w : Window.getWindows()) {
+            on.add(w);
+        }
+        return syncFocus(on, false);
+    }
+
+    /** Sets the flag on these windows and returns those it changed. Nothing changes where the flag is not reachable. */
+    private static List<Window> syncFocus(List<Window> windows, boolean on) {
+        List<Window> changed = new ArrayList<Window>();
+        try {
+            java.lang.reflect.Field flag = Window.class.getDeclaredField("syncLWRequests");
+            flag.setAccessible(true);
+            for (Window w : windows) {
+                if (flag.getBoolean(w) != on) {
+                    flag.setBoolean(w, on);
+                    changed.add(w);
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // not this Java: the cursor moves as before
+        }
+        return changed;
+    }
+
+    /**
+     * Types into the field the cursor was just sent to, once it is there. Forms leaves the old field in between; if it
+     * opens a list or a message there, the cursor never arrives and nothing is typed.
+     */
+    private static String typeWhenThere(String text) {
+        long end = System.currentTimeMillis() + FOCUS_WAIT_MS;
+        do {
+            pause(100);
+            String answer = runOnQueues("TYPE", new String[] {text}, REQUEST_TIMEOUT_MS / 2, true, true, "OK");
+            if (!"NOTFOUND\n".equals(answer)) {
+                return answer;
+            }
+        } while (System.currentTimeMillis() < end);
+        return "ERROR the cursor did not reach the field: a list or a message may have opened\n";
+    }
+
+    /** Runs on a Forms event thread. Says nothing while the cursor is still elsewhere. */
+    private void typeText() {
+        try {
+            Component hit = lastActed;
+            Window window = hit == null ? null : hit instanceof Window ? (Window) hit : SwingUtilities.getWindowAncestor(hit);
+            boolean ours = false;
+            for (Window w : Window.getWindows()) {
+                ours |= w == window;
+            }
+            if (!ours) {
+                return; // another context's component
+            }
+            // no focus owner at all: Forms is not the application in front, and typing needs no cursor
+            Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+            if (owner != null && owner != hit && !SwingUtilities.isDescendingFrom(owner, hit) && hit.isFocusable()) {
+                return;
+            }
+            for (int i = 0; i < args[0].length(); i++) {
+                typeChar(hit, args[0].charAt(i));
+            }
+            collected.append("OK\n");
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
         }
     }
 
@@ -298,6 +394,9 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         if ("SNAPSHOT".equals(command)) {
             return snapshot() + "END\n";
         }
+        if ("INSPECT".equals(command)) {
+            return runOnQueues("INSPECT", null, REQUEST_TIMEOUT_MS / 2, false, false, null) + "END\n";
+        }
         if ("CURSOR".equals(command)) {
             return runOnQueues("CURSOR", null, 500, false, false, null) + "END\n";
         }
@@ -329,6 +428,9 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
         if ("WINDOWS".equals(command)) {
             return runOnQueues("WINDOWS", null, REQUEST_TIMEOUT_MS / 2, false, false, null) + "END\n";
+        }
+        if ("TOOLS".equals(command)) {
+            return runOnQueues("TOOLS", null, REQUEST_TIMEOUT_MS / 2, false, false, null) + "END\n";
         }
         if ("TABS".equals(command)) {
             return runOnQueues("TABS", null, REQUEST_TIMEOUT_MS / 2, false, false, null) + "END\n";
@@ -369,8 +471,13 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 return "ERROR bad act request\nEND\n";
             }
             synchronized (ACT_LOCK) {
-                return runOnQueues("ACT", new String[] {click ? "CLICK" : "TYPE", target[0], target[1], target[2],
-                        click ? "" : target[3]}, REQUEST_TIMEOUT_MS / 2, true, true, "OK") + "END\n";
+                String moved = runOnQueues("ACT", new String[] {click ? "CLICK" : "TYPE", target[0], target[1], target[2]},
+                        REQUEST_TIMEOUT_MS / 2, true, true, "OK");
+                if (click || !moved.startsWith("OK")) {
+                    return moved + "END\n";
+                }
+                String typed = typeWhenThere(target[3]);
+                return (typed.startsWith("OK") ? moved : typed) + "END\n";
             }
         }
         return "ERROR unknown command\nEND\n";
@@ -748,11 +855,22 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         }
     }
 
-    /** Runs on a Forms event thread: clicks or types into the n-th component with the given window and label. */
+    /** Runs on a Forms event thread: clicks, or sends the cursor for typing to, the n-th component with the given window and label. */
     private void act() {
         try {
             boolean click = "CLICK".equals(args[0]);
             int wanted = Integer.parseInt(args[3].trim());
+            if (click && ("@tree".equals(args[1]) || "@cell".equals(args[1]))) {
+                pressItem("@tree".equals(args[1]) ? "TREE" : "CELL", args[2], wanted);
+                return;
+            }
+            if (click && "@painted".equals(args[1])) {
+                // only a toolbar button or list entry: a same-named push button on the form is left alone
+                if (!pressPainted(args[2])) {
+                    collected.append("NOTFOUND\n");
+                }
+                return;
+            }
             int[] seen = {0};
             for (Window window : Window.getWindows()) {
                 if (!window.isShowing()) {
@@ -785,14 +903,13 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     hit.dispatchEvent(new MouseEvent(hit, MouseEvent.MOUSE_CLICKED, when + 41, 0, cx, cy, 1, false,
                             MouseEvent.BUTTON1));
                 } else {
-                    hit.requestFocusInWindow();
-                    String text = args[4];
-                    for (int i = 0; i < text.length(); i++) {
-                        typeChar(hit, text.charAt(i));
-                    }
+                    hit.requestFocusInWindow(); // the text follows once the cursor has arrived: typeText()
                 }
                 collected.append("OK ").append(at[0]).append(' ').append(at[1]).append(' ')
                         .append(hit.getWidth()).append(' ').append(hit.getHeight()).append('\n');
+                return;
+            }
+            if (click && wanted == 0 && pressPainted(args[2])) {
                 return;
             }
             collected.append("NOTFOUND\n");
@@ -800,6 +917,482 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
         } finally {
             done.countDown();
+        }
+    }
+
+    // ---- painted controls: toolbar buttons and the entries of lists the snapshot does not list ----
+
+    /** A painted control: {@code owner} takes the mouse events; the rectangle is in the owner's coordinates. */
+    // A painted control is an Object[]: only this one class is packaged into the Forms client, so no nested types.
+    private static final int P_KIND = 0;
+    private static final int P_WINDOW = 1;
+    private static final int P_NAME = 2;
+    private static final int P_LIST = 3;
+    private static final int P_OWNER = 4;
+    private static final int P_AT = 5;
+    private static final int P_ENABLED = 6;
+    // tree entries and grid cells only
+    private static final int P_VALUE = 7;   // TREE: expanded, collapsed or empty; CELL: the value shown
+    private static final int P_NODE = 8;    // TREE: the entry's AccessibleContext; CELL: its row, from 1
+    private static final int P_SELECTED = 9;
+
+    // what a press on a tree entry or grid cell does, sent as the CLICK index
+    private static final int DO_SELECT = 0;
+    private static final int DO_OPEN = 1;
+    private static final int DO_EXPAND = 2;
+    private static final int DO_COLLAPSE = 3;
+    private static final int TREE_TOGGLE_WIDTH = 18; // the indent of one tree level
+
+    /** {@code TOOL} and {@code ENTRY} lines: window, name, list, x, y, width, height, enabled. */
+    private void tools() {
+        try {
+            List<Object[]> found = new ArrayList<Object[]>();
+            for (Window w : Window.getWindows()) {
+                if (w.isShowing()) {
+                    painted(w, "", found);
+                }
+            }
+            for (Object[] one : found) {
+                if (!isNamedControl(one)) {
+                    continue; // tree entries and grid cells are lines of the snapshot
+                }
+                int[] origin = originInWindow((Component) one[P_OWNER]);
+                java.awt.Rectangle at = (java.awt.Rectangle) one[P_AT];
+                collected.append(one[P_KIND]).append('\t').append(sanitize((String) one[P_WINDOW])).append('\t')
+                        .append(sanitize((String) one[P_NAME])).append('\t').append(sanitize((String) one[P_LIST]))
+                        .append('\t').append(origin[0] + at.x).append('\t').append(origin[1] + at.y).append('\t')
+                        .append(at.width).append('\t').append(at.height).append('\t')
+                        .append(one[P_ENABLED]).append('\n');
+            }
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    /**
+     * Presses the only painted control of this name: a toolbar button is clicked, a list entry double-clicked. False when
+     * none or more than one matches, as it never guesses. Writes the answer itself when true.
+     */
+    private boolean pressPainted(String wanted) {
+        List<Object[]> all = new ArrayList<Object[]>();
+        for (Window w : Window.getWindows()) {
+            if (w.isShowing()) {
+                painted(w, "", all);
+            }
+        }
+        String want = baseLabel(wanted);
+        Object[] hit = null;
+        for (Object[] one : all) {
+            String name = (String) one[P_NAME];
+            // a list entry may carry its number, as in "1. Quick Sales Orders"
+            if (isNamedControl(one) && !want.isEmpty() && (baseLabel(name).equalsIgnoreCase(want)
+                    || name.replaceFirst("^\\d+\\.\\s*", "").trim().equalsIgnoreCase(want))) {
+                if (hit != null) {
+                    return false;
+                }
+                hit = one;
+            }
+        }
+        if (hit == null) {
+            return false;
+        }
+        if (!(Boolean) hit[P_ENABLED]) {
+            collected.append("DISABLED\n");
+            return true;
+        }
+        Component owner = (Component) hit[P_OWNER];
+        java.awt.Rectangle at = (java.awt.Rectangle) hit[P_AT];
+        int x = at.x + at.width / 2;
+        int y = at.y + at.height / 2;
+        click(owner, x, y);
+        if ("ENTRY".equals(hit[P_KIND])) {
+            long when = System.currentTimeMillis();
+            owner.dispatchEvent(new MouseEvent(owner, MouseEvent.MOUSE_PRESSED, when, InputEvent.BUTTON1_MASK,
+                    x, y, 2, false, MouseEvent.BUTTON1));
+            owner.dispatchEvent(new MouseEvent(owner, MouseEvent.MOUSE_RELEASED, when + 40, 0, x, y, 2, false,
+                    MouseEvent.BUTTON1));
+            owner.dispatchEvent(new MouseEvent(owner, MouseEvent.MOUSE_CLICKED, when + 41, 0, x, y, 2, false,
+                    MouseEvent.BUTTON1));
+        }
+        int[] origin = originInWindow(owner);
+        collected.append("OK ").append(origin[0] + at.x).append(' ').append(origin[1] + at.y).append(' ')
+                .append(at.width).append(' ').append(at.height).append('\n');
+        return true;
+    }
+
+    private static void painted(Component c, String window, List<Object[]> out) {
+        if (!c.isShowing() || isCovered(c)) {
+            return;
+        }
+        String label = accessibleName(c);
+        String current = "WINDOW".equals(kindOf(c)) ? label : window;
+        if (isA(c, "oracle.ewt.toolBar.ToolBar")) {
+            toolbarItems(c, current, out);
+        } else if (c.getClass().getName().endsWith(".VTList") && !menuList(c, label, current)) {
+            listEntries(c, label, current, out);
+        } else if (isA(c, "oracle.ewt.dTree.DTree") && !isHiddenAt(c, c.getWidth() / 2, c.getHeight() / 2)) {
+            treeEntries(c, current, out);
+        } else if (isA(c, "oracle.ewt.grid.Grid") && !isHiddenAt(c, c.getWidth() / 2, c.getHeight() / 2)) {
+            gridCells(c, current, out);
+        }
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                painted(child, current, out);
+            }
+        }
+    }
+
+    /** The toolbar button or list entry at this position of the window, or null. Never disturbs a recording. */
+    private static Object[] paintedAt(Window window, int x, int y) {
+        if (window == null || !window.isShowing() || x < 0 || y < 0) {
+            return null;
+        }
+        try {
+            List<Object[]> all = new ArrayList<Object[]>();
+            painted(window, "", all);
+            for (Object[] one : all) {
+                if (!isNamedControl(one) && !(Boolean) one[P_ENABLED]) {
+                    continue; // a tree entry or cell scrolled out of sight cannot have been pressed
+                }
+                int[] origin = originInWindow((Component) one[P_OWNER]);
+                java.awt.Rectangle at = (java.awt.Rectangle) one[P_AT];
+                // the expand button of a branch is drawn just left of its entry
+                int button = "TREE".equals(one[P_KIND]) && !"".equals(one[P_VALUE]) ? TREE_TOGGLE_WIDTH : 0;
+                if (new java.awt.Rectangle(origin[0] + at.x - button, origin[1] + at.y, at.width + button, at.height)
+                        .contains(x, y)) {
+                    return one;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // the click is then recorded as before
+        }
+        return null;
+    }
+
+    /** A list entry without its place in the list, as in "1. Quick Sales Orders": the number changes. */
+    private static String unnumbered(String name) {
+        return name.replaceFirst("^\\d+\\.\\s*", "").trim();
+    }
+
+    private static boolean isA(Component c, String type) {
+        for (Class<?> t = c.getClass(); t != null; t = t.getSuperclass()) {
+            if (type.equals(t.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The Navigator menu, whose entries the snapshot already lists as rows. */
+    private static boolean menuList(Component c, String label, String window) {
+        return "Function List".equals(label) || label.isEmpty() && window.startsWith("Navigator");
+    }
+
+    // ---- trees and grids: their entries and cells are painted, but each has an accessible name ----
+
+    private static boolean isNamedControl(Object[] one) {
+        return "TOOL".equals(one[P_KIND]) || "ENTRY".equals(one[P_KIND]);
+    }
+
+    /** The part of a component that its parents let through, in its own coordinates. */
+    private static java.awt.Rectangle shownArea(Component c) {
+        java.awt.Rectangle area = new java.awt.Rectangle(0, 0, c.getWidth(), c.getHeight());
+        int dx = 0;
+        int dy = 0;
+        for (Component p = c; p.getParent() != null && !(p instanceof Window); p = p.getParent()) {
+            dx += p.getX();
+            dy += p.getY();
+            area = area.intersection(new java.awt.Rectangle(-dx, -dy, p.getParent().getWidth(), p.getParent().getHeight()));
+        }
+        return area;
+    }
+
+    private static void treeEntries(Component tree, String window, List<Object[]> out) {
+        try {
+            treeLevel(tree, window, tree.getAccessibleContext(), "", shownArea(tree), tree.getLocationOnScreen(), out, 0,
+                    new int[] {MAX_CELLS});
+        } catch (RuntimeException ignored) {
+            // tree entries are best effort
+        }
+    }
+
+    /** Entries are named "Level 2 Business World"; only the branches that are open are looked into. */
+    private static void treeLevel(Component tree, String window, AccessibleContext parent, String path,
+                                  java.awt.Rectangle shown, java.awt.Point origin, List<Object[]> out, int depth,
+                                  int[] left) {
+        for (int i = 0; parent != null && depth < 30 && i < parent.getAccessibleChildrenCount() && left[0] > 0; i++) {
+            Accessible child = parent.getAccessibleChild(i);
+            AccessibleContext cc = child == null || child instanceof Component ? null : child.getAccessibleContext();
+            if (cc == null) {
+                continue;
+            }
+            String name = cc.getAccessibleName() == null ? ""
+                    : cc.getAccessibleName().replaceFirst("^Level \\d+ ", "").trim();
+            javax.accessibility.AccessibleStateSet states = cc.getAccessibleStateSet();
+            boolean expandable = states != null && states.contains(javax.accessibility.AccessibleState.EXPANDABLE);
+            boolean expanded = states != null && states.contains(javax.accessibility.AccessibleState.EXPANDED);
+            String at = path;
+            if (!name.isEmpty()) {
+                at = path.isEmpty() ? name : path + " > " + name;
+                left[0]--;
+                javax.accessibility.AccessibleComponent box = cc.getAccessibleComponent();
+                java.awt.Rectangle r = new java.awt.Rectangle();
+                java.awt.Point p = box == null ? null : box.getLocationOnScreen();
+                if (p != null && box.getSize() != null) {
+                    r = new java.awt.Rectangle(p.x - origin.x, p.y - origin.y, box.getSize().width, box.getSize().height);
+                }
+                out.add(new Object[] {"TREE", window, at, "", tree, r, r.width > 0 && shown.contains(r.x + 1, r.y + r.height / 2),
+                        expandable ? (expanded ? "expanded" : "collapsed") : "", cc,
+                        states != null && states.contains(javax.accessibility.AccessibleState.SELECTED)});
+            }
+            if (name.isEmpty() || !expandable || expanded) {
+                treeLevel(tree, window, cc, at, shown, origin, out, depth + 1, left);
+            }
+        }
+    }
+
+    /** Cells are named "Contract Number Row 3 Cell value 21962" by the grid itself. */
+    private static void gridCells(Component grid, String window, List<Object[]> out) {
+        try {
+            java.util.regex.Pattern cell = java.util.regex.Pattern.compile("(?s)(.*?) Row (\\d+) Cell value(?: (.*))?");
+            java.awt.Rectangle shown = shownArea(grid);
+            AccessibleContext ac = grid.getAccessibleContext();
+            for (int i = 0; ac != null && i < Math.min(ac.getAccessibleChildrenCount(), MAX_CELLS); i++) {
+                Accessible child = ac.getAccessibleChild(i);
+                AccessibleContext cc = child == null ? null : child.getAccessibleContext();
+                String name = cc == null ? null : cc.getAccessibleName();
+                java.util.regex.Matcher m = name == null ? null : cell.matcher(name);
+                if (m == null || !m.matches()) {
+                    continue;
+                }
+                javax.accessibility.AccessibleComponent box = cc.getAccessibleComponent();
+                java.awt.Rectangle r = box == null || box.getBounds() == null ? new java.awt.Rectangle() : box.getBounds();
+                java.awt.Rectangle seen = r.intersection(shown);
+                boolean visible = seen.width > 0 && seen.height > 0;
+                javax.accessibility.AccessibleStateSet states = cc.getAccessibleStateSet();
+                out.add(new Object[] {"CELL", window, m.group(1).trim(), "", grid, visible ? seen : r, visible,
+                        m.group(3) == null ? "" : m.group(3).trim(), Integer.valueOf(m.group(2)),
+                        states != null && states.contains(javax.accessibility.AccessibleState.SELECTED)});
+            }
+        } catch (RuntimeException ignored) {
+            // cells are best effort
+        }
+    }
+
+    /**
+     * The tree entries or grid cells a name stands for. A tree entry: its whole path, or the end of it. A cell:
+     * {@code Column = value}, or {@code Column # row}.
+     */
+    private static List<Object[]> items(String kind, String wanted) {
+        List<Object[]> all = new ArrayList<Object[]>();
+        for (Window w : Window.getWindows()) {
+            if (w.isShowing()) {
+                painted(w, "", all);
+            }
+        }
+        String want = wanted.trim();
+        int equals = want.indexOf(" = ");
+        int hash = want.lastIndexOf(" # ");
+        List<Object[]> whole = new ArrayList<Object[]>();
+        List<Object[]> end = new ArrayList<Object[]>();
+        for (Object[] one : all) {
+            if (!kind.equals(one[P_KIND])) {
+                continue;
+            }
+            String name = (String) one[P_NAME];
+            if ("TREE".equals(kind)) {
+                if (name.equalsIgnoreCase(want)) {
+                    whole.add(one);
+                } else if (name.toLowerCase(java.util.Locale.ROOT).endsWith(" > " + want.toLowerCase(java.util.Locale.ROOT))) {
+                    end.add(one);
+                }
+            } else if (equals > 0) {
+                if (name.equalsIgnoreCase(want.substring(0, equals).trim())
+                        && ((String) one[P_VALUE]).equalsIgnoreCase(want.substring(equals + 3).trim())) {
+                    whole.add(one);
+                }
+            } else if (hash > 0 && name.equalsIgnoreCase(want.substring(0, hash).trim())
+                    && String.valueOf(one[P_NODE]).equals(want.substring(hash + 3).trim())) {
+                whole.add(one);
+            }
+        }
+        return whole.isEmpty() ? end : whole;
+    }
+
+    /** A cell of the same grid and row that is in sight, or the given one when there is none. */
+    private static Object[] seenInRow(Object[] cell) {
+        List<Object[]> all = new ArrayList<Object[]>();
+        gridCells((Component) cell[P_OWNER], (String) cell[P_WINDOW], all);
+        for (Object[] one : all) {
+            if ((Boolean) one[P_ENABLED] && one[P_NODE].equals(cell[P_NODE])) {
+                return one;
+            }
+        }
+        return cell;
+    }
+
+    /** Selects, opens, expands or collapses the one tree entry or grid cell of this name. Writes the answer itself. */
+    private void pressItem(String kind, String wanted, int how) {
+        List<Object[]> hits = items(kind, wanted);
+        if (hits.size() != 1) {
+            collected.append(hits.isEmpty() ? "NOTFOUND\n" : "ERROR " + hits.size() + " entries match\n");
+            return;
+        }
+        Object[] hit = hits.get(0);
+        Component owner = (Component) hit[P_OWNER];
+        if (!owner.isEnabled()) {
+            collected.append("DISABLED\n");
+            return;
+        }
+        javax.accessibility.AccessibleAction action = "TREE".equals(kind)
+                ? ((AccessibleContext) hit[P_NODE]).getAccessibleAction() : null;
+        if (how == DO_EXPAND || how == DO_COLLAPSE) {
+            if (action == null || "".equals(hit[P_VALUE])) {
+                collected.append("ERROR this entry has nothing to expand\n");
+                return;
+            }
+            // the second action of a tree entry opens or closes its branch
+            if ((how == DO_EXPAND) == "collapsed".equals(hit[P_VALUE]) && !action.doAccessibleAction(1)) {
+                collected.append("ERROR the branch did not change\n");
+                return;
+            }
+        } else {
+            if (!(Boolean) hit[P_ENABLED] && "CELL".equals(kind)) {
+                try {
+                    owner.getClass().getMethod("scrollRowIntoView", int.class)
+                            .invoke(owner, ((Integer) hit[P_NODE]).intValue() - 1);
+                } catch (ReflectiveOperationException e) {
+                    collected.append("ERROR the grid could not be scrolled\n");
+                    return;
+                }
+                List<Object[]> again = items(kind, wanted);
+                hit = again.size() == 1 ? again.get(0) : hit;
+                if (!(Boolean) hit[P_ENABLED]) {
+                    // its column is out of sight to the side: the row is pressed through a cell that can be seen
+                    hit = seenInRow(hit);
+                }
+            }
+            java.awt.Rectangle at = (java.awt.Rectangle) hit[P_AT];
+            if (!(Boolean) hit[P_ENABLED]) {
+                // the first action of a tree entry activates it, wherever it is scrolled to
+                if (how != DO_OPEN || action == null || !action.doAccessibleAction(0)) {
+                    collected.append("ERROR it is scrolled out of sight\n");
+                    return;
+                }
+            } else {
+                // on a tree entry: past its icon, on the name
+                int x = at.x + ("TREE".equals(kind) ? Math.min(at.width - 2, TREE_TOGGLE_WIDTH + 12) : at.width / 2);
+                int y = at.y + at.height / 2;
+                click(owner, x, y);
+                if (how == DO_OPEN) {
+                    doubleClick(owner, x, y);
+                }
+            }
+        }
+        int[] origin = originInWindow(owner);
+        java.awt.Rectangle at = (java.awt.Rectangle) hit[P_AT];
+        collected.append("OK ").append(origin[0] + at.x).append(' ').append(origin[1] + at.y).append(' ')
+                .append(at.width).append(' ').append(at.height).append('\n');
+    }
+
+    /** The second press of a double click. */
+    private static void doubleClick(Component owner, int x, int y) {
+        long when = System.currentTimeMillis();
+        owner.dispatchEvent(new MouseEvent(owner, MouseEvent.MOUSE_PRESSED, when, InputEvent.BUTTON1_MASK, x, y, 2,
+                false, MouseEvent.BUTTON1));
+        owner.dispatchEvent(new MouseEvent(owner, MouseEvent.MOUSE_RELEASED, when + 40, 0, x, y, 2, false,
+                MouseEvent.BUTTON1));
+        owner.dispatchEvent(new MouseEvent(owner, MouseEvent.MOUSE_CLICKED, when + 41, 0, x, y, 2, false,
+                MouseEvent.BUTTON1));
+    }
+
+    /** {@code TREE} and {@code CELL} lines of the snapshot, in the same columns as the other lines. */
+    private static void emitItems(Component c, String window, StringBuilder out) {
+        boolean tree = isA(c, "oracle.ewt.dTree.DTree");
+        if (!tree && !isA(c, "oracle.ewt.grid.Grid") || isHiddenAt(c, c.getWidth() / 2, c.getHeight() / 2)) {
+            return;
+        }
+        List<Object[]> found = new ArrayList<Object[]>();
+        if (tree) {
+            treeEntries(c, window, found);
+        } else {
+            gridCells(c, window, found);
+        }
+        int[] origin = originInWindow(c);
+        for (Object[] one : found) {
+            java.awt.Rectangle at = (java.awt.Rectangle) one[P_AT];
+            out.append(one[P_KIND]).append('\t').append(sanitize(window)).append('\t')
+                    .append(sanitize((String) one[P_NAME])).append('\t').append(sanitize((String) one[P_VALUE])).append('\t')
+                    .append(origin[0] + at.x).append('\t').append(origin[1] + at.y).append('\t')
+                    .append(at.width).append('\t').append(at.height).append('\t').append(one[P_ENABLED]).append('\t')
+                    .append(false).append('\t').append(c.getClass().getName()).append('\t') // the cursor column
+                    .append(tree ? "tree entry" : "row " + one[P_NODE])
+                    .append((Boolean) one[P_SELECTED] ? " selected" : "").append('\n');
+        }
+    }
+
+    /**
+     * What a recording calls the tree entry or cell that was pressed: a tree entry by its path, a cell by its column and
+     * value, or by its row when the value is empty or not the only one.
+     */
+    private static String recordedName(Object[] hit) {
+        if ("TREE".equals(hit[P_KIND])) {
+            return (String) hit[P_NAME];
+        }
+        String byValue = hit[P_NAME] + " = " + hit[P_VALUE];
+        return !"".equals(hit[P_VALUE]) && items("CELL", byValue).size() == 1 ? byValue : hit[P_NAME] + " # " + hit[P_NODE];
+    }
+
+    /** A toolbar button is named by its label, else by its help text: its icon is all it shows. */
+    private static void toolbarItems(Component bar, String window, List<Object[]> out) {
+        try {
+            int count = (Integer) bar.getClass().getMethod("getItemCount").invoke(bar);
+            Method item = bar.getClass().getMethod("getItem", int.class);
+            Method outer = bar.getClass().getMethod("convertCanvasToOuter", int.class, int.class);
+            for (int i = 0; i < Math.min(count, MAX_ROWS); i++) {
+                Object one = item.invoke(bar, i);
+                if (one == null || Boolean.FALSE.toString().equals(property(one, "isVisible"))) {
+                    continue;
+                }
+                String name = property(one, "getLabel").trim();
+                if (name.isEmpty()) {
+                    name = property(one, "getHelpText").trim();
+                }
+                if (name.isEmpty()) {
+                    continue; // a separator, or nothing to call it by
+                }
+                java.awt.Point at = (java.awt.Point) one.getClass().getMethod("getLocation").invoke(one);
+                java.awt.Dimension size = (java.awt.Dimension) one.getClass().getMethod("getSize").invoke(one);
+                out.add(new Object[] {"TOOL", window, name, "", bar,
+                        new java.awt.Rectangle((java.awt.Point) outer.invoke(bar, at.x, at.y), size),
+                        !"false".equals(property(one, "isEnabled"))});
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // this toolbar does not say
+        }
+    }
+
+    private static void listEntries(Component list, String label, String window, List<Object[]> out) {
+        try {
+            Component content = menuContent(list);
+            if (content == null) {
+                return;
+            }
+            AccessibleContext ac = list.getAccessibleContext();
+            for (int i = 0; i < Math.min(ac.getAccessibleChildrenCount(), MAX_ROWS); i++) {
+                Accessible child = ac.getAccessibleChild(i);
+                AccessibleContext cc = child == null ? null : child.getAccessibleContext();
+                javax.accessibility.AccessibleComponent box = cc == null ? null : cc.getAccessibleComponent();
+                String name = cc == null ? null : cc.getAccessibleName();
+                if (box == null || name == null || name.trim().isEmpty()) {
+                    continue;
+                }
+                out.add(new Object[] {"ENTRY", window, name.trim(), label, content, box.getBounds(), Boolean.TRUE});
+            }
+        } catch (RuntimeException ignored) {
+            // list entries are best effort
         }
     }
 
@@ -864,7 +1457,10 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                 Accessible child = ac.getAccessibleChild(i);
                 AccessibleContext cc = child == null ? null : child.getAccessibleContext();
                 String name = cc == null || cc.getAccessibleName() == null ? "" : cc.getAccessibleName().trim();
-                if (name.isEmpty()) {
+                javax.accessibility.AccessibleComponent drawn = cc == null ? null : cc.getAccessibleComponent();
+                java.awt.Rectangle tabAt = drawn == null ? null : drawn.getBounds();
+                if (name.isEmpty()
+                        || tabAt != null && isHiddenAt(c, tabAt.x + tabAt.width / 2, tabAt.y + tabAt.height / 2)) {
                     continue;
                 }
                 if (wanted == null) {
@@ -931,10 +1527,10 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
 
     /**
      * Label without the text Forms adds to a field that has the cursor: "List of Values" (grid cells), and in a flexfield
-     * dialog "REQUIRED List Values: &lt;segment value description&gt;". Lets a step name just "Account" or "Account Alias".
+     * dialog "REQUIRED List Values: &lt;segment value description&gt;" (read-only: "REQUIRED: ..."). Lets a step name just "Account" or "Account Alias".
      */
     private static final java.util.regex.Pattern LOV_SUFFIX =
-            java.util.regex.Pattern.compile("(\\s+REQUIRED)?\\s*(?i:List (of )?Values)(:.*)?$");
+            java.util.regex.Pattern.compile("((\\s+REQUIRED)?\\s*(?i:List (of )?Values)(:.*)?|\\s+REQUIRED:.*)$");
 
     /** A button's mnemonic hint, such as "OK ALT O" or "Find alt i". */
     private static final java.util.regex.Pattern ALT_HINT = java.util.regex.Pattern.compile("(?i)\\s+ALT\\s+\\S$");
@@ -1004,9 +1600,10 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         String label = accessibleName(c);
         String kind = kindOf(c);
         String currentWindow = "WINDOW".equals(kind) ? label : window;
-        if (kind != null && !"WINDOW".equals(kind) && !"LABEL".equals(kind)
+        if (kind != null && !"WINDOW".equals(kind) && !"LABEL".equals(kind) && !isHidden(c, kind)
                 && (wantWindow == null || currentWindow.trim().equalsIgnoreCase(wantWindow.trim()))
-                && labelMatches(kind, label, wantLabel, partial)) {
+                && (labelMatches(kind, label, wantLabel, partial)
+                || labelMatches(kind, fullName(c), wantLabel, partial))) {
             if (seen[0] == wantIndex) {
                 return c;
             }
@@ -1167,6 +1764,24 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             if ("CHAR".equals(type) && (looksSecret(label) || isPasswordField(c))) {
                 value = "*";
             }
+            boolean painted = false;
+            if ("CLICK".equals(type) && event instanceof MouseEvent) {
+                // a toolbar button or list entry is painted, not a component: name what is under the pointer
+                Object[] under = paintedAt(rootWindowOf(c), at[0], at[1]);
+                if (under != null) {
+                    painted = true;
+                    kind = (String) under[P_KIND];
+                    label = "ENTRY".equals(kind) ? unnumbered((String) under[P_NAME])
+                            : isNamedControl(under) ? (String) under[P_NAME] : recordedName(under);
+                    realWindow = (String) under[P_WINDOW];
+                    // a press left of a branch is on its expand button: what it is about to do is recorded
+                    if ("TREE".equals(kind) && !"right".equals(value) && !"".equals(under[P_VALUE])
+                            && at[0] - originInWindow((Component) under[P_OWNER])[0]
+                                    - ((java.awt.Rectangle) under[P_AT]).x < 0) {
+                        value = "collapsed".equals(under[P_VALUE]) ? "expand" : "collapse";
+                    }
+                }
+            }
             // a click through the glass pane belongs to the window of the control under it, not of the glass pane
             String window = realWindow.isEmpty() ? windowTitleOf(c) : realWindow;
             long now = System.currentTimeMillis();
@@ -1174,7 +1789,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     + (kind == null ? "" : kind) + "\t"
                     + sanitize(label) + "\t" + sanitize(value) + "\t" + c.getClass().getName()
                     + "\t" + at[0] + "\t" + at[1] + "\t" + origin
-                    + "\t" + ("CLICK".equals(type) || "CHAR".equals(type) ? gridInfo(target[0], label, kind) : "");
+                    + "\t" + (!painted && ("CLICK".equals(type) || "CHAR".equals(type)) ? gridInfo(target[0], label, kind) : "");
             synchronized (RECORDED) {
                 if ("KEY".equals(type) || paste) {
                     // the listener and the dispatcher can both see one key press: keep the first
@@ -1290,7 +1905,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         if (c == null || !c.isShowing() || isCovered(c)) {
             return;
         }
-        if (kind.equals(kindOf(c)) && label.equals(accessibleName(c)) && Math.abs(c.getLocationOnScreen().x - x) <= 4) {
+        if (kind.equals(kindOf(c)) && !isHidden(c, kind) && label.equals(accessibleName(c)) && Math.abs(c.getLocationOnScreen().x - x) <= 4) {
             out.add(c);
         }
         if (c instanceof Container) {
@@ -1681,6 +2296,45 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         return false;
     }
 
+    /**
+     * True when a canvas or tab panel drawn above the component covers this point of it. Forms stacks whole tab panels
+     * on one another, so the pages underneath stay "showing"; only the order says which is on top (child 0).
+     *
+     * <p>A point scrolled out of a canvas is first brought to that canvas's middle: a cover over the canvas then counts
+     * for it too, although it does not reach as far as the point. Scrolled out of an uncovered canvas, it is not hidden.
+     * Not its edge: a scrollbar lies over the edge of the canvas it scrolls.
+     */
+    private static boolean isHiddenAt(Component c, int x, int y) {
+        for (Component a = c; a.getParent() != null && !(a instanceof Window); a = a.getParent()) {
+            x += a.getX(); // now in the coordinates of the parent of a
+            y += a.getY();
+            Component parent = a.getParent();
+            if (parent.getWidth() > 0 && (x < 0 || x >= parent.getWidth())) {
+                x = parent.getWidth() / 2;
+            }
+            if (parent.getHeight() > 0 && (y < 0 || y >= parent.getHeight())) {
+                y = parent.getHeight() / 2;
+            }
+            for (Component above : a.getParent().getComponents()) {
+                if (above == a) {
+                    break;
+                }
+                String type = above.getClass().getName();
+                if (above.isVisible() && (type.endsWith("FScrollBox") || type.endsWith("FormsTabPanel"))
+                        && above.getBounds().contains(x, y)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** A control whose middle is covered. A tab panel is left out: other panels lie over its pages, not its tabs. */
+    private static boolean isHidden(Component c, String kind) {
+        return kind != null && !"WINDOW".equals(kind) && !"TAB".equals(kind)
+                && isHiddenAt(c, c.getWidth() / 2, c.getHeight() / 2);
+    }
+
     private static boolean isCanvas(Component c) {
         return c.getClass().getName().endsWith(".FScrollBox");
     }
@@ -1702,7 +2356,10 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             kind = "UNKNOWN";
         }
         String currentWindow = "WINDOW".equals(kind) ? label : window;
-        if (kind != null && (!"BUTTON".equals(kind) || !label.isEmpty())) {
+        if (kind != null && (!"BUTTON".equals(kind) || !label.isEmpty()) && !isHidden(c, kind)) {
+            if ("FIELD".equals(kind) && "false".equals(property(c, "isEditable"))) {
+                role = role + " read-only";
+            }
             int[] origin = originInWindow(c);
             out.append(kind).append('\t')
                     .append(sanitize(currentWindow)).append('\t')
@@ -1715,6 +2372,8 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
                     .append(type).append('\t')
                     .append(sanitize(role)).append('\n');
         }
+        emitStatus(c, currentWindow, out);
+        emitItems(c, currentWindow, out);
         if (type.endsWith(".ListView")) {
             emitRows(c, currentWindow, type, out);
         } else if (type.endsWith(".LWMenuBar")) {
@@ -1728,6 +2387,228 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
             for (Component child : ((Container) c).getComponents()) {
                 walk(child, currentWindow, focus, out);
             }
+        }
+    }
+
+    // ---- INSPECT: everything on screen, for any form; reads only ----
+
+    /** Runs on a Forms event thread. */
+    private void inspect() {
+        try {
+            Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+            int[] left = {MAX_INSPECT_LINES};
+            for (Window w : Window.getWindows()) {
+                if (w.isShowing()) {
+                    inspectNode(w, 0, new java.awt.Rectangle(0, 0, w.getWidth(), w.getHeight()), focus, left);
+                }
+            }
+            if (left[0] <= 0) {
+                collected.append("ERROR the list was cut short\n");
+            }
+        } catch (RuntimeException e) {
+            collected.append("ERROR ").append(sanitize(String.valueOf(e))).append('\n');
+        } finally {
+            done.countDown();
+        }
+    }
+
+    /** {@code view} is the part of the window the parents let through: what lies outside it is scrolled away. */
+    private void inspectNode(Component c, int depth, java.awt.Rectangle view, Component focus, int[] left) {
+        if (left[0] <= 0 || !c.isShowing() || isCovered(c)) {
+            return;
+        }
+        int[] at = originInWindow(c);
+        java.awt.Rectangle bounds = new java.awt.Rectangle(at[0], at[1], c.getWidth(), c.getHeight());
+        java.awt.Rectangle seen = visiblePart(bounds, view);
+        AccessibleContext ac = null;
+        try {
+            ac = c.getAccessibleContext();
+        } catch (RuntimeException ignored) {
+            // reported without accessible facts
+        }
+        String name = accessibleName(c);
+        boolean secret = isPasswordField(c) || looksSecret(name);
+        inspectLine("NODE", depth, c.getClass().getName(), roleOf(c), name, secret ? "*" : shownText(c),
+                property(c, "getToolTipText"), bounds, seen, String.valueOf(c.isEnabled()), property(c, "isEditable"),
+                c == focus, colour(c.getBackground()), colour(c.getForeground()), statesOf(ac), actionsOf(ac), left);
+        inspectItems(c, depth + 1, bounds, seen, left);
+        inspectParts(ac, depth + 1, c.getClass().getName(), at, seen, secret, left, 0);
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                inspectNode(child, depth + 1, seen, focus, left);
+            }
+        }
+    }
+
+    /** Accessible children that are not components: the component paints them itself. */
+    private void inspectParts(AccessibleContext parent, int depth, String owner, int[] origin, java.awt.Rectangle view,
+                              boolean secret, int[] left, int level) {
+        if (parent == null || level > 3) {
+            return;
+        }
+        try {
+            int count = Math.min(parent.getAccessibleChildrenCount(), MAX_ROWS);
+            for (int i = 0; i < count && left[0] > 0; i++) {
+                Accessible child = parent.getAccessibleChild(i);
+                if (child == null || child instanceof Component) {
+                    continue; // components are walked as nodes
+                }
+                AccessibleContext cc = child.getAccessibleContext();
+                if (cc == null) {
+                    continue;
+                }
+                javax.accessibility.AccessibleComponent box = cc.getAccessibleComponent();
+                java.awt.Rectangle r = box == null ? null : box.getBounds();
+                java.awt.Rectangle bounds = r == null ? new java.awt.Rectangle()
+                        : new java.awt.Rectangle(origin[0] + r.x, origin[1] + r.y, r.width, r.height);
+                String role = cc.getAccessibleRole() == null ? "" : cc.getAccessibleRole().toString();
+                String name = cc.getAccessibleName() == null ? "" : cc.getAccessibleName();
+                javax.accessibility.AccessibleStateSet states = cc.getAccessibleStateSet();
+                inspectLine("PART", depth, owner, role, secret ? "*" : name, "",
+                        secret || cc.getAccessibleDescription() == null ? "" : cc.getAccessibleDescription(), bounds,
+                        visiblePart(bounds, view),
+                        String.valueOf(states == null || states.contains(javax.accessibility.AccessibleState.ENABLED)),
+                        "", false, "", "", statesOf(cc), actionsOf(cc), left);
+                inspectParts(cc, depth + 1, owner, origin, view, secret, left, level + 1);
+            }
+        } catch (RuntimeException ignored) {
+            // parts are best effort
+        }
+    }
+
+    /** Components that keep their own list of painted items (status bar, toolbar) but do not offer them as accessible. */
+    private void inspectItems(Component c, int depth, java.awt.Rectangle bounds, java.awt.Rectangle view, int[] left) {
+        try {
+            AccessibleContext ac = c.getAccessibleContext();
+            if (ac != null && ac.getAccessibleChildrenCount() > 0) {
+                return;
+            }
+            int count = (Integer) c.getClass().getMethod("getItemCount").invoke(c);
+            Method item = c.getClass().getMethod("getItem", int.class);
+            for (int i = 0; i < Math.min(count, MAX_ROWS) && left[0] > 0; i++) {
+                Object one = item.invoke(c, i);
+                if (one == null || one instanceof Component) {
+                    continue;
+                }
+                String text = one instanceof String ? (String) one : property(one, "getText");
+                inspectLine("PART", depth, one.getClass().getName(), "item", "", text, property(one, "getToolTipText"),
+                        bounds, view, property(one, "isEnabled"), "", false, "", "", "", 0, left);
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // no such list
+        }
+    }
+
+    private void inspectLine(String kind, int depth, String type, String role, String name, String text, String tip,
+                             java.awt.Rectangle b, java.awt.Rectangle v, String enabled, String editable,
+                             boolean focused, String background, String foreground, String states, int actions,
+                             int[] left) {
+        left[0]--;
+        collected.append(kind).append('\t').append(depth).append('\t').append(type).append('\t')
+                .append(sanitize(role)).append('\t').append(sanitize(name)).append('\t').append(sanitize(text))
+                .append('\t').append(sanitize(tip)).append('\t')
+                .append(b.x).append('\t').append(b.y).append('\t').append(b.width).append('\t').append(b.height).append('\t')
+                .append(v.x).append('\t').append(v.y).append('\t').append(v.width).append('\t').append(v.height).append('\t')
+                .append(enabled).append('\t').append(editable).append('\t').append(focused).append('\t')
+                .append(background).append('\t').append(foreground).append('\t').append(sanitize(states)).append('\t')
+                .append(actions).append('\n');
+    }
+
+    private static java.awt.Rectangle visiblePart(java.awt.Rectangle bounds, java.awt.Rectangle view) {
+        java.awt.Rectangle r = bounds.intersection(view);
+        return r.width <= 0 || r.height <= 0 ? new java.awt.Rectangle() : r;
+    }
+
+    /** What the component shows: its value if it is a box or list, else its text, label or title. */
+    private static String shownText(Component c) {
+        String kind = kindOf(c);
+        if ("CHECK".equals(kind) || "LIST".equals(kind)) {
+            return textOf(c, kind);
+        }
+        for (String getter : new String[] {"getText", "getLabel", "getTitle"}) {
+            String v = property(c, getter);
+            if (!v.isEmpty()) {
+                return v.length() > 500 ? v.substring(0, 500) : v;
+            }
+        }
+        return "";
+    }
+
+    /** The value of a no-argument getter, or empty when the object has none. */
+    private static String property(Object o, String getter) {
+        try {
+            Object v = o.getClass().getMethod(getter).invoke(o);
+            return v instanceof String || v instanceof Boolean || v instanceof Number ? v.toString() : "";
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static String colour(java.awt.Color c) {
+        return c == null ? "" : String.format("#%06X", c.getRGB() & 0xFFFFFF);
+    }
+
+    private static String statesOf(AccessibleContext ac) {
+        try {
+            javax.accessibility.AccessibleStateSet set = ac == null ? null : ac.getAccessibleStateSet();
+            if (set == null) {
+                return "";
+            }
+            StringBuilder out = new StringBuilder();
+            for (javax.accessibility.AccessibleState state : set.toArray()) {
+                out.append(out.length() == 0 ? "" : ",").append(state.toDisplayString(java.util.Locale.ROOT));
+            }
+            return out.toString();
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static int actionsOf(AccessibleContext ac) {
+        try {
+            javax.accessibility.AccessibleAction a = ac == null ? null : ac.getAccessibleAction();
+            return a == null ? 0 : a.getAccessibleActionCount();
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * The status bar's message and lamps: one {@code STATUS} line per text item. The items are painted by the bar and
+     * are not components, so the walk cannot reach them by itself.
+     */
+    private static void emitStatus(Component c, String window, StringBuilder out) {
+        boolean bar = false;
+        for (Class<?> t = c.getClass(); t != null && !bar; t = t.getSuperclass()) {
+            bar = "oracle.ewt.statusBar.StatusBar".equals(t.getName());
+        }
+        if (!bar) {
+            return;
+        }
+        try {
+            int count = (Integer) c.getClass().getMethod("getItemCount").invoke(c);
+            java.lang.reflect.Method item = c.getClass().getMethod("getItem", int.class);
+            int[] origin = originInWindow(c);
+            for (int i = 0; i < count; i++) {
+                Object one = item.invoke(c, i);
+                if (one == null || !Boolean.TRUE.equals(one.getClass().getMethod("isVisible").invoke(one))) {
+                    continue;
+                }
+                String text;
+                try {
+                    text = (String) one.getClass().getMethod("getText").invoke(one);
+                } catch (NoSuchMethodException noText) {
+                    continue; // a picture or a component, not text
+                }
+                if (text != null && !text.trim().isEmpty()) {
+                    out.append("STATUS\t").append(sanitize(window)).append("\t\t").append(sanitize(text)).append('\t')
+                            .append(origin[0]).append('\t').append(origin[1]).append('\t')
+                            .append(c.getWidth()).append('\t').append(c.getHeight()).append("\ttrue\tfalse\t")
+                            .append(one.getClass().getName()).append('\n');
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // the status bar is best effort
         }
     }
 
@@ -1912,7 +2793,7 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
     /** Kind of a component; an untyped top-level AWT window with a title (a DFF / KFF pop-up) counts as a window too. */
     private static String kindOf(Component c) {
         String k = kindOf(c.getClass().getName());
-        if (k == null && isOuterFrame(c)) {
+        if (k == null && (isOuterFrame(c) || isTitledEwtWindow(c))) {
             return "WINDOW";
         }
         return k;
@@ -1924,6 +2805,19 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
     private static boolean isOuterFrame(Component c) {
         return c instanceof Window && !isMenuClass(c) && kindOf(c.getClass().getName()) == null
                 && (c instanceof java.awt.Frame || c instanceof java.awt.Dialog);
+    }
+
+    /**
+     * A window drawn inside Forms that the class name does not give away, such as a flexfield pop-up or another of the
+     * common dialogs. Only one with a title: menus and drop-downs are windows of this family without one.
+     */
+    private static boolean isTitledEwtWindow(Component c) {
+        if (isMenuClass(c) || !isA(c, "oracle.ewt.lwAWT.lwWindow.LWWindow")) {
+            return false;
+        }
+        AccessibleContext ac = c.getAccessibleContext();
+        String title = ac == null ? null : ac.getAccessibleName();
+        return title != null && !title.trim().isEmpty();
     }
 
     private static boolean isMenuClass(Component c) {
@@ -1960,7 +2854,45 @@ public final class FormsAgent implements Runnable, AWTEventListener, java.awt.Ke
         return null;
     }
 
+    /**
+     * The name a person would use. A list of values names its search box with the whole instruction above it plus the
+     * label beside it ("Enter a partial value ... Find"); that box is called by the label alone.
+     */
     private static String accessibleName(Component c) {
+        String full = fullName(c);
+        Container row = c.getParent();
+        if (row == null || row.getParent() == null || !c.getClass().getName().endsWith(".LWTextField")) {
+            return full;
+        }
+        for (Component beside : row.getComponents()) {
+            String label = beside == c ? "" : fullName(beside);
+            if (!label.isEmpty() && full.length() > label.length() && full.endsWith(label)
+                    && saidNearby(row.getParent(), squeeze(full.substring(0, full.length() - label.length())))) {
+                return label;
+            }
+        }
+        return full;
+    }
+
+    private static boolean saidNearby(Component c, String text) {
+        if (!text.isEmpty() && text.equals(squeeze(fullName(c)))) {
+            return true;
+        }
+        if (c instanceof Container) {
+            for (Component child : ((Container) c).getComponents()) {
+                if (saidNearby(child, text)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String squeeze(String text) {
+        return text.replaceAll("\\s+", "");
+    }
+
+    private static String fullName(Component c) {
         if (isOuterFrame(c)) {
             return OUTER_FRAME;
         }

@@ -178,9 +178,10 @@ final class Demo {
             switch (a.type()) {
                 case ENTER -> out.add(a.secret() ? "Enter a password" : "Enter \"" + value + "\" in " + name);
                 case CHOOSE -> out.add("Choose \"" + value + "\" in " + name);
-                case SELECT, UNMATCHED -> {
+                case SELECT, UNMATCHED, TOOL, ENTRY -> {
                     if (!name.isEmpty()) out.add("Click " + name);
                 }
+                case TREE, CELL -> out.add(Character.toUpperCase(a.value().charAt(0)) + itemClick(a).substring(1));
                 case PRESS -> out.add("Press " + value);
                 case LOGIC -> {
                     if (value.startsWith(SWITCHED)) out.add("Switch responsibility to " + value.substring(SWITCHED.length()));
@@ -338,6 +339,11 @@ final class Demo {
 
     static String window(String title) {
         return title.replaceFirst("\\s+-\\s+.*$", "").replaceFirst("\\s*\\([^()]*\\)\\s*$", "").trim();
+    }
+
+    /** A tree entry or grid cell as a click target: "expand tree entry Service", "select grid cell Number = 12". */
+    static String itemClick(Action a) {
+        return a.value() + (a.type() == Action.Type.TREE ? " tree entry " : " grid cell ") + a.label();
     }
 
     static String label(String raw) {
@@ -571,7 +577,7 @@ final class Demo {
                             part.steps.add(step("op", "set", "field", name, "value", slot));
                     }
                 }
-                case SELECT, UNMATCHED -> {
+                case SELECT, UNMATCHED, TOOL, ENTRY -> { // a toolbar button or list entry is a click by name
                     boolean menu = a.locator().contains("via:hover");
                     if (name.isEmpty()) {
                         if (!part.saved) part.steps.add(byHand("click the unnamed control in " + at));
@@ -612,6 +618,9 @@ final class Demo {
                         part.steps.add(step("op", "click", "target", name));
                         if (!answer) button = name;
                     }
+                }
+                case TREE, CELL -> {
+                    if (!part.saved) part.steps.add(step("op", "click", "target", itemClick(a)));
                 }
                 case POINTER -> {
                     if (!part.saved) part.steps.add(byHand((a.value().isEmpty() ? name : "drag") + " in " + at));

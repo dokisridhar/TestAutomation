@@ -24,12 +24,11 @@ start() {
     mkdir -p target/assistant
     : > "$LOG"
     chmod 600 "$LOG"   # it holds the page's access token
-    nohup java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/AgentGui.java "$@" >> "$LOG" 2>&1 &
+    nohup java -cp "target/classes:src/test/resources:target/lib/*" tools/assistant/AgentGui.java --open "$@" >> "$LOG" 2>&1 &
     pid=$!
     for _ in $(seq 60); do
         if [ -n "$(address)" ]; then
             echo "Started (process $pid). Open: $(address)"
-            command -v open >/dev/null && open "$(address)"
             return 0
         fi
         kill -0 "$pid" 2>/dev/null || break

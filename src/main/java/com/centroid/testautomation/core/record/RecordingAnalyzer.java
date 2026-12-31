@@ -80,6 +80,45 @@ public final class RecordingAnalyzer {
                 case "KEY" -> out.add(new Step(new Action(Action.Type.PRESS, e.source(), e.window(), "", e.value(), "", false), i, i));
                 case "DRAG" -> out.add(new Step(new Action(Action.Type.POINTER, e.source(), e.window(), "drag", e.value(), e.locator(), false), i, i));
                 case "CLICK" -> {
+                    boolean forms = RecordedEvent.FORMS.equals(e.source());
+                    if (forms && "TOOL".equals(e.kind()) && !"right".equals(e.value())) {
+                        Action press = new Action(Action.Type.TOOL, e.source(), e.window(), e.label(), "", e.locator(), false);
+                        boolean twice = lastClick != null && lastClick.type() == Action.Type.TOOL
+                                && lastClick.label().equals(e.label()) && lastClickTs != null
+                                && e.ts() - lastClickTs < FORMS_DOUBLE_CLICK_MS;
+                        if (!twice) {
+                            out.add(new Step(press, i, i));
+                        }
+                        lastClick = press;
+                        lastClickTs = e.ts();
+                        continue;
+                    }
+                    if (forms && ("TREE".equals(e.kind()) || "CELL".equals(e.kind())) && !"right".equals(e.value())) {
+                        Action.Type type = "TREE".equals(e.kind()) ? Action.Type.TREE : Action.Type.CELL;
+                        String how = "double".equals(e.value()) ? "open" : e.value().isEmpty() ? "select" : e.value();
+                        // the first press of a double click was noted as a selection: the opening replaces it
+                        if ("open".equals(how) && !out.isEmpty() && out.get(out.size() - 1).action().type() == type
+                                && out.get(out.size() - 1).action().label().equals(e.label())
+                                && lastClickTs != null && e.ts() - lastClickTs < DOUBLE_CLICK_MS) {
+                            out.remove(out.size() - 1);
+                        }
+                        Action press = new Action(type, e.source(), e.window(), e.label(), how, e.locator(), false);
+                        out.add(new Step(press, i, i));
+                        lastClick = press;
+                        lastClickTs = e.ts();
+                        continue;
+                    }
+                    if (forms && "ENTRY".equals(e.kind()) && "double".equals(e.value())) {
+                        // the first press selected the entry and was noted as a click: the opening replaces it
+                        if (!out.isEmpty() && out.get(out.size() - 1).action().label().equals(e.label())
+                                && lastClickTs != null && e.ts() - lastClickTs < DOUBLE_CLICK_MS) {
+                            out.remove(out.size() - 1);
+                        }
+                        out.add(new Step(new Action(Action.Type.ENTRY, e.source(), e.window(), e.label(), "", e.locator(), false), i, i));
+                        lastClick = null;
+                        lastClickTs = null;
+                        continue;
+                    }
                     if (RecordedEvent.FORMS.equals(e.source()) && ("double".equals(e.value()) || "right".equals(e.value()))
                             && e.locator().contains(";x:") && !GridSteps.isLineBox(e.kind(), e.label())) {
                         // the first press of a double click was already recorded as a single click: replace it

@@ -106,11 +106,11 @@ public final class FormsSnapshot {
 
     private static final java.util.regex.Pattern ALT_HINT = java.util.regex.Pattern.compile("(?i)\\s+ALT\\s+\\S$");
     private static final java.util.regex.Pattern LOV_SUFFIX =
-            java.util.regex.Pattern.compile("(\\s+REQUIRED)?\\s*(?i:List (of )?Values)(:.*)?$");
+            java.util.regex.Pattern.compile("((\\s+REQUIRED)?\\s*(?i:List (of )?Values)(:.*)?|\\s+REQUIRED:.*)$");
 
     /**
      * A label without what Forms adds: a button's "ALT x" hint and, on a field, "List of Values" or (flexfield) "REQUIRED List
-     * Values: description". Must match the agent's own rule, so a step can name just "Department" or "OK".
+     * Values: description", or on a read-only segment "REQUIRED: description". Must match the agent's own rule, so a step can name just "Department" or "OK".
      */
     public static String baseLabel(String label) {
         String t = label == null ? "" : label.trim();

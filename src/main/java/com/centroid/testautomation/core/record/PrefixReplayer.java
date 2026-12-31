@@ -160,6 +160,9 @@ public final class PrefixReplayer {
                 forms.awaitLaunch();
             }
             case MENU -> forms.chooseMenu(a.label(), a.locator(), a.value());
+            case TOOL, ENTRY -> com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressNamed(a.label());
+            case TREE, CELL -> com.centroid.testautomation.core.forms.FormsAgentClient.getInstance()
+                    .pressItem(a.type() == Action.Type.TREE, a.label(), a.value());
             case UNMATCHED -> {
                 int[] at = RecordingGenerator.position(a);
                 if (at == null) {

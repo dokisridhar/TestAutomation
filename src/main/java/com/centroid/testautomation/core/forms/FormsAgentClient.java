@@ -218,6 +218,62 @@ public final class FormsAgentClient {
         }
     }
 
+    /**
+     * Presses the toolbar button of this name, or opens the list entry of this name, waiting a while for it to show.
+     * Only those are looked at, and only a single match is pressed.
+     */
+    public void pressNamed(String name) {
+        long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+        while (true) {
+            ActResult done = click("@painted", name, 0);
+            if (done.ok()) {
+                return;
+            }
+            if (System.nanoTime() > end || done.why().contains("disabled")) {
+                throw new FormsElementNotFoundException("No single toolbar button or list entry '" + name
+                        + "' could be pressed: " + done.why());
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new FormsElementNotFoundException("Interrupted while waiting for '" + name + "'");
+            }
+        }
+    }
+
+    /**
+     * Selects, opens, expands or collapses a tree entry, or selects or opens a grid cell, waiting a while for it to
+     * show. A tree entry is named by its path or the end of it ({@code Service > Warranty}), a cell by
+     * {@code Column = value} or {@code Column # row}. Only a single match is pressed.
+     *
+     * @param tree true for a tree entry, false for a grid cell
+     * @param how  {@code select}, {@code open}, {@code expand} or {@code collapse}
+     */
+    public void pressItem(boolean tree, String name, String how) {
+        int code = List.of("select", "open", "expand", "collapse").indexOf(how);
+        if (code < 0) {
+            throw new IllegalArgumentException("Unknown action on a tree or grid: " + how);
+        }
+        long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+        while (true) {
+            ActResult done = click(tree ? "@tree" : "@cell", name, code);
+            if (done.ok()) {
+                return;
+            }
+            if (System.nanoTime() > end || done.why().contains("disabled")) {
+                throw new FormsElementNotFoundException("No single " + (tree ? "tree entry" : "grid cell") + " '" + name
+                        + "' to " + how + ": " + done.why());
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new FormsElementNotFoundException("Interrupted while waiting for '" + name + "'");
+            }
+        }
+    }
+
     /** True when the agent may send clicks and typing as events to Forms components ({@code forms.agent.act}). */
     public boolean actEnabled(String what) {
         return isEnabled() && config.getBoolean("forms.agent.act." + what, false);

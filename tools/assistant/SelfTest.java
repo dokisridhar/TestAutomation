@@ -77,6 +77,10 @@ public class SelfTest {
         check("an open window is found by its numbered entry in the Window menu",
                 "Window > 2 Orders (B) - [New]".equals(HybridAgent.windowEntry(menu, "Orders (B) - [New]")));
         check("a window the menu does not list is not chosen", HybridAgent.windowEntry(menu, "Orders") == null);
+        String opened = HybridAgent.NEW_WINDOW + "Operations Accounting Flex\" opened";
+        check("a window opened by a refused value says why", HybridAgent.withReason(opened, "status bar: APP-X: a value is missing")
+                .equals(opened + " (status bar: APP-X: a value is missing)"));
+        check("with nothing on the status bar the window is reported as before", HybridAgent.withReason(opened, null).equals(opened));
         review();
         fixes();
         frameworkLink();
@@ -141,6 +145,18 @@ public class SelfTest {
         check("a switched responsibility is the skill's, and the clicks that made it are not steps",
                 viewed.get("responsibility").getAsString().equals("Second") && !viewed.toString().contains("Pick Me"));
         check("a button that opened a page says so", viewed.getAsJsonArray("before").toString().contains("\"opens\":\"page\""));
+        var bar = new ArrayList<com.centroid.testautomation.core.record.RecordedEvent>(List.of(e.get(0),
+                new com.centroid.testautomation.core.record.RecordedEvent(9000, "FORMS", "CLICK", "TOOL", first, "Show Navigator Help", "", "class:x;x:40;y:70")));
+        check("a toolbar button is a click by its name", Demo.lines(bar).getLast().equals("Click Show Navigator Help")
+                && Demo.draft(bar, Set.of(), Map.of(), Map.of(), Set.of()).toString().contains("\"target\":\"Show Navigator Help\""));
+        var branch = new ArrayList<com.centroid.testautomation.core.record.RecordedEvent>(List.of(e.get(0),
+                new com.centroid.testautomation.core.record.RecordedEvent(9000, "FORMS", "CLICK", "TREE", first, "Service > Warranty", "expand", "class:x;x:40;y:200"),
+                new com.centroid.testautomation.core.record.RecordedEvent(19000, "FORMS", "CLICK", "CELL", first, "Contract Number = 1001", "double", "class:x;x:400;y:220")));
+        String items = Demo.draft(branch, Set.of(), Map.of(), Map.of(), Set.of()).toString();
+        check("a tree entry and a grid cell are clicks a run recognises", Demo.lines(branch).getLast().equals("Open grid cell Contract Number = 1001")
+                && items.contains("\"target\":\"expand tree entry Service > Warranty\"") && items.contains("\"target\":\"open grid cell Contract Number = 1001\"")
+                && HybridAgent.ITEM_CLICK.matcher("expand tree entry Service > Warranty").matches()
+                && !HybridAgent.ITEM_CLICK.matcher("Open alt O").matches());
         check("the bar names both", Demo.lines(switched).contains("Switch responsibility to Second")
                 && Demo.lines(switched).getLast().equals("A web page opened"));
         var submitted = new ArrayList<>(List.of(e.get(0), made.apply("CLICK", "Submit"), made.apply("CLICK", "No"),
@@ -242,6 +258,20 @@ public class SelfTest {
         check("the skill's click follows the value, once", WebHandoff.plan("CM1", "click Finish").size() == 2
                 && WebHandoff.plan("CM1, click Finish", "click Finish").size() == 2
                 && WebHandoff.plan("CM1", "").size() == 1);
+        check("a file to send is read from the text", WebHandoff.actions("upload /tmp/a.txt, click Submit").equals(
+                List.of(new WebHandoff.Action("upload", "", "/tmp/a.txt"), new WebHandoff.Action("press", "Submit", ""))));
+        JsonObject up = Procedures.action("upload \"/tmp/a.txt\"", false);
+        check("an upload step is understood, guarded and written back", up != null && up.get("op").getAsString().equals("upload")
+                && Stuck.guarded(up) && Sheet.line(up, false).equals("upload \"/tmp/a.txt\""));
+        String whole = "upload \"/tmp/a.txt\" from \"Open Document...\" and click \"Send\" and answer \"Yes\"";
+        check("an address without its scheme is opened with one",
+                WebHandoff.addresses("ebs.example.com/OA_HTML/RF.jsp?a=1", "ebs.example.com").equals(List.of("https://ebs.example.com/OA_HTML/RF.jsp?a=1")));
+        check("a sign-in address gives the page it was asked for first, and only one on the same host",
+                WebHandoff.addresses("ebs.example.com/login?requestUrl=https%3A%2F%2Febs.example.com%2Fup&x=https%3A%2F%2Fother.test%2F", "ebs.example.com")
+                        .get(0).equals("https://ebs.example.com/up"));
+        check("only an upload step with an answer expects a Forms question",
+                !WebHandoff.answers(up) && !WebHandoff.answers(null) && WebHandoff.answers(Procedures.action(whole, false)));
+        check("an upload step keeps the Forms button and the page's", Sheet.line(Procedures.action(whole, false), false).equals(whole));
         check("defaults does nothing on the page", WebHandoff.actions("defaults").isEmpty());
         check("the note while Forms works is not an error", WebHandoff.processing("Configurator Processing. Please wait..."));
         JsonObject planned = AgentGui.plan(json("{'form':'sales-orders-vision-operations','mode':'save','values':{'header':{'customer':'x'},"
@@ -283,6 +313,13 @@ public class SelfTest {
     static void forms() {
         check("a tab page prefix is not part of a field's name", HybridAgent.norm("Main tab page Main tab page Qty").equals("qty"));
         check("nor with a list of values", HybridAgent.norm("Pricing tab page Ordered ItemList of Values").equals("ordered item"));
+        java.util.function.BiFunction<Integer, Integer, com.centroid.testautomation.core.forms.FormsSnapshot.Element> location =
+                (x, y) -> new com.centroid.testautomation.core.forms.FormsSnapshot.Element("FIELD", "W", "Location", "", x, y, 90, 20, true, false, "", "");
+        check("two columns of one heading are not two rows",
+                HybridAgent.column(List.of(location.apply(700, 300), location.apply(950, 300), location.apply(700, 330), location.apply(950, 330)))
+                        .equals(List.of(location.apply(700, 300), location.apply(700, 330))));
+        check("one field each on two lines stay two rows",
+                HybridAgent.column(List.of(location.apply(200, 500), location.apply(700, 300))).size() == 2);
         check("Related Items Exists is information", HybridAgent.INFORMATION.contains("APP-ONT-251402"));
         check("a refused value still stops the run", !HybridAgent.INFORMATION.contains("FRM-40212"));
         check("every open form is closed before switching, never the Navigator",

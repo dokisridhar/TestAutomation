@@ -76,7 +76,7 @@ public class FormsAgentProtocolTest {
     public void pingAndInfoAnswerAndInfoCarriesNoPaths() throws IOException {
         assertEquals(List.of("PONG"), ask(TOKEN, "PING"));
         AgentInfo info = AgentInfo.parse(ask(TOKEN, "INFO")).orElseThrow();
-        assertEquals(12, info.agentVersion());
+        assertEquals(25, info.agentVersion());
         assertEquals(System.getProperty("java.version"), info.javaVersion());
         assertTrue(ask(TOKEN, "INFO").get(0).split("\t").length == 8);
         assertTrue(!ask(TOKEN, "INFO").get(0).contains(System.getProperty("java.home")), "no file system paths in INFO");

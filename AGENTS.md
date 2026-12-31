@@ -75,9 +75,15 @@ Every feature is built to work on macOS first, and is developed for Windows in t
 Not yet run on Windows:
 - The assistant (`tools/assistant`): bringing Forms to the front (`WindowFront`), starting the browser, `gui.cmd`, `run-unattended.cmd` (`Unattended.java`), the default model, screen positions under display scaling.
 - The control panel's **Assistant** button.
+- The assistant's online indicator and reuse of the open browser tab after a restart.
 - Verified plans in the assistant (`Verified.java`, the verdict after a run, reuse of a verified request).
 - The assistant's audit report (`Report.java`, History > **Audit report**) and the **Saved plans** tab.
 - The assistant's **Sample request** button on the Skills page (`Example.java`).
+- The Forms agent reading the status bar (`STATUS` lines in `FormsAgent.java`).
+- The Forms agent `INSPECT` command and `tools/assistant/Inspect.java`.
+- The Forms agent pressing toolbar buttons and list entries by name (`TOOLS`, `CLICK` fallback) and the short name of a list's Find box; recording and replaying those presses; reading a flexfield pop-up as a window.
+- The Forms agent reading trees and grids (`TREE`, `CELL`) and pressing, recording and replaying their entries and cells.
+- The assistant's `upload` step: a page Forms opens in another browser is brought to the assistant's browser only on macOS.
 - The assistant's data file run (`Batch.java`, Saved plans > **With data file**).
 
 ## TO DO

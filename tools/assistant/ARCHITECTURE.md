@@ -241,11 +241,13 @@ Separately, before a save, an approval or a creating click, the Forms agent read
 price again (`[AGENT CHECK]`, no model involved). A different value stops the run without saving. A field no longer on
 screen, for example on another tab, is named in the log and does not stop it.
 
-**Use AI** at the top of the page turns every model call off, even with the server running (`--no-ai` for the programs
-the page starts). Read my request is then disabled, and a new Forms skill is drafted by **Draft without AI**: every
-field of the form is listed, to be cut down by hand. A web skill cannot be drafted without the model.
+**Use AI** at the top of the page turns model calls off, even with the server running (`--no-ai` for the run programs
+the page starts; opening Forms is an exception, see [AI: what is marked and what changes when it is
+off](#ai-what-is-marked-and-what-changes-when-it-is-off)). Read my request is then disabled, and a new Forms skill is
+drafted by **Draft without AI**: every field of the form is listed, to be cut down by hand. A web skill cannot be
+drafted without the model.
 
-When AI is off or the model server does not answer, the run does without the summary, the status bar reading, the review of a
+When AI is off or the model server does not answer, the run does without the summary, the status bar messages that have no code, the review of a
 failed step and finding a button by sight. Message boxes are still seen by the agent. Planning from a typed
 instruction still needs the model.
 
@@ -291,8 +293,8 @@ A date read back with a midnight time (`30-DEC-2026 00:00:00`) counts as equal t
 
 - **Failures end the run; it does not ask.** Any error stops the run at once and is reported. Message boxes are drawn inside
   the Forms main frame, so they are found by their buttons and message text in the agent's snapshot, and closed with OK (alert)
-  or Cancel (list). The agent does not report the status bar: its message line is taken from the screen and read by the model,
-  only when something is written on it. FRM-, APP- and ORA- codes other than progress messages are errors. A step the program itself could not do gets up to two
+  or Cancel (list). The agent reports the status bar, and a message with a code is judged by rule. One without a code is taken
+  from the screen and read by the model, only when something is written on it. FRM-, APP- and ORA- codes other than progress messages are errors. A step the program itself could not do gets up to two
   corrections from vision, then ends the run. The page offers Resume (runs again; fields that hold their value are skipped)
   or Abort. A failed save or approval cannot be resumed.
 - The reviewer cannot add a save or approve step.
@@ -381,6 +383,12 @@ and nothing says it is done, the person says what next. Unattended runs fail at 
 the "please wait" box and looks for each ticked name in the cursor's column. It does not run with `--no-save`, and is not
 retried after a failure; the page is left open.
 
+**Sending a file.** The step `upload "/path" from "Open Document..." and answer "Yes"` clicks the Forms button, chooses
+the file on the page that opens, presses Submit, answers Forms only once the page has taken the file, and looks for the
+file name on each tab of the window. Forms hands its link to the computer's default browser, which can be the person's
+own. On macOS the address is then read from that browser's address bar (Chrome or Edge, addresses of the application's
+host only) and opened in the assistant's. Elsewhere the page has to open in the assistant's browser.
+
 Handled controls: table rows with a checkbox or radio button, labelled boxes and lists, buttons and links. A page built
 of other controls (pop-up value lists, drag and drop) needs that control added to `WebHandoff.java`, once for all pages.
 
@@ -433,6 +441,45 @@ The model never names a field or orders a step. "Check only" types nothing; "Fil
 **Saved plans.** After a run the page asks whether it did what was wanted; a yes keeps the request as a verified sample (`Verified.java`). The **Saved plans** tab lists these, and **Run** there loads the plan on the Run page and presses Run in the chosen mode, so the question before saving still comes. It stops without running when the skill has changed, a date is in the past or the values have a problem.
 
 Limits: only Requisitions is set up; a new form needs a dictionary and, at present, a change to `AgentGui.dictionary()`; more than one line has not been tried on the live form.
+
+## How a request finds its skill
+
+A skill here belongs to this program. It is not a skill of a coding assistant: the `.json` is read by the program, and
+the `.md` notes are put into its model's prompt.
+
+**Typed on the Run page**, in this order:
+
+1. A saved, verified request with the same wording is reused and the model is not asked (`AgentGui.verified`), unless
+   its skill has changed since.
+2. Otherwise one model call (`AgentGui.understand`) is given every skill and workflow: its `about` line and its value
+   names with their aliases. The `.md` notes are not part of this call.
+3. The model answers with **one** name, or `none`. There is no score, keyword match or ranking in the code, which only
+   checks that the name exists. The model is told that a task fits only when it does the same thing to the same kind of
+   record, never to pick the nearest one, and to prefer a workflow that covers a whole chain of documents.
+4. For a workflow, a second call reads the values of each step (`partValues`).
+
+**Partial fit**, when a skill is picked but does not match the request exactly:
+
+| Case | What happens |
+|---|---|
+| A required value is missing | The page asks for it before the values are used |
+| A value is vague ("a few") | The page asks, offering choices. Single skills only, not workflows |
+| An optional value is missing | It is left empty and its step is not run |
+| A detail has no field in the skill | Listed as "Will be left out". This relies on the model reporting it |
+| No skill fits | Nothing runs; the Teach page opens to teach one |
+
+**Several skills could fit.** The person is not asked to choose between them.
+
+- Skills that sound alike (purchase order, blanket purchase order, AutoCreate) are told apart by the model from their
+  `about` lines and value names. If it picks the wrong one, improve those in the `.json`.
+- A chain of documents needs a workflow in `workflows/`. The model does not combine skills on its own.
+- Two unrelated tasks in one request get at most one of them. The other may show under "Will be left out", but nothing
+  in the code guarantees it, so give one task per request.
+
+**Written task files** (`HybridAgent --task-file`) are not matched at all. The first `Skill: <name>` line names the
+skill. With no such line, or a name that does not exist, only `shared/forms.md` is used.
+
+With **Use AI** off, the person picks the skill in Fill in by hand.
 
 ## Teach by doing
 
@@ -502,3 +549,129 @@ With `--unattended`, `HybridAgent` never asks. Whatever would have asked ends th
 The script runs one task file, not a workflow from `workflows/`; those are still started from the web page.
 
 The web page has the same option as a tick box beside Run, for single runs and workflows.
+
+## AI: what is marked and what changes when it is off
+
+"AI" here means the local Ollama model. This section was written from the code on 31-Dec-2026; the AI-off behaviour has
+not been run end to end against EBS.
+
+### What is marked as coming from the model
+
+There is no single marker. Model output is labelled in some places, mostly in words, and not in others.
+
+| Where | How it is marked |
+|---|---|
+| Top of the page | A chip with the model's name, next to **Use AI** |
+| Run log and Run page | `N model reviews` list, each line green, blue or orange; `[VISION SUMMARY]` lines |
+| History, who did each step | Badges `VISION`, `AGENT, VISION FIX` and `VISION REVIEW` |
+| Audit report | A "Checks by the model" list, when there were any |
+| Skill review | Each issue found by the model starts with `AI:` |
+| AI feedback on a run | "From *model*, reading the run log. Check it before acting on it." |
+| Sample request | "Sample request worded by the model"; only the sentence is the model's, the values come from saved samples |
+| Name not found during a run | "The model suggests the first: ..." in the question |
+
+Not marked:
+
+- **Values read from a typed request.** On Check values they look the same as values typed by hand. Only the wait
+  message ("Reading your request with the model") and "Read in N s" show where they came from.
+- **A drafted web skill**, and a Forms skill drafted with AI on: the draft says "Check it", not that the model wrote it.
+- **A name the model suggested, once picked.** The log says the name was corrected, not that the model suggested it,
+  and the suggestion is not counted in the model reviews.
+- **Saved samples, saved plans and the audit report** do not record whether the values were read by the model, or
+  whether AI was on for the run.
+
+### What changes when Use AI is off
+
+The model never fills fields or orders the steps of a run started from the page: the Java Forms agent does that from
+the skill, with AI on or off. Fill in by hand, samples, saved plans, data files, workflows, checks before saving
+(`[AGENT CHECK]`), message boxes, History, export and the audit report do not use the model.
+
+| Area | With AI off |
+|---|---|
+| Read my request (and ⌘/Ctrl+Enter) | Disabled. Use Fill in by hand, a sample or a saved plan. A typed sentence that matches a verified request is also not loaded this way, although that needs no model |
+| Sample request | The program writes the sentence; the values are the same |
+| Vision summary after a run | Skipped, so entered values are not checked a second time from pictures |
+| Status bar | Messages with a code are still read, by the agent. One without a code is not read |
+| A failed step | No review or automatic correction; you get the choices to pick from, and an unattended run fails. Learned fixes still apply |
+| A button the agent cannot find | Not located by sight; the step fails |
+| A value cut off in its field | Not opened in the editor to picture the whole value |
+| A name with no match (responsibility, menu) | You pick from the closest names, with no model suggestion |
+| A failed step on a web page | No suggested name; the step fails |
+| Teach, Forms | Draft without AI lists every field. Record a demonstration does not use the model |
+| Teach, web page | Record it instead (Teach > Start recording), which needs no model. Only drafting from a typed example request stops with "AI is turned off" |
+| Skill review on save | Built-in checks only; the page says so |
+| AI feedback on a run | Not asked for automatically. The button reports that AI is off, unless an earlier answer was kept |
+
+**The status bar.** The agent reports it as `STATUS` lines, read from the items the status bar paints. A message with a
+code (FRM-, APP-, ORA-) is judged by rule with AI on or off. A message with no code still needs the model. A Forms
+client that was already open keeps the older agent until Forms is restarted. Reading the lines was checked on a live Requisitions window on 31-Dec-2026; a run
+stopping on a coded message has not been tried.
+
+The same run-time rows apply when AI is on but the model server does not answer. Read my request then fails with an
+error instead of being disabled.
+
+The switch takes effect for the next run. A run already going keeps the setting it started with.
+
+### Where the switch is not honoured
+
+- **Opening Forms.** `AgentGui.opener` starts `OpenForms.java` without the setting. If the Forms window has not appeared
+  after `assistant.prompt.after.seconds` (20), it sends a screenshot of the whole screen to the local model to find a
+  Java security prompt, even with AI off. To fix: pass the setting to `OpenForms.java` and have it skip that look; a
+  Java prompt the stored images do not match then has to be accepted by hand.
+- **Command line.** The switch belongs to the page. `HybridAgent.java` and `WebTask.java` started by hand use the model
+  unless given `--no-ai`. `run-unattended.sh` and `.cmd` do not accept `--no-ai`, and for Forms they stop as not ready
+  when Ollama does not answer. `Assistant.java` (vision-only) and `Eval.java` cannot work without the model.
+
+## What the Forms agent does not report: `Inspect.java`
+
+The snapshot lists only the component types the agent knows by class name. `Inspect.java` asks the agent (version 13,
+`INSPECT`) for everything on screen, including items a component paints itself, tooltips, read-only state and what is
+scrolled out of sight, and prints what the snapshot leaves out. It is read-only, prints no field values and saves
+nothing. A Forms client keeps the agent it first loaded, so reopen Forms after the agent is rebuilt.
+
+```
+java -cp 'target/classes:src/test/resources:target/lib/*' tools/assistant/Inspect.java
+```
+
+Run once on a live Sales Orders lines screen. It only reports: acting on the items it finds is not built.
+
+Agent version 14 adds, for painted controls: `TOOLS` lists toolbar buttons (named by label, else help text) and the
+entries of lists the snapshot leaves out, and a `CLICK` that matches no component presses the only one of that name (a
+list entry is double-clicked). The assistant's click step uses it. A search box whose accessible name is a whole
+instruction plus its label is now called by the label; the long name still works. Version 15 fixes `TOOLS`, which answered nothing in 14 (a nested class that was not packaged into Forms), and adds
+recording: a press on a toolbar button or list entry is recorded by name and written as `in Forms the user presses the
+toolbar button "..."` or `in Forms the user opens the list entry "..."` (double click), replayed by `pressNamed` in the
+feature run and the step replay; the assistant's draft takes either as a click by name. Not yet run on a live form.
+
+Version 16 reads any titled `LWWindow` as a window. Before it, a descriptive flexfield pop-up (`FlexWindow`) was not
+one: its title was read as a label and its fields and buttons belonged to the whole Forms screen. Not yet run on a live
+pop-up.
+Scrolled-out fields are still listed like visible ones.
+
+Version 17 reads trees (`oracle.ewt.dTree.DTree`) and grids (`oracle.ewt.grid.Grid`) as `TREE` and `CELL` lines of the
+snapshot. A tree line's name is its path (`Contract Groups > Service`), only open branches are listed; a cell's name is
+its column, its text the value, its role `row N`. `CLICK @tree` and `CLICK @cell` select, open, expand or collapse one
+(the click index says which; more than one match presses nothing). A grid row out of sight is scrolled into view; when the named column is out of sight to the side, the row is pressed through a cell in sight (from version 18). A
+recording writes `in Forms the user expands the tree entry "..."`, `... selects the grid row where "Column" is "value"`
+or, when the value repeats or is empty, `... selects row 3 of the grid column "Column"`; the assistant's draft writes a
+click step such as `expand tree entry Service`. Cells are recognised by the grid's English wording (`Row N Cell value`).
+A press within 18 px left of a branch's entry is on its expand button and recorded as expand or collapse (from
+version 19; version 17 looked inside the entry and recorded an unnamed click).
+On the Contracts LaunchPad, reading, expanding and collapsing a branch and selecting a row by number worked (version
+17); a real mouse click on a grid cell was recorded by column and value. Opening by double click and replaying a press by
+value have not been tried.
+Up to 20,000 cells or entries of one grid or tree are read (from version 20; the earlier 3,000 cut a LaunchPad grid of
+104 rows and 29 columns short).
+Version 21: a control under another canvas or tab panel is hidden and is no longer listed, typed into or clicked (Forms
+stacks whole tab panels, and only skipping covered canvases of one parent let the pages underneath through). A field
+Forms does not let you edit has ` read-only` at the end of its role; it is still reported as enabled.
+Opening a row by double click was tried live with version 21. Version 22: a field scrolled sideways out of a page that
+another page covers is hidden too. Version 22 brought the point to the canvas's edge, where a grid's scrollbar lies over
+it, and so also dropped fields scrolled out of the page on screen; version 23 brings it to the canvas's middle. A field
+scrolled out of the page on screen stays listed. When two columns have one heading side by side (Bill To and Ship To `Location`), the
+assistant takes the left one and counts lines down it.
+
+Forms sets `java.awt.syncLWRequests`, so a cursor move leaves the old field at once while holding the AWT tree lock; a
+list or message opened there then deadlocks the client (seen when typing left the attachment Category). Version 25 has
+the flag off while the agent acts, types only once the cursor has reached the field, and answers with an error when
+something else took it.

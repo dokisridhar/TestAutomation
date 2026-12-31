@@ -306,6 +306,7 @@
   <span class="chip" id="formsChip">Forms: checking</span>
   <span class="chip" id="modelChip">Model</span>
   <label class="chip" title="Off: no model is called, even when it is running"><input type="checkbox" id="useAi" checked> Use AI</label>
+  <span class="chip" id="liveChip" role="status">Connecting</span>
 </header>
 <div id="error" role="alert"></div>
 <div id="working" class="hidden" role="status"></div>
@@ -454,6 +455,7 @@
       <div class="row"><input id="function" list="fnNames" placeholder="Function name, or its menu path: Orders, Returns > Sales Orders" style="flex:1;width:auto">
         <button class="primary" id="learn">Open it and draft a skill</button></div>
       <div class="row hidden" id="firstRow"><input id="firstLinks" placeholder="Links to click first, if any: Advanced Search" style="flex:1;width:auto"></div>
+      <div class="hint hidden" id="webRecordHint" style="margin-bottom:8px">No AI needed to record it instead: <b>Back</b> to the first step, then <b>Start recording</b> and do the look-up in the browser, starting from the home page.</div>
       <div class="row" id="tabRow"><input id="teachTab" placeholder="Tab showing in Forms, only if it is not detected: Line Items" aria-label="Tab showing in Forms" style="flex:1;width:auto"></div>
       <div class="row" id="currentRow"><button id="learnCurrent">Use the form that is open now</button><button id="learnPlain" title="Lists every field of the form; you delete the ones you do not need">Draft without AI</button></div>
       <div class="hint" style="margin-top:8px">Reads the field names. Nothing is typed. The next step opens when the draft is ready.</div>
@@ -636,6 +638,20 @@ Workflow steps: 1. run skill-name, save and approve, then wait 20 seconds   - ta
 </main>
 <script>
 const token = new URLSearchParams(location.search).get('t');
+// Online or offline. The browser asks again by itself, also in a background tab; a new start reloads the page.
+{
+  const live = new EventSource('/api/live?t=' + token), chip = document.getElementById('liveChip');
+  const show = on => { chip.textContent = on ? '● Online' : '● Offline'; chip.className = 'chip ' + (on ? 'ok' : 'bad');
+    chip.title = started ? (on ? 'Started ' : 'Server not answering. It had started ') + new Date(+started).toLocaleString() : ''; };
+  let started, lost;
+  live.onmessage = e => {
+    clearTimeout(lost); lost = null;
+    if (started && started !== e.data) return location.reload();
+    started = e.data; show(true);
+  };
+  // Every answer ends the connection, so only a silence means the server is gone.
+  live.onerror = () => { lost ??= setTimeout(() => show(false), 2500); };
+}
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 /* The lines that say what the model was asked, as a list to open: green confirmed, blue information, orange to look at. */
@@ -1341,7 +1357,7 @@ const describe = s => s.op === 'webpage' ? `${s.button} page${s.at ? ' for line 
   : s.op === 'open' ? 'Open ' + s.name : s.op === 'read' ? 'Read the ' + s.field : s.op === 'save' ? 'Save'
   : s.op === 'clear' ? 'Clear ' + s.field : s.op === 'click' ? 'Click ' + s.target : s.op === 'key' ? 'Press ' + s.key : s.op === 'wait' ? 'Wait ' + s.seconds + ' s'
   : s.op === 'part' ? '— ' + s.name : s.op === 'responsibility' ? 'Responsibility: ' + s.name : s.op === 'function' ? 'Run ' + s.name
-  : s.op === 'picture' ? 'Take a picture' + (s.name ? ' "' + s.name + '"' : '') : s.op === 'pick' ? 'Pick ' + s.value + ' if a list opens' : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'selectall' ? 'Select all lines of ' + s.window : s.op === 'responsibility' ? 'Switch responsibility to ' + s.name : 'Approve' + (s.record ? ' the ' + s.record : '');
+  : s.op === 'picture' ? 'Take a picture' + (s.name ? ' "' + s.name + '"' : '') : s.op === 'pick' ? 'Pick ' + s.value + ' if a list opens' : s.op === 'ask' ? 'Ask: ' + s.question : s.op === 'menu' ? 'Menu ' + s.path : s.op === 'upload' ? 'Upload ' + s.value : s.op === 'selectall' ? 'Select all lines of ' + s.window : s.op === 'responsibility' ? 'Switch responsibility to ' + s.name : 'Approve' + (s.record ? ' the ' + s.record : '');
 
 /* What a verified plan has to do with the values on screen. */
 function verifiedNote(text) {
@@ -2880,6 +2896,7 @@ async function learn(current, withoutAi = !$('useAi').checked) {
 $('webPage').onchange = () => {
   const web = $('webPage').checked;
   $('firstRow').classList.toggle('hidden', !web);
+  $('webRecordHint').classList.toggle('hidden', !web);
   $('currentRow').classList.toggle('hidden', web);
   $('learnPlain').classList.toggle('hidden', web);
   $('tabRow').classList.toggle('hidden', web);

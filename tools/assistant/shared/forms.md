@@ -76,10 +76,18 @@ Also:
 - "Menu > Submenu > Function" is followed one level at a time in the Navigator, also when the names repeat.
 - The program does this when a skill's Function is written as a path, or when its Menu ends in the Function's name.
 
+## Attachments
+- The paperclip is the toolbar button "Attachments...". It is enabled only where the record the cursor is on can hold attachments, which can be the header and not the lines. Click a field of that record first.
+- The Attachments window has Category, Title, Description and Data Type, the tabs Main and Source, and the text box "Short text" for a Short Text attachment.
+- Before typing into it, make sure the Attachments window is the one in front: the window behind can have a field of the same name, such as Category.
+- Short text attachment: set Category, Title, then Data Type "Short Text", then type the text in "Short text". Do not save unless the instruction says so.
+- The categories on offer depend on the record. If Category is refused or its list opens, pick from the list, and ask the user when the instruction's category is not on it.
+- File attachment: set Category, Title, then Data Type "File", then the action upload "/path/of/the/file" from "Open Document..." and answer "Yes". On a new attachment Forms opens its page by itself as the cursor leaves Data Type, so put the upload action straight after setting it. The step clicks the button only when Forms has not asked yet, sends the file on the page Forms opens (button Submit), answers Yes to Forms asking whether the file was uploaded, and checks that Forms shows the file name. Use only the path the user gave; ask when there is none. Forms must have been opened from the assistant. On macOS the page may open in your own browser: it is then opened again in the assistant's.
+
 ## Procedures
 The program runs these by itself before a skill's own steps. Start each with its name (### name), then a When: line, then one action per line starting with "- ".
 When: the responsibility contains "..."  |  When: the function contains "..."  |  When: a skill asks for it
-Actions: open "Function"  |  click "Button"  |  press Ctrl+L  |  menu "File > ..."  |  set "Field" to "value"  |  clear "Field"  |  pick {name} if a list opens  |  wait 5 seconds
+Actions: open "Function"  |  click "Button"  |  press Ctrl+L  |  menu "File > ..."  |  set "Field" to "value"  |  clear "Field"  |  pick {name} if a list opens  |  upload "/path/of/file" from "Button"  |  wait 5 seconds
 
 ### Change organization
 When: the responsibility contains "Inventory"

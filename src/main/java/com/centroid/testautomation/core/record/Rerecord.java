@@ -137,6 +137,10 @@ public final class Rerecord {
                 default -> "Last line entered";
             };
             case CAPTURE -> "Capture " + (a.label().isBlank() ? "the focused field" : "the " + a.label() + " field") + " as {" + a.value() + "}";
+            case TOOL -> "Press the toolbar button";
+            case ENTRY -> "Open the list entry";
+            case TREE -> Character.toUpperCase(a.value().charAt(0)) + a.value().substring(1) + " the tree entry";
+            case CELL -> "open".equals(a.value()) ? "Open the grid cell" : "Select the grid cell";
             case MENU -> "Choose Forms menu " + a.label() + " (key or menu clicks, chosen by OS)";
             case UNMATCHED -> "Click an unnamed Forms control by position";
             case SCROLL -> "Scroll the Forms grid";

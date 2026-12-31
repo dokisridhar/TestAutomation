@@ -363,6 +363,66 @@ public class RecordedFlowSteps {
         forms().chooseMenu(path, positions, key);
     }
 
+    @When("in Forms the user presses the toolbar button {string}")
+    public void formsPressesToolbarButton(String name) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressNamed(name);
+    }
+
+    @When("in Forms the user opens the list entry {string}")
+    public void formsOpensListEntry(String name) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressNamed(name);
+    }
+
+    @When("in Forms the user selects the tree entry {string}")
+    public void formsSelectsTreeEntry(String path) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(true, path, "select");
+    }
+
+    @When("in Forms the user opens the tree entry {string}")
+    public void formsOpensTreeEntry(String path) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(true, path, "open");
+    }
+
+    @When("in Forms the user expands the tree entry {string}")
+    public void formsExpandsTreeEntry(String path) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(true, path, "expand");
+    }
+
+    @When("in Forms the user collapses the tree entry {string}")
+    public void formsCollapsesTreeEntry(String path) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(true, path, "collapse");
+    }
+
+    @When("in Forms the user selects the grid row where {string} is {string}")
+    public void formsSelectsGridRow(String column, String value) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(false, column + " = " + value, "select");
+    }
+
+    @When("in Forms the user selects row {int} of the grid column {string}")
+    public void formsSelectsGridCell(int row, String column) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(false, column + " # " + row, "select");
+    }
+
+    @When("in Forms the user opens the grid row where {string} is {string}")
+    public void formsOpensGridRow(String column, String value) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(false, column + " = " + value, "open");
+    }
+
+    @When("in Forms the user opens row {int} of the grid column {string}")
+    public void formsOpensGridCell(int row, String column) {
+        awaitForms();
+        com.centroid.testautomation.core.forms.FormsAgentClient.getInstance().pressItem(false, column + " # " + row, "open");
+    }
+
     @When("in Forms the user chooses the menu {string}")
     public void formsChoosesMenuByName(String path) {
         awaitForms();

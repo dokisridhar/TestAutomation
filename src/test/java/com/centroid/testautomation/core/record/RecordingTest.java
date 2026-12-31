@@ -252,6 +252,37 @@ public class RecordingTest {
     }
 
     @Test
+    void toolbarPressAndListEntryOpenedBecomeStepsByName() {
+        long base = 5_000_000;
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(base, RecordedEvent.FORMS, "CLICK", "TOOL", "Orders", "Save", "", "class:x;x:40;y:70"));
+        e.add(new RecordedEvent(base + 100, RecordedEvent.FORMS, "CLICK", "TOOL", "Orders", "Save", "double", "class:x;x:40;y:70"));
+        e.add(new RecordedEvent(base + 5000, RecordedEvent.FORMS, "CLICK", "ENTRY", "Navigator", "Sales Orders", "", "class:x;x:600;y:420"));
+        e.add(new RecordedEvent(base + 5150, RecordedEvent.FORMS, "CLICK", "ENTRY", "Navigator", "Sales Orders", "double", "class:x;x:600;y:420"));
+        List<Action> actions = RecordingAnalyzer.analyze(e);
+        assertEquals(List.of(Action.Type.TOOL, Action.Type.ENTRY), actions.stream().map(Action::type).toList());
+        assertEquals("in Forms the user presses the toolbar button \"Save\"", RecordingGenerator.step(actions.get(0), "x"));
+        assertEquals("in Forms the user opens the list entry \"Sales Orders\"", RecordingGenerator.step(actions.get(1), "x"));
+    }
+
+    @Test
+    void treeEntriesAndGridCellsBecomeStepsByName() {
+        long base = 6_000_000;
+        List<RecordedEvent> e = new ArrayList<>();
+        e.add(new RecordedEvent(base, RecordedEvent.FORMS, "CLICK", "TREE", "Contracts", "Service", "expand", "class:x;x:40;y:200"));
+        e.add(new RecordedEvent(base + 2000, RecordedEvent.FORMS, "CLICK", "TREE", "Contracts", "Service > Warranty", "", "class:x;x:90;y:225"));
+        e.add(new RecordedEvent(base + 2150, RecordedEvent.FORMS, "CLICK", "TREE", "Contracts", "Service > Warranty", "double", "class:x;x:90;y:225"));
+        e.add(new RecordedEvent(base + 5000, RecordedEvent.FORMS, "CLICK", "CELL", "Contracts", "Contract Number = 1001", "", "class:x;x:400;y:220"));
+        e.add(new RecordedEvent(base + 8000, RecordedEvent.FORMS, "CLICK", "CELL", "Contracts", "Category # 3", "", "class:x;x:700;y:260"));
+        e.add(new RecordedEvent(base + 8150, RecordedEvent.FORMS, "CLICK", "CELL", "Contracts", "Category # 3", "double", "class:x;x:700;y:260"));
+        assertEquals(List.of("in Forms the user expands the tree entry \"Service\"",
+                        "in Forms the user opens the tree entry \"Service > Warranty\"",
+                        "in Forms the user selects the grid row where \"Contract Number\" is \"1001\"",
+                        "in Forms the user opens row 3 of the grid column \"Category\""),
+                RecordingAnalyzer.analyze(e).stream().map(a -> RecordingGenerator.step(a, "x")).toList());
+    }
+
+    @Test
     public void quickRepeatedClicksCountOnce() {
         List<RecordedEvent> e = new ArrayList<>();
         long base = 5000;
