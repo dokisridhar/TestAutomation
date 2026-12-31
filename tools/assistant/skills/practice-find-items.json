@@ -1,0 +1,24 @@
+{
+  "@context": "../context.jsonld",
+  "@id": "skill:practice-find-items",
+  "@type": "Skill",
+  "about": "practise a tick box and a drop-down in Find Items",
+  "responsibility": "Purchasing, Vision Operations (USA)",
+  "function": "Find Items",
+  "record": "search",
+  "number": "Number",
+  "asRecorded": "yes",
+  "header": {
+    "showQuantity": {
+      "title": "Show Quantity",
+      "label": "Show Quantity",
+      "aliases": ["quantity box", "tick show quantity"]
+    },
+    "show": {
+      "title": "Show:",
+      "label": "Show:",
+      "aliases": ["show list", "show drop-down"]
+    }
+  },
+  "line": {}
+}

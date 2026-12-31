@@ -85,6 +85,7 @@ Not yet run on Windows:
 - The Forms agent reading trees and grids (`TREE`, `CELL`) and pressing, recording and replaying their entries and cells.
 - The assistant's `upload` step: a page Forms opens in another browser is brought to the assistant's browser only on macOS.
 - The assistant's data file run (`Batch.java`, Saved plans > **With data file**).
+- The assistant setting and checking a Forms tick box (`set` with yes or no), which clicks it on screen.
 
 ## TO DO
 

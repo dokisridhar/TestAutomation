@@ -51,7 +51,7 @@ public class HybridAgent {
     static final String OPS = """
             Each step is one object:
             {"op":"open","name":"function name"}                open a form from the Navigator by its function name
-            {"op":"set","field":"label","line":0,"value":"..."} fill a field; line is the row number for a table, 0 for a single field
+            {"op":"set","field":"label","line":0,"value":"..."} fill a field; line is the row number for a table, 0 for a single field; a tick box takes "yes" or "no"
             {"op":"clear","field":"label","line":0}              empty a field that opens with a default
             {"op":"click","target":"button label or description"}
             {"op":"key","key":"e.g. Tab, F4, Ctrl+L"}
@@ -706,6 +706,7 @@ public class HybridAgent {
             }
             case "click" -> {
                 Element shown = button(snapshot(), target);
+                if (shown == null) shown = tickBox(snapshot(), target);
                 if (commit) create(target);
                 else if (str(step, "opens").startsWith("page")) WebHandoff.view(target, str(step, "opens").equals("page-closed"));
                 else click(target);
@@ -768,13 +769,13 @@ public class HybridAgent {
                 Element e = null;
                 for (long end = System.currentTimeMillis() + 10_000; System.currentTimeMillis() < end; Thread.sleep(500)) {
                     e = field(await(), name, row);
-                    if (e != null && e.text().trim().equalsIgnoreCase(wanted)) break;
+                    if (e != null && shows(e, wanted)) break;
                 }
                 // A form cleared by approval shows a new record's defaults, which prove nothing.
                 Element number = approved ? field(snapshot(), numberField, 0) : null;
                 String wrong = number != null && number.text().isBlank() ? "the form was cleared, so " + shown + " could not be checked"
                         : e == null ? "no field " + shown + " to check"
-                        : e.text().trim().equalsIgnoreCase(wanted) ? "" : shown + " shows \"" + e.text().trim() + "\" instead of \"" + wanted + "\"";
+                        : shows(e, wanted) ? "" : shown + " shows \"" + e.text().trim() + "\" instead of \"" + wanted + "\"";
                 outcome("check " + shown, shown + " check", wrong.isEmpty() ? e.text().trim() + " (as expected)" : "FAILED: " + wrong);
                 did("other", "about", describe(step) + " (the framework has no step that checks a field's value)");
                 if (!wrong.isEmpty()) { // the record exists: nothing is entered or tried again
@@ -1114,13 +1115,33 @@ public class HybridAgent {
             s = await();
             if (field(s, "Find", 0) == null) return;
         }
-        Element row = s.elements().stream().filter(e -> e.kind().equals("ROW") && !e.window().startsWith("Navigator")
-                && e.label().trim().equalsIgnoreCase(value)).findFirst().orElse(null);
+        Element row = named(listRows(s), value);
         if (row != null && s.selectedRow(row.window()).filter(r -> r.label().equals(row.label())).isEmpty()) clickAt(row);
         else if (row == null && s.elements().stream().anyMatch(e -> e.kind().equals("ROW") && !e.window().startsWith("Navigator")))
             throw new Problem("the list has no " + what + " called " + value);
         await();
         click("OK");
+    }
+
+    /**
+     * The row of a list that goes by this name: its whole text, or its first column. A row reads "Heading:value
+     * Heading:value" and a heading may be several words, so the second heading is taken to be words every row has
+     * there: "Adjustment" is then not the row "Adjustment Reversal". One row of several columns cannot be split.
+     */
+    static Element named(List<Element> rows, String value) {
+        String want = value.trim().toLowerCase(java.util.Locale.ROOT);
+        for (Element row : rows) if (row.label().trim().equalsIgnoreCase(want)) return row;
+        for (Element row : rows) {
+            String[] parts = row.label().trim().toLowerCase(java.util.Locale.ROOT).split(":", -1);
+            if (parts.length == 2 && parts[1].trim().equals(want)) return row;
+            if (parts.length < 3 || rows.size() < 2 || !parts[1].startsWith(want + " ")) continue;
+            String heading = parts[1].substring(want.length());
+            if (rows.stream().allMatch(other -> {
+                String[] its = other.label().trim().toLowerCase(java.util.Locale.ROOT).split(":", -1);
+                return its.length > 2 && its[1].endsWith(heading);
+            })) return row;
+        }
+        return null;
     }
 
     /** A function that may show no window of its own, such as Change Organization: typed into the function finder. */
@@ -1410,6 +1431,10 @@ public class HybridAgent {
         check(s);
         Element e = field(s, name, line);
         if (e == null) throw new Problem("no field '" + name + "'" + (line > 0 ? " on line " + line : "") + " in the open windows");
+        if (e.kind().equals("CHECK")) {
+            tick(s, e, name, line, value);
+            return;
+        }
         // Forms keeps the cursor in a value it refused, so a field with the cursor is typed again.
         if (!e.focused() && (same(e.text(), value) || chosen(e.text(), value))) {
             how.add("already had the value");
@@ -1421,7 +1446,11 @@ public class HybridAgent {
         }
         if (!e.enabled()) throw new Problem("field " + e.label() + " is disabled");
         if (e.kind().equals("LIST")) { // a drop-down takes no End or Backspace: its items are cycled through
-            PopListChooser.choose(e.window(), e.label(), value);
+            try {
+                PopListChooser.choose(e.window(), e.label(), value);
+            } catch (RuntimeException refused) { // a protected list just keeps its value: the status bar says why
+                throw new Problem(withReason(refused.getMessage(), statusError()));
+            }
             typed = true;
             how.add("chosen from the list by agent");
             Thread.sleep(250);
@@ -1466,6 +1495,44 @@ public class HybridAgent {
             throw new Problem(name + " shows \"" + after.text() + "\" instead of \"" + value + "\""
                     + (after.role().endsWith("read-only") ? " (Forms does not let this field be edited)" : ""));
         how.add("value read back by agent");
+    }
+
+    /** A tick box is clicked only when it is not already as wanted, then read back: a second click would undo it. */
+    static void tick(FormsSnapshot s, Element box, String name, int line, String value) throws Exception {
+        Boolean wanted = ticked(value);
+        if (wanted == null) throw new Problem(name + " is a tick box: give yes or no, not \"" + value + "\"");
+        if (holdsTick(box, value)) {
+            how.add("already had the value");
+            if (visible(s, box)) Shots.field(box, name + " = " + value + " (already there)");
+            return;
+        }
+        if (!box.enabled()) throw new Problem("field " + box.label() + " is disabled");
+        clickAt(box);
+        typed = true;
+        did("click", "window", box.window(), "label", plainLabel(box.label()));
+        FormsSnapshot after = await();
+        check(after);
+        Element now = field(after, name, line);
+        if (now == null || !holdsTick(now, value)) throw new Problem(name + " is still " + (wanted ? "not ticked" : "ticked") + " after the click");
+        Shots.field(now, name + " = " + value);
+        how.add("tick box clicked and read back by agent");
+    }
+
+    /** What a step's value asks of a tick box, or null when it says neither. */
+    static Boolean ticked(String value) {
+        String v = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return v.matches("yes|y|true|on|tick|ticked|check|checked|selected") ? Boolean.TRUE
+                : v.matches("no|n|false|off|untick|unticked|uncheck|unchecked|clear|cleared") ? Boolean.FALSE : null;
+    }
+
+    static boolean holdsTick(Element box, String value) {
+        Boolean wanted = ticked(value);
+        return wanted != null && wanted == Boolean.parseBoolean(box.text().trim());
+    }
+
+    /** Whether a field reads as wanted; a tick box reads true or false whatever words the request uses. */
+    static boolean shows(Element e, String wanted) {
+        return e.kind().equals("CHECK") ? holdsTick(e, wanted) : e.text().trim().equalsIgnoreCase(wanted);
     }
 
     /** A reading that is only part of the value, as a field too narrow for it shows. */
@@ -1573,6 +1640,7 @@ public class HybridAgent {
             return;
         }
         Element found = button(snapshot(), target);
+        if (found == null) found = tickBox(snapshot(), target);
         if (found != null) {
             clickAt(found);
             how.add(target + " clicked where the agent reports it");
@@ -1584,6 +1652,12 @@ public class HybridAgent {
             how.add(target + " located by vision");
         }
         await();
+    }
+
+    /** The tick box a click names, or null. */
+    static Element tickBox(FormsSnapshot s, String target) {
+        Element e = field(s, target, 0);
+        return e != null && e.kind().equals("CHECK") && e.enabled() ? e : null;
     }
 
     /**
@@ -1727,7 +1801,7 @@ public class HybridAgent {
             Element e = field(s, str(step, "field"), line(step));
             // The same label in another window is another field.
             if (e == null || !e.window().equals(Shots.windows.getOrDefault(step, e.window()))) unread.add(name);
-            else if (!holds(e.text(), str(step, "value")))
+            else if (e.kind().equals("CHECK") ? !holdsTick(e, str(step, "value")) : !holds(e.text(), str(step, "value")))
                 wrong.add(name + " shows \"" + e.text() + "\" instead of \"" + str(step, "value") + "\"");
         });
         ui.log("[AGENT CHECK] %d of %d important values confirmed before saving".formatted(latest.size() - wrong.size() - unread.size(), latest.size())
@@ -2238,6 +2312,12 @@ public class HybridAgent {
         List<Element> hits = all.stream().filter(e -> norm(e.label()).equals(want)).toList();
         // "Description" is the header's unless a line is given; "Supplier Site" is the field labelled Site.
         if (hits.isEmpty()) hits = all.stream().filter(e -> norm(e.label()).equals((line > 0 ? "line " : "header ") + want)).toList();
+        // A tick box is meant only when its whole name is given, so that "Quantity" never ticks "Show Quantity".
+        if (hits.isEmpty()) {
+            List<Element> boxes = s.elements().stream().filter(e -> e.kind().equals("CHECK") && norm(e.label()).equals(want)).toList();
+            List<Element> near = boxes.stream().filter(e -> e.window().equals(front)).toList();
+            hits = near.isEmpty() ? boxes : near;
+        }
         // Never for "header x" or "line x": that would take another window's plain x while the form is not open.
         if (hits.isEmpty() && !want.matches("(header|line) .*"))
             hits = all.stream().filter(e -> want.endsWith(" " + norm(e.label())) || norm(e.label()).endsWith(" " + want)).toList();
@@ -2319,9 +2399,9 @@ public class HybridAgent {
     static String view(FormsSnapshot s, boolean values) {
         Map<String, String> lines = new LinkedHashMap<>();
         for (Element e : s.elements()) {
-            if (!e.kind().matches("FIELD|LIST|BUTTON") || norm(e.label()).isEmpty()) continue;
+            if (!e.kind().matches("FIELD|LIST|BUTTON|CHECK") || norm(e.label()).isEmpty()) continue;
             lines.merge(e.window() + ": " + e.kind().toLowerCase() + " '" + FormsSnapshot.baseLabel(e.label()) + "'",
-                    (values && !e.text().isBlank() ? " = \"" + e.text() + "\"" : "") + (e.focused() ? " (cursor)" : ""), String::concat);
+                    (values && !e.text().isBlank() ? " = \"" + (e.kind().equals("CHECK") ? e.text().equals("true") ? "yes" : "no" : e.text()) + "\"" : "") + (e.focused() ? " (cursor)" : ""), String::concat);
         }
         StringBuilder b = new StringBuilder("Windows: " + String.join(", ", s.windows()) + "\n");
         lines.forEach((k, v) -> b.append(k).append(v).append('\n'));

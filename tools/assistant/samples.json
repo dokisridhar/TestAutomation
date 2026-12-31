@@ -149,5 +149,19 @@
         {}
       ]
     }
+  },
+  {
+    "name": "Practice: tick box and drop-down",
+    "text": "Practise in Find Items with Show Quantity yes and Show: Item Relationships.",
+    "form": "skill:practice-find-items",
+    "values": {
+      "header": {
+        "showQuantity": "yes",
+        "show": "Item Relationships"
+      },
+      "lines": [
+        {}
+      ]
+    }
   }
 ]

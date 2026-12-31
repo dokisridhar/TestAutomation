@@ -85,6 +85,8 @@ public class SelfTest {
         fixes();
         frameworkLink();
         namespaces();
+        rows();
+        ticks();
         sheets();
         expected();
         verified();
@@ -591,6 +593,32 @@ public class SelfTest {
         }
         check("a line check needs a line that exists", AgentGui.checkStep(
                 json("{'field':'Status','value':'x','tab':'Line Items > Main','line':'3'}"), fields, "", 2, new JsonArray()) == null);
+    }
+
+    static com.centroid.testautomation.core.forms.FormsSnapshot.Element row(String label) {
+        return new com.centroid.testautomation.core.forms.FormsSnapshot.Element("ROW", "List", label, "", 0, 0, 1, 1, true, false, "", "");
+    }
+
+    static void rows() {
+        var list = java.util.List.of(row("Category:Adjustment Reversal Description:Adjustment Reversal"),
+                row("Category:Adjustment Description:Adjusting Journal Entry"));
+        check("a list row is found by its first column", HybridAgent.named(list, "adjustment") == list.get(1));
+        check("and by its whole text", HybridAgent.named(list, list.get(0).label()) == list.get(0));
+        check("part of a first column is not a row", HybridAgent.named(list, "Adjust") == null);
+        check("a longer name is not taken for a shorter one",
+                HybridAgent.named(java.util.List.of(list.get(0), row("Category:Other Description:Other")), "Adjustment") == null);
+        check("a list of one column", HybridAgent.named(java.util.List.of(row("Name:Vision Operations")), "Vision Operations") != null);
+    }
+
+    static void ticks() {
+        var s = FormsSnapshot.parse(List.of("CHECK\tFind Items\tShow Quantity alt Q\tfalse\t1\t2\t10\t10\ttrue\tfalse\t",
+                "FIELD\tFind Items\tQuantity\t\t1\t30\t10\t10\ttrue\tfalse\t"));
+        var box = s.elements().get(0);
+        var qty = s.elements().get(1);
+        check("a tick box is found by its name", HybridAgent.field(s, "Show Quantity", 0) == box);
+        check("a field's name does not take a tick box", HybridAgent.field(s, "Quantity", 0) == qty);
+        check("a tick box takes yes or no", HybridAgent.ticked("Yes") && !HybridAgent.ticked("unchecked") && HybridAgent.ticked("Sales") == null);
+        check("and is read as such", HybridAgent.holdsTick(box, "no") && !HybridAgent.holdsTick(box, "yes"));
     }
 
     static void sheets() throws Exception {

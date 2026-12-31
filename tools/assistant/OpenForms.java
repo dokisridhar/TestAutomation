@@ -6,6 +6,7 @@ import com.centroid.testautomation.core.web.DriverManager;
 import com.centroid.testautomation.pages.forms.ebs.JavaSecurityDialogHandler;
 import com.centroid.testautomation.pages.web.ebs.OafLoginPage;
 import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
 import com.microsoft.playwright.TimeoutError;
 import com.microsoft.playwright.options.WaitForSelectorState;
 import com.sun.tools.attach.VirtualMachine;
@@ -135,12 +136,17 @@ public class OpenForms {
      * takes the first link of the name in the page, which can be a hidden one in another folder.
      */
     static void clickMenu(String responsibility, String menu) {
-        responsibility = linkName(DriverManager.getPage().locator("a"), responsibility, "responsibility");
+        clickMenu(DriverManager.getPage(), responsibility, menu);
+    }
+
+    static void clickMenu(Page page, String responsibility, String menu) {
+        responsibility = linkName(page.locator("a"), responsibility, "responsibility");
         List<String> names = new ArrayList<>(Arrays.stream(menu.split(Names.LEVELS)).map(String::trim).filter(s -> !s.isEmpty()).toList());
         if (names.isEmpty()) throw new IllegalArgumentException("the menu path is empty");
-        Locator top = shown(DriverManager.getPage().locator("xpath=//a[normalize-space(.)=" + OafLoginPage.xpathLiteral(responsibility) + "]"));
+        Locator top = shown(page.locator("xpath=//a[normalize-space(.)=" + OafLoginPage.xpathLiteral(responsibility) + "]"));
         // The responsibility link is a toggle: signing in can have closed a menu that was already open.
-        if (!appears(below(top, names.get(0)), 5)) top.click();
+        // Its entries show it is open, however the first name was typed.
+        if (!appears(below(top, names.get(0)).or(entries(top)).first(), 5)) top.click();
         Locator at = top;
         for (int i = 0; i < names.size(); i++) {
             Locator link = below(at, names.get(i));
@@ -153,7 +159,7 @@ public class OpenForms {
                 throw new IllegalStateException("no visible menu link '" + names.get(i) + "' in '" + menu + "'. If it is inside "
                         + "a closed folder, put the folder in the menu path: Folder > " + names.get(i));
             // A folder that is already open is not clicked, as that would close it.
-            if (i == names.size() - 1 || !below(link, names.get(i + 1)).isVisible()) {
+            if (i == names.size() - 1 || !below(link, names.get(i + 1)).isVisible() && !entries(link).isVisible()) {
                 System.out.println("Clicking menu link: " + names.get(i));
                 link.click();
             }
@@ -166,7 +172,7 @@ public class OpenForms {
      * kept, the closest are printed, and the click that follows fails as it would have.
      */
     static String linkName(Locator links, String wanted, String what) {
-        if (appears(shown(DriverManager.getPage().locator("xpath=//a[normalize-space(.)=" + OafLoginPage.xpathLiteral(wanted) + "]")), 3))
+        if (appears(shown(links.page().locator("xpath=//a[normalize-space(.)=" + OafLoginPage.xpathLiteral(wanted) + "]")), 3))
             return wanted;
         List<String> offered = links.filter(new Locator.FilterOptions().setVisible(true)).allInnerTexts().stream()
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
@@ -178,6 +184,11 @@ public class OpenForms {
 
     static Locator shown(Locator links) {
         return links.filter(new Locator.FilterOptions().setVisible(true)).first();
+    }
+
+    /** The first shown link inside this link's own menu. */
+    static Locator entries(Locator link) {
+        return shown(link.locator("xpath=..//li/a"));
     }
 
     /** The first shown link of this name after the given one. */
